@@ -13,6 +13,7 @@ import { useSoulStore } from '../../store';
 import type { MessageType } from './types';
 import type { ChatGame } from '../../core/types';
 import { GameSetupModal } from './GameLauncher';
+import { openSoulGame } from '../../games/shared';
 
 interface MessageActionsProps {
   messageId: string;
@@ -82,7 +83,9 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
 
   const runGame = async (finish = false) => {
     if (!game || gameDisabled || gamePendingRef.current) return;
-    if (!finish && game.kind !== 'dice') { close(); setSetup(game.kind); return; }
+    if (!finish && game.kind === 'score') { close(); openSoulGame(game.game); return; }
+    if (!finish && game.kind === 'imposter') { close(); openSoulGame('imposter'); return; }
+    if (!finish && (game.kind === 'rps' || game.kind === 'draw')) { close(); setSetup(game.kind); return; }
     gamePendingRef.current = true;
     setGamePending(true);
     setGameError('');
@@ -95,7 +98,7 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
 
   const actions: ReactNode[] = [];
   if (game) {
-    actions.push(<button type="button" key="resend" disabled={gameDisabled} className={styles.actionButton} onClick={() => void runGame()}><Icon name={gamePending ? 'loading' : 'reload'} size={18} /><span>重新发送</span></button>);
+    actions.push(<button type="button" key="resend" disabled={gameDisabled} className={styles.actionButton} onClick={() => void runGame()}><Icon name={gamePending ? 'loading' : 'reload'} size={18} /><span>{game.kind === 'score' ? '去玩' : game.kind === 'imposter' ? '再开一局' : '重新发送'}</span></button>);
     if (canFinishGame) actions.push(<button type="button" key="finish" disabled={gameDisabled} className={styles.actionButton} onClick={() => void runGame(true)}><Icon name="check" size={18} /><span>{game.kind === 'draw' ? '揭晓答案' : '取消邀请'}</span></button>);
   }
   if (canCopy) actions.push(<button type="button" key="copy" className={styles.actionButton} onClick={() => { soulChat.copyMessage(messageId); close(); }}><Icon name="copy" size={18} /><span>复制</span></button>);

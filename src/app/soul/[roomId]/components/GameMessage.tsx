@@ -12,6 +12,8 @@ import type { ChatMessage, GameActionInput, GameChoice } from '../../core/types'
 import { useSoulStore } from '../../store';
 import { DrawingCanvas } from './DrawingCanvas';
 import { GAME_CHOICES, GameChoicePicker } from './GameLauncher';
+import { ImposterMessageCard } from '../../games/imposter/ImposterGame';
+import { formatTime, openSoulGame } from '../../games/shared';
 
 const primaryClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium';
 const cardClass = 'min-w-0 max-w-full p-3 text-left';
@@ -72,6 +74,21 @@ export function GameMessage({ message }: { message: ChatMessage }) {
   };
 
   if (!game) return null;
+  if (game.kind === 'imposter') return <ImposterMessageCard message={message} />;
+  if (game.kind === 'score') {
+    const meow = game.game === 'meow';
+    return <Card as="section" padding="none" bodyWrap={false} className={`${cardClass} flex w-[240px] flex-col gap-3`} aria-label={meow ? '一只猫一格成绩' : '落一块成绩'}>
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary-soft text-title" aria-hidden="true">{meow ? '🐱' : '🧱'}</span>
+        <span className="min-w-0">
+          <span className="block text-caption text-foreground-muted">{meow ? '一只猫一格' : '落一块'}</span>
+          <span className="block text-title font-semibold tabular-nums text-foreground">{meow ? `通关第 ${game.level} 关` : `${game.score} 分`}</span>
+          {meow && <span className="block text-caption tabular-nums text-foreground-secondary">用时 {formatTime(game.seconds)}</span>}
+        </span>
+      </div>
+      <Button size="sm" variant="outline" onClick={() => openSoulGame(game.game)}>{message.isLocal ? '再玩一次' : '我也来'}</Button>
+    </Card>;
+  }
   if (game.kind === 'dice') return <Card as="section" padding="none" bodyWrap={false} className={`${cardClass} inline-flex flex-row items-center gap-3 pr-5`} aria-label="掷骰子结果"><DiceFace value={game.value} /><span className="font-medium tabular-nums">{game.value} 点</span></Card>;
 
   const title = game.kind === 'rps' ? '猜拳' : '你画我猜';

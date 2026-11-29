@@ -186,18 +186,70 @@ export type ChatGame =
       answer?: string;
       guesses: Array<{ userId: string; publicKey: string; name: string; text: string; correct: boolean; timestamp: number }>;
       winnerName?: string;
-    };
+    }
+  | { kind: 'score'; game: 'meow'; level: number; seconds: number }
+  | { kind: 'score'; game: 'blocks'; score: number }
+  | ImposterGame;
+
+export type ImposterStatus = 'lobby' | 'clue' | 'vote' | 'guess' | 'completed' | 'cancelled';
+export type ImposterMode = 'blank' | 'similar';
+
+export interface ImposterPlayer {
+  userId: string;
+  publicKey: string;
+  name: string;
+  avatar?: string;
+  alive: boolean;
+}
+
+export interface ImposterOut {
+  publicKey: string;
+  name: string;
+  imposter: boolean;
+}
+
+export interface ImposterGame {
+  kind: 'imposter';
+  status: ImposterStatus;
+  mode: ImposterMode;
+  round: number;
+  players: ImposterPlayer[];
+  clues: Array<{ round: number; publicKey: string; name: string; text: string; skipped?: boolean }>;
+  voted: string[];
+  turn: string | null;
+  order: string[];
+  history: Array<{ round: number; out: ImposterOut | null; tally: Array<{ publicKey: string; name: string; votes: number }> }>;
+  imposterCount?: number;
+  category?: string;
+  lastOut?: ImposterOut | null;
+  winner?: 'civilians' | 'imposters' | null;
+  reason?: 'caught' | 'outnumber' | 'guessed' | 'ended';
+  reveal?: { category: string; word: string; imposterWord: string; imposters: string[] };
+  guess?: { name: string; text: string; correct: boolean };
+}
+
+export interface ImposterCard {
+  word: string;
+  imposter: boolean;
+  category: string;
+}
 
 export type GameCreateInput =
   | { kind: 'dice' }
   | { kind: 'rps'; choice: GameChoice }
-  | { kind: 'draw'; word: string; strokes: DrawingStroke[] };
+  | { kind: 'draw'; word: string; strokes: DrawingStroke[] }
+  | { kind: 'score'; game: 'meow'; level: number; seconds: number }
+  | { kind: 'score'; game: 'blocks'; score: number }
+  | { kind: 'imposter'; mode: ImposterMode };
 
 export interface GameActionInput {
   messageId: string;
-  action: 'join' | 'guess' | 'finish';
+  action: 'join' | 'guess' | 'finish' | 'leave' | 'mode' | 'start' | 'clue' | 'skip' | 'vote' | 'tally';
   choice?: GameChoice;
   guess?: string;
+  mode?: ImposterMode;
+  clue?: string;
+  target?: string;
 }
 
 export interface ChatAttachment {

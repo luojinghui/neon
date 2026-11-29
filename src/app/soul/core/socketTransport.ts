@@ -7,6 +7,7 @@ import type {
   CreateRoomInput,
   GameActionInput,
   GameCreateInput,
+  ImposterCard,
   HistoryPage,
   JoinRoomResult,
   MessageDeletedEvent,
@@ -196,6 +197,10 @@ export class SocketChatTransport {
 
   public actOnGame(roomId: string, input: GameActionInput): Promise<ServerChatMessage> {
     return this.emitWithAck<ServerChatMessage>('game:act', { roomId, ...input });
+  }
+
+  public peekGame(roomId: string, messageId: string): Promise<ImposterCard> {
+    return this.emitWithAck<ImposterCard>('game:peek', { roomId, messageId });
   }
 
   public createPoll(roomId: string, input: PollCreateInput): Promise<ServerChatMessage> {

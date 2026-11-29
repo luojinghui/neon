@@ -13,6 +13,10 @@ import { soulChat } from '../../core';
 import type { DrawingStroke, GameChoice, GameCreateInput } from '../../core/types';
 import { useSoulStore } from '../../store';
 import { DrawingCanvas } from './DrawingCanvas';
+import { BlocksGame } from '../../games/blocks/BlocksGame';
+import { ImposterPanel, ImposterSetupModal } from '../../games/imposter/ImposterGame';
+import { MeowGame } from '../../games/meow/MeowGame';
+import { useOpenSoulGame, type SoloGameKind } from '../../games/shared';
 
 export const GAME_CHOICES: { value: GameChoice; emoji: string; label: string }[] = [
   { value: 'rock', emoji: '✊', label: '石头' },
@@ -113,9 +117,23 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
   );
 }
 
+const SOLO_TITLES: Record<SoloGameKind, string> = { meow: '🐱 一只猫一格', blocks: '🧱 落一块' };
+
+/** 单人小游戏面板：一只猫一格、落一块。 */
+export function SoloGameModal({ kind, onClose }: { kind: SoloGameKind; onClose: () => void }) {
+  return (
+    <Modal className="soul-game-modal" title={SOLO_TITLES[kind]} open onCancel={onClose} footer={null} centered destroyOnHidden width={440} draggable={false}>
+      {kind === 'meow' ? <MeowGame /> : <BlocksGame />}
+    </Modal>
+  );
+}
+
 export function GameLauncher() {
   const [open, setOpen] = useState(false);
   const [setup, setSetup] = useState<'rps' | 'draw' | null>(null);
+  const [solo, setSolo] = useState<SoloGameKind | null>(null);
+  const [imposterSetup, setImposterSetup] = useState(false);
+  const [imposterId, setImposterId] = useState('');
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [error, setError] = useState('');
@@ -139,23 +157,40 @@ export function GameLauncher() {
     }
   };
 
-  const games = [
-    { kind: 'dice' as const, emoji: '🎲', name: '掷骰子', description: '交给运气，看看掷出几点' },
-    { kind: 'rps' as const, emoji: '✊', name: '猜拳', description: '石头剪刀布，来一局对决' },
-    { kind: 'draw' as const, emoji: '🎨', name: '你画我猜', description: '画出脑洞，等伙伴来猜' }
+  const launch = (kind: Exclude<GameKind, 'dice'>) => {
+    setOpen(false);
+    if (kind === 'meow' || kind === 'blocks') setSolo(kind);
+    else if (kind === 'imposter') setImposterSetup(true);
+    else setSetup(kind);
+  };
+  useOpenSoulGame((kind) => { if (kind !== 'dice') launch(kind); else void rollDice(); });
+
+  const groups: { heading: string; games: { kind: GameKind; emoji: string; name: string; description: string }[] }[] = [
+    { heading: '一起玩', games: [
+      { kind: 'imposter', emoji: '🕵️', name: '卧底词', description: '谁拿到了不一样的词' },
+      { kind: 'draw', emoji: '🎨', name: '你画我猜', description: '画出来，等伙伴来猜' },
+      { kind: 'rps', emoji: '✊', name: '猜拳', description: '石头剪刀布' },
+      { kind: 'dice', emoji: '🎲', name: '掷骰子', description: '看看掷出几点' }
+    ] },
+    { heading: '一个人玩', games: [
+      { kind: 'meow', emoji: '🐱', name: '一只猫一格', description: '每行每列一只猫' },
+      { kind: 'blocks', emoji: '🧱', name: '落一块', description: '填满一行就消除' }
+    ] }
   ];
 
   return (
     <>
       <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(''); }} trigger="click" placement="top" width="min(288px, calc(100vw - 24px))" fitViewport boundaryPadding={12} radius="lg" arrow={false} bodyStyle={{ padding: 4 }} content={
         <div className={styles.gameMenu}>
-          <div className={styles.gameHeading}>一起玩点什么</div>
-          {games.map((game) => (
-            <Button variant="ghost" align="start" key={game.kind} type="button" disabled={disabled} onClick={() => { if (game.kind === 'dice') void rollDice(); else { setOpen(false); setSetup(game.kind); } }} className={styles.gameButton}>
-              <span aria-hidden="true" className={styles.gameIcon}>{game.kind === 'dice' && pending ? <Icon name="loading" /> : game.emoji}</span>
-              <span className={styles.gameCopy}><span className={styles.gameName}>{game.name}</span><span className={styles.gameDescription}>{game.description}</span></span>
-            </Button>
-          ))}
+          {groups.map((group) => <div key={group.heading} role="group" aria-label={group.heading}>
+            <div className={styles.gameHeading}>{group.heading}</div>
+            {group.games.map((game) => (
+              <Button variant="ghost" align="start" key={game.kind} type="button" disabled={game.kind === 'meow' || game.kind === 'blocks' ? pending : disabled} onClick={() => { if (game.kind === 'dice') void rollDice(); else launch(game.kind); }} className={styles.gameButton}>
+                <span aria-hidden="true" className={styles.gameIcon}>{game.kind === 'dice' && pending ? <Icon name="loading" /> : game.emoji}</span>
+                <span className={styles.gameCopy}><span className={styles.gameName}>{game.name}</span><span className={styles.gameDescription}>{game.description}</span></span>
+              </Button>
+            ))}
+          </div>)}
           {error && <p role="alert" className="px-2 py-1.5 text-xs text-danger">{error}</p>}
         </div>
       }>
@@ -164,6 +199,11 @@ export function GameLauncher() {
         </Button>
       </Popover>
       {setup && <GameSetupModal key={setup} kind={setup} onClose={() => setSetup(null)} />}
+      {solo && <SoloGameModal key={solo} kind={solo} onClose={() => setSolo(null)} />}
+      {imposterSetup && <ImposterSetupModal onClose={() => setImposterSetup(false)} onCreated={(id) => { setImposterSetup(false); setImposterId(id); }} />}
+      {imposterId && <ImposterPanel key={imposterId} messageId={imposterId} onClose={() => setImposterId('')} />}
     </>
   );
 }
+
+type GameKind = 'dice' | 'rps' | 'draw' | 'imposter' | SoloGameKind;

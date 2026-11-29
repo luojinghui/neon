@@ -11,6 +11,7 @@ import type {
   CreateRoomInput,
   GameActionInput,
   GameCreateInput,
+  ImposterCard,
   OutgoingMessage,
   PollCreateInput,
   RoomAccessChangedEvent,
@@ -302,6 +303,19 @@ export class SoulChat {
 
   public actOnGame(input: GameActionInput): Promise<boolean> {
     return this.sendGameRequest(() => this.transport.actOnGame(this.roomId, input));
+  }
+
+  /** 卧底词身份牌只通过应答返回给自己，不进入消息和缓存。 */
+  public async peekGame(messageId: string): Promise<ImposterCard> {
+    const store = useSoulStore.getState();
+    if (!this.roomId || store.connectionState !== 'connected' || store.accessState !== 'granted') {
+      throw new Error('聊天服务正在重连，请稍后再试');
+    }
+    return this.transport.peekGame(this.roomId, messageId);
+  }
+
+  public getSelfKey(): string {
+    return this.user?.publicKey || '';
   }
 
   public createPoll(input: PollCreateInput): Promise<ServerChatMessage> {
