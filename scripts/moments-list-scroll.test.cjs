@@ -35,6 +35,27 @@ test('返回后按卡片在视口中的位置对齐，而不是只恢复滚动�
   assert.equal(scroll.momentListPlaceSettled(84, 80), false);
 });
 
+test('已展开的星语会保留，收起和无效编号不会留下', () => {
+  const storage = memory();
+  const first = 'b'.repeat(16);
+  const second = 'c'.repeat(16);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), []);
+  scroll.setMomentExpanded(first, true, storage);
+  scroll.setMomentExpanded(second, true, storage);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), [first, second]);
+  scroll.setMomentExpanded(first, true, storage);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), [second, first]);
+  scroll.setMomentExpanded(first, false, storage);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), [second]);
+  scroll.setMomentExpanded('short', true, storage);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), [second]);
+  storage.setItem('neon:moments-list-expanded', 'oops');
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), []);
+  const many = Array.from({ length: 41 }, (_, index) => `${String(index).padStart(16, 'd')}`);
+  for (const id of many) scroll.setMomentExpanded(id, true, storage);
+  assert.deepEqual(scroll.readExpandedMomentIds(storage), many.slice(1));
+});
+
 test('星河列表位置记录卡片和滚动条，并拒绝无效数据', () => {
   const storage = memory();
   const place = { id: momentId, offset: -36.2, top: 640.8 };

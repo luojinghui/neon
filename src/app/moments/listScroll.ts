@@ -1,5 +1,7 @@
 const MOMENT_LIST_PLACE_KEY = 'neon:moments-list-place';
+const MOMENT_LIST_EXPANDED_KEY = 'neon:moments-list-expanded';
 const MOMENT_ID = /^[A-Za-z0-9_-]{16}$/;
+const MAX_EXPANDED_MOMENTS = 40;
 
 type ScrollStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -64,6 +66,29 @@ export function clearMomentListPlace(storage: ScrollStorage | null = browserStor
   } catch {
     // 清不掉时，下一次返回仍会按这张卡片对齐。
   }
+}
+
+export function readExpandedMomentIds(storage: ScrollStorage | null = browserStorage()): string[] {
+  if (!storage) return [];
+  try {
+    const parsed = JSON.parse(storage.getItem(MOMENT_LIST_EXPANDED_KEY) || '[]') as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.filter((id): id is string => typeof id === 'string' && MOMENT_ID.test(id)))].slice(-MAX_EXPANDED_MOMENTS);
+  } catch {
+    return [];
+  }
+}
+
+export function setMomentExpanded(id: string, expanded: boolean, storage: ScrollStorage | null = browserStorage()): string[] {
+  const current = readExpandedMomentIds(storage).filter((item) => item !== id);
+  const next = expanded && MOMENT_ID.test(id) ? [...current, id].slice(-MAX_EXPANDED_MOMENTS) : current;
+  if (!storage) return next;
+  try {
+    storage.setItem(MOMENT_LIST_EXPANDED_KEY, JSON.stringify(next));
+  } catch {
+    // 记不住展开状态时，返回后按收起显示。
+  }
+  return next;
 }
 
 export function rememberMomentListScroll(node: EventTarget | null): void {
