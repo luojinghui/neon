@@ -591,6 +591,13 @@ const onSocket = (socket, io) => {
     });
   });
 
+  socket.on('game:peek', (payload, ack) => {
+    respond(ack, () => {
+      const user = requireJoinedRoom(socket, payload?.roomId);
+      return repository.peekGame(socket.data.roomId, payload?.messageId, user);
+    });
+  });
+
   const governance = (action) => (payload, ack) => respond(ack, () => {
     const user = requireUser(socket);
     const admin = isSuperAdmin(socket);

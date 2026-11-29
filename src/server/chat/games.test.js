@@ -309,3 +309,168 @@ test('public history and game responses are detached and administrative user del
   assertNoPrivateIdentity(result.deletedMessages);
   assert.throws(() => repository.actOnGame(roomId, message.id, guest, { action: 'guess', guess: '小月亮' }), { code: 'GAME_NOT_FOUND' });
 });
+
+const fourth = { id: 'guest-private-fourth', userId: 'Fourth01', publicKey: 'fourth-public', name: '第四位星友' };
+
+function imposterLobby(t, mode) {
+  const ctx = fixture(t);
+  const lobby = ctx.repository.createGame(ctx.roomId, host, { kind: 'imposter', mode });
+  return { ...ctx, id: lobby.id, lobby };
+}
+
+function act(ctx, user, input) {
+  ctx.advance(1000);
+  return ctx.repository.actOnGame(ctx.roomId, ctx.id, user, input);
+}
+
+test('imposter lobby lets players join and leave, and only the host may start with enough players', (t) => {
+  const ctx = imposterLobby(t);
+  assert.equal(ctx.lobby.game.kind, 'imposter');
+  assert.equal(ctx.lobby.game.status, 'lobby');
+  assert.equal(ctx.lobby.game.players.length, 1);
+  assertNoPrivateIdentity(ctx.lobby);
+  assert.throws(() => act(ctx, host, { action: 'start' }), { code: 'GAME_NOT_ENOUGH_PLAYERS' });
+  act(ctx, guest, { action: 'join' });
+  assert.throws(() => act(ctx, guest, { action: 'join' }), { code: 'GAME_ALREADY_JOINED' });
+  assert.throws(() => act(ctx, guest, { action: 'start' }), { code: 'GAME_HOST_REQUIRED' });
+  assert.throws(() => act(ctx, { ...guest, id: 'forged-private-id' }, { action: 'leave' }), { code: 'GAME_NOT_JOINED' });
+  const left = act(ctx, guest, { action: 'leave' });
+  assert.equal(left.game.players.length, 1);
+  act(ctx, guest, { action: 'join' });
+  act(ctx, third, { action: 'join' });
+  const switched = act(ctx, host, { action: 'mode', mode: 'similar' });
+  assert.equal(switched.game.mode, 'similar');
+  const started = act(ctx, host, { action: 'start' });
+  assert.equal(started.game.status, 'clue');
+  assert.equal(started.game.round, 1);
+  assert.equal(started.game.imposterCount, 1);
+  assert.equal(started.content, '🕵️ 卧底词 · 第 1 轮');
+  assertNoPrivateIdentity(started);
+  assert.throws(() => act(ctx, fourth, { action: 'join' }), { code: 'GAME_ACTION_INVALID' });
+});
+
+test('imposter words are private to each player, never broadcast, and survive a restart', async (t) => {
+  const ctx = imposterLobby(t, 'blank');
+  act(ctx, guest, { action: 'join' });
+  act(ctx, third, { action: 'join' });
+  const started = act(ctx, host, { action: 'start' });
+  const cards = [host, guest, third].map((user) => ctx.repository.peekGame(ctx.roomId, ctx.id, user));
+  const imposters = cards.filter((card) => card.imposter);
+  assert.equal(imposters.length, 1);
+  assert.equal(imposters[0].word, '');
+  const civilianWords = new Set(cards.filter((card) => !card.imposter).map((card) => card.word));
+  assert.equal(civilianWords.size, 1);
+  const [word] = civilianWords;
+  assert.equal(JSON.stringify(started).includes(word), false);
+  assert.equal(JSON.stringify(ctx.repository.getHistory(ctx.roomId)).includes(word), false);
+  assert.throws(() => ctx.repository.peekGame(ctx.roomId, ctx.id, fourth), { code: 'GAME_NOT_JOINED' });
+  await ctx.repository.writeQueue;
+  const restarted = new RoomRepository({ dataFile: ctx.dataFile });
+  assert.deepEqual([host, guest, third].map((user) => restarted.peekGame(ctx.roomId, ctx.id, user)), cards);
+  assert.equal(JSON.stringify(restarted.getHistory(ctx.roomId)).includes(word), false);
+});
+
+test('imposter clue turns, votes and a caught imposter guess resolve the round in order', (t) => {
+  const ctx = imposterLobby(t, 'blank');
+  act(ctx, guest, { action: 'join' });
+  act(ctx, third, { action: 'join' });
+  act(ctx, fourth, { action: 'join' });
+  let message = act(ctx, host, { action: 'start' });
+  const users = [host, guest, third, fourth];
+  const byKey = Object.fromEntries(users.map((user) => [user.publicKey, user]));
+  const cards = Object.fromEntries(users.map((user) => [user.publicKey, ctx.repository.peekGame(ctx.roomId, ctx.id, user)]));
+  const imposterKey = Object.keys(cards).find((key) => cards[key].imposter);
+  const word = Object.values(cards).find((card) => !card.imposter).word;
+
+  const firstTurn = byKey[message.game.turn];
+  const waiting = users.find((user) => user.publicKey !== message.game.turn);
+  assert.throws(() => act(ctx, waiting, { action: 'clue', clue: '好吃' }), { code: 'GAME_NOT_YOUR_TURN' });
+  if (firstTurn.publicKey !== imposterKey) assert.throws(() => act(ctx, firstTurn, { action: 'clue', clue: `就是${word}` }), { code: 'GAME_CLUE_REVEALS' });
+  message = act(ctx, firstTurn, { action: 'clue', clue: '很常见' });
+  message = act(ctx, host, { action: 'skip' });
+  assert.equal(message.game.clues.at(-1).skipped, true);
+  while (message.game.status === 'clue') message = act(ctx, byKey[message.game.turn], { action: 'clue', clue: '还不错' });
+  assert.equal(message.game.status, 'vote');
+  assert.equal(message.game.clues.length, 4);
+
+  const voter = users.find((user) => user.publicKey !== imposterKey);
+  assert.throws(() => act(ctx, voter, { action: 'vote', target: voter.publicKey }), { code: 'GAME_VOTE_SELF' });
+  message = act(ctx, voter, { action: 'vote', target: imposterKey });
+  assert.deepEqual(message.game.voted, [voter.publicKey]);
+  assert.equal(JSON.stringify(message).includes('"target"'), false);
+  assert.throws(() => act(ctx, voter, { action: 'vote', target: imposterKey }), { code: 'GAME_ALREADY_VOTED' });
+  for (const user of users) {
+    if (user === voter) continue;
+    const target = user.publicKey === imposterKey ? voter.publicKey : imposterKey;
+    message = act(ctx, user, { action: 'vote', target });
+  }
+  assert.equal(message.game.status, 'guess');
+  assert.equal(message.game.lastOut.publicKey, imposterKey);
+  assert.equal(message.game.lastOut.imposter, true);
+  assert.throws(() => act(ctx, voter, { action: 'guess', guess: word }), { code: 'GAME_NOT_YOUR_TURN' });
+  message = act(ctx, byKey[imposterKey], { action: 'guess', guess: ` ${word} ` });
+  assert.equal(message.game.status, 'completed');
+  assert.equal(message.game.winner, 'imposters');
+  assert.equal(message.game.reason, 'guessed');
+  assert.equal(message.game.reveal.word, word);
+  assert.deepEqual(message.game.reveal.imposters, [imposterKey]);
+  assert.throws(() => act(ctx, host, { action: 'finish' }), { code: 'GAME_ENDED' });
+});
+
+test('imposter wins once they match the civilians, ties start a new round, host can end and reveal', (t) => {
+  const ctx = imposterLobby(t, 'similar');
+  act(ctx, guest, { action: 'join' });
+  act(ctx, third, { action: 'join' });
+  let message = act(ctx, host, { action: 'start' });
+  const users = [host, guest, third];
+  const byKey = Object.fromEntries(users.map((user) => [user.publicKey, user]));
+  const cards = users.map((user) => ctx.repository.peekGame(ctx.roomId, ctx.id, user));
+  assert.equal(cards.every((card) => card.imposter === false && card.word), true);
+  assert.equal(new Set(cards.map((card) => card.word)).size, 2);
+  const words = Object.fromEntries(users.map((user, index) => [user.publicKey, cards[index].word]));
+  const counts = {};
+  Object.values(words).forEach((value) => { counts[value] = (counts[value] || 0) + 1; });
+  const imposterKey = Object.keys(words).find((key) => counts[words[key]] === 1);
+  const civilians = users.filter((user) => user.publicKey !== imposterKey);
+
+  while (message.game.status === 'clue') message = act(ctx, byKey[message.game.turn], { action: 'clue', clue: '说不清' });
+  // 三人互投形成平票：无人出局，进入下一轮。
+  message = act(ctx, users[0], { action: 'vote', target: users[1].publicKey });
+  message = act(ctx, users[1], { action: 'vote', target: users[2].publicKey });
+  message = act(ctx, users[2], { action: 'vote', target: users[0].publicKey });
+  assert.equal(message.game.status, 'clue');
+  assert.equal(message.game.round, 2);
+  assert.equal(message.game.lastOut, null);
+  assert.equal(message.game.history.at(-1).out, null);
+
+  while (message.game.status === 'clue') message = act(ctx, byKey[message.game.turn], { action: 'clue', clue: '再想想' });
+  message = act(ctx, byKey[imposterKey], { action: 'vote', target: civilians[0].publicKey });
+  message = act(ctx, civilians[1], { action: 'vote', target: civilians[0].publicKey });
+  assert.throws(() => act(ctx, civilians[1], { action: 'tally' }), (error) => ['GAME_HOST_REQUIRED', 'GAME_ACTION_INVALID'].includes(error.code));
+  if (message.game.status === 'vote') message = act(ctx, host, { action: 'tally' });
+  assert.equal(message.game.status, 'completed');
+  assert.equal(message.game.winner, 'imposters');
+  assert.equal(message.game.reason, 'outnumber');
+  assert.equal(message.game.reveal.imposterWord, words[imposterKey]);
+
+  const second = imposterLobby(t);
+  assert.throws(() => second.repository.actOnGame(second.roomId, second.id, guest, { action: 'finish' }), { code: 'GAME_HOST_REQUIRED' });
+  assert.equal(second.repository.actOnGame(second.roomId, second.id, host, { action: 'finish' }).game.status, 'cancelled');
+});
+
+test('score cards accept bounded results only and summarize them for replies', (t) => {
+  const { repository, roomId, advance } = fixture(t);
+  const meow = repository.createGame(roomId, host, { kind: 'score', game: 'meow', level: 7, seconds: 95 });
+  assert.deepEqual(meow.game, { kind: 'score', game: 'meow', level: 7, seconds: 95 });
+  assert.equal(meow.content, '🐱 一只猫一格 · 通关第 7 关');
+  advance();
+  const blocks = repository.createGame(roomId, host, { kind: 'score', game: 'blocks', score: 1280, extra: 'x' });
+  assert.deepEqual(blocks.game, { kind: 'score', game: 'blocks', score: 1280 });
+  advance();
+  assert.throws(() => repository.createGame(roomId, host, { kind: 'score', game: 'blocks', score: -1 }), { code: 'GAME_SCORE_INVALID' });
+  advance();
+  assert.throws(() => repository.createGame(roomId, host, { kind: 'score', game: 'chess', score: 1 }), { code: 'GAME_SCORE_INVALID' });
+  advance();
+  assert.throws(() => repository.createGame(roomId, host, { kind: 'score', game: 'meow', level: 1.5, seconds: 3 }), { code: 'GAME_SCORE_INVALID' });
+  assert.throws(() => repository.actOnGame(roomId, blocks.id, guest, { action: 'join' }), { code: 'GAME_ACTION_INVALID' });
+});

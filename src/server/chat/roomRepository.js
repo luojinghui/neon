@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } = require('crypto');
+const { ImposterError, createImposter, actImposter, peekImposter, publicImposter, summarizeImposter } = require('./imposterGame');
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 4;
@@ -10,6 +11,7 @@ const CHAT_DATA_VERSION = 2;
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const GAME_CREATE_INTERVAL_MS = 700;
 const GAME_GUESS_INTERVAL_MS = 800;
+const SCORE_GAMES = ['meow', 'blocks'];
 
 class RoomRepositoryError extends Error {
   constructor(message, code, data) {
@@ -942,6 +944,15 @@ class RoomRepository {
         game = { kind: 'draw', status: 'playing', strokes: this.normalizeDrawing(input.strokes), wordLength: Array.from(answer).length, guesses: [] };
         break;
       }
+      case 'score':
+        game = this.normalizeScore(input);
+        break;
+      case 'imposter': {
+        const created = createImposter(sender, input);
+        game = created.game;
+        Object.assign(privateState, created.privateState);
+        break;
+      }
       default:
         throw new RoomRepositoryError('不支持的小游戏', 'GAME_KIND_INVALID');
     }
@@ -1006,6 +1017,19 @@ class RoomRepository {
       } else {
         throw new RoomRepositoryError('你画我猜操作无效', 'GAME_ACTION_INVALID');
       }
+    } else if (game.kind === 'imposter') {
+      if (['clue', 'vote', 'guess'].includes(input?.action)) this.requireGameRate(actor.id, 'imposter', GAME_GUESS_INTERVAL_MS);
+      let next;
+      try {
+        next = actImposter(game, privateState, actor, input || {});
+      } catch (error) {
+        if (error instanceof ImposterError) throw new RoomRepositoryError(error.message, error.code);
+        throw error;
+      }
+      const updated = { ...message, game: next.game, _gamePrivate: next.privateState, gameRevision: (Number(message.gameRevision) || 0) + 1, content: this.summarizeGame(next.game) };
+      roomMessages[index] = updated;
+      this.persist();
+      return this.toPublicMessage(updated);
     } else {
       throw new RoomRepositoryError('这个游戏没有可执行的操作', 'GAME_ACTION_INVALID');
     }
@@ -1016,6 +1040,31 @@ class RoomRepository {
     roomMessages[index] = updated;
     this.persist();
     return this.toPublicMessage(updated);
+  }
+
+  /** 只回给请求者本人的卧底词身份牌，不广播。 */
+  peekGame(roomId, messageId, user) {
+    this.getRoomOrThrow(roomId);
+    const actor = this.normalizeUser(user);
+    const message = (this.messages.get(roomId) || []).find((item) => item.id === messageId && item.type === 'game');
+    if (!message) throw new RoomRepositoryError('游戏不存在或已被删除', 'GAME_NOT_FOUND');
+    if (message.game?.kind !== 'imposter') throw new RoomRepositoryError('这个游戏没有身份牌', 'GAME_ACTION_INVALID');
+    try {
+      return peekImposter(message.game, message._gamePrivate || {}, actor);
+    } catch (error) {
+      if (error instanceof ImposterError) throw new RoomRepositoryError(error.message, error.code);
+      throw error;
+    }
+  }
+
+  normalizeScore(input) {
+    if (!SCORE_GAMES.includes(input?.game)) throw new RoomRepositoryError('不支持的成绩', 'GAME_SCORE_INVALID');
+    const int = (value, min, max) => {
+      if (!Number.isInteger(value) || value < min || value > max) throw new RoomRepositoryError('成绩数据无效', 'GAME_SCORE_INVALID');
+      return value;
+    };
+    if (input.game === 'meow') return { kind: 'score', game: 'meow', level: int(input.level, 1, 9999), seconds: int(input.seconds, 1, 86400) };
+    return { kind: 'score', game: 'blocks', score: int(input.score, 0, 9999999) };
   }
 
   requireRpsChoice(choice) {
@@ -1077,6 +1126,8 @@ class RoomRepository {
     if (game?.kind === 'dice') return `🎲 掷出了 ${game.value} 点`;
     if (game?.kind === 'rps') return game.status === 'waiting' ? '✊ 发起了猜拳挑战' : game.status === 'cancelled' ? '✊ 猜拳已取消' : '✊ 猜拳结果已揭晓';
     if (game?.kind === 'draw') return game.status === 'playing' ? '🎨 来猜猜我画的是什么' : '🎨 你画我猜答案已揭晓';
+    if (game?.kind === 'score') return game.game === 'meow' ? `🐱 一只猫一格 · 通关第 ${game.level} 关` : `🧱 落一块 · ${game.score} 分`;
+    if (game?.kind === 'imposter') return summarizeImposter(game);
     return '[小游戏]';
   }
 
@@ -1124,6 +1175,8 @@ class RoomRepository {
     if (message.type === 'game' && game) {
       output.gameRevision = Number(message.gameRevision) || 0;
       if (game.kind === 'dice') output.game = { kind: 'dice', value: game.value };
+      if (game.kind === 'score') output.game = game.game === 'meow' ? { kind: 'score', game: 'meow', level: game.level, seconds: game.seconds } : { kind: 'score', game: 'blocks', score: game.score };
+      if (game.kind === 'imposter') output.game = publicImposter(game);
       if (game.kind === 'rps') {
         output.game = { kind: 'rps', status: game.status };
         if (game.status === 'completed') {
