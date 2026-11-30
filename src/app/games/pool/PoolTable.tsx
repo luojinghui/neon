@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
+import { ShareResultButton } from '../components/ShareResultButton';
+import type { GameScorePayload } from '../types';
 import { planAiShot, type AiDifficulty } from './ai';
 import { poolAudio } from './audio';
 import { ballColor, CLOTH_THEMES, cueStyle } from './cues';
@@ -50,23 +52,27 @@ function shortEndReason(message: string): string {
 }
 
 export function PoolTable({
+  embedded = false,
   mode,
   difficulty,
   cueId,
   clothId,
   guideMode,
   muted,
+  onShareScore,
   onClothChange,
   onGuideChange,
   onMutedChange,
   onExit
 }: {
+  embedded?: boolean;
   mode: PoolMode;
   difficulty: AiDifficulty;
   cueId: string;
   clothId: string;
   guideMode: 'long' | 'short';
   muted: boolean;
+  onShareScore?: (payload: GameScorePayload) => void;
   onClothChange: (id: string) => void;
   onGuideChange: (mode: 'long' | 'short') => void;
   onMutedChange: (muted: boolean) => void;
@@ -500,7 +506,7 @@ export function PoolTable({
   );
 
   return (
-    <div className={styles.tableScreen}>
+    <div className={`${styles.tableScreen} ${embedded ? styles.tableScreenEmbedded : ''}`}>
       {/* Compact Symmetric Top HUD */}
       <header className={styles.hudTop}>
         <div className={styles.hudGroup}>
@@ -633,9 +639,10 @@ export function PoolTable({
             placement={isPortrait ? 'topLeft' : 'leftTop'}
             open={spinOpen}
             onOpenChange={setSpinOpen}
+            radius="lg"
             fitViewport
             boundaryPadding={12}
-            width="216px"
+            width="min(216px, calc(100vw - 24px))"
             content={spinPopoverContent}
           >
             <Button
@@ -779,6 +786,21 @@ export function PoolTable({
               <Button variant="primary" size="lg" block onClick={restart}>
                 再来一局
               </Button>
+              {mode === 'ai' || mode === 'pvp' ? (
+                <ShareResultButton
+                  payload={{
+                    kind: 'score',
+                    game: 'pool',
+                    mode,
+                    outcome: mode === 'ai' ? (playerWon ? 'win' : 'loss') : 'win',
+                    winnerName: mode === 'ai' ? (playerWon ? undefined : 'AI') : (game.winner === 0 ? p1Name : p2Name),
+                    scoreText: shortEndReason(game.message)
+                  }}
+                  onShareScore={onShareScore}
+                  label="分享战报"
+                  size="lg"
+                />
+              ) : null}
               <Button size="lg" block onClick={onExit}>
                 返回大厅
               </Button>

@@ -12,16 +12,32 @@
 .lobbyMain {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   padding: calc(var(--app-topbar-height) + 1rem) var(--app-page-gutter) 1.5rem;
+}
+
+.embeddedLobby {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.lobbyMainEmbedded {
+  padding: 12px 16px 16px;
+}
+
+.tableScreenEmbedded {
+  height: 100% !important;
+  min-height: 520px;
 }
 
 .lobbyShell {
   width: min(860px, 100%);
+  margin-block: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .previewCard {
@@ -33,7 +49,7 @@
 .previewStage {
   position: relative;
   aspect-ratio: 16 / 9;
-  max-height: 440px;
+  max-height: 420px;
   width: 100%;
   background: radial-gradient(
     ellipse at 50% 45%,
@@ -51,13 +67,39 @@
   display: block;
 }
 
+.previewBadge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.84);
+  border: 1px solid hsl(var(--border) / 0.8);
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-medium);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.previewBadgeDot {
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: hsl(var(--foreground-muted));
+}
+
 .pickerBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 10px 16px;
+  padding: 10px 16px;
   border-top: 1px solid hsl(var(--border));
   background: hsl(var(--surface));
 }
@@ -71,7 +113,7 @@
 .pickerItems {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* 台呢和球杆色块属于球台内容配色，不走界面语义色。 */
@@ -82,6 +124,12 @@
   border: 2px solid transparent;
   flex: none;
   box-shadow: var(--shadow-sm);
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+
+.clothSwatch[data-selected='true'] {
+  box-shadow: 0 0 0 2px hsl(var(--surface)), 0 0 0 4px hsl(var(--primary));
+  transform: scale(1.06);
 }
 
 .cueSwatchBar {
@@ -90,42 +138,51 @@
   border-radius: 9999px;
   flex: none;
   box-shadow: var(--shadow-sm);
+  transition: box-shadow 160ms ease, transform 160ms ease;
 }
 
-.actionCard {
+.cueSwatchBar[data-selected='true'] {
+  box-shadow: 0 0 0 2px hsl(var(--surface)), 0 0 0 4px hsl(var(--primary));
+  transform: scaleX(1.04);
+}
+
+.actionBody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-.modeRow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.modeTile {
-  width: 100%;
+.modeTabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .launchRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
+  min-height: 44px;
 }
 
-.difficultyPills {
+.modeMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.difficultyRow {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  background: hsl(var(--surface-inset));
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .startBtn {
-  min-width: 180px;
+  min-width: 184px;
+  flex: none;
 }
 
 @media (max-width: 640px) {
@@ -133,17 +190,23 @@
     aspect-ratio: 16 / 10;
   }
 
-  .modeRow {
-    grid-template-columns: 1fr;
+  .previewBadge {
+    top: 8px;
+    right: 8px;
+  }
+
+  .pickerBar {
+    padding: 10px 12px;
   }
 
   .launchRow {
     flex-direction: column;
     align-items: stretch;
+    gap: 12px;
   }
 
-  .difficultyPills {
-    justify-content: center;
+  .difficultyRow {
+    justify-content: space-between;
   }
 
   .startBtn {
@@ -395,8 +458,6 @@
   width: 46px;
   height: 46px;
   flex: none;
-  border-radius: 9999px;
-  padding: 0;
 }
 
 /* 母球击点球面为内容几何。 */
@@ -606,15 +667,21 @@
 /* ==================== 击点 & 设置浮层 ==================== */
 
 .spinPopover {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .spinCompass {
   position: relative;
-  padding: 18px;
+  width: 176px;
+  height: 176px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 
 .spinDirTop,
@@ -622,7 +689,8 @@
 .spinDirLeft,
 .spinDirRight {
   position: absolute;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
+  line-height: 1;
   font-weight: var(--font-weight-medium);
   color: hsl(var(--foreground-muted));
   pointer-events: none;
@@ -641,13 +709,13 @@
 }
 
 .spinDirLeft {
-  left: 2px;
+  left: 0;
   top: 50%;
   transform: translateY(-50%);
 }
 
 .spinDirRight {
-  right: 2px;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
 }
@@ -656,6 +724,7 @@
   position: relative;
   width: 136px;
   height: 136px;
+  flex: none;
   border-radius: 9999px;
   background: radial-gradient(circle at 32% 28%, #ffffff 0%, #f6f3ec 56%, #d5cfc2 100%);
   box-shadow: inset 0 -6px 14px rgb(0 0 0 / 0.16), var(--shadow-md);

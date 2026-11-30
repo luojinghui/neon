@@ -24,6 +24,7 @@ import { RoomAccessModal } from './components/RoomAccessModal';
 import { RoomNoticeBars } from './components/RoomNoticeBars';
 import { RoomInfoModal } from './components/RoomInfoModal';
 import { RoomCallNotice, RoomCallProvider } from './components/RoomCall';
+import { RoomGameHost } from './components/RoomGameHost';
 import { ShareMomentDialog } from './components/ShareMomentDialog';
 import { useAtmosphere } from '../useAtmosphere';
 import './room-atmosphere.css';
@@ -95,6 +96,7 @@ function ChatRoomPage() {
         {accessState === 'granted' && (
           <div className="app-content-width shrink-0 pb-3 pt-2">
             {direct && room?.peer ? <div className="flex flex-wrap items-center justify-between gap-2"><Link className="text-xs text-primary" href={createProfileHref(room.peer.userId, { publicKey: room.peer.publicKey, returnTo: `/soul/${params.roomId}` })}>查看对方主页</Link><ContactActions contact={room.peer} showMessage={false} /></div> : <RoomCallNotice />}
+            <RoomGameHost roomId={params.roomId} />
             {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}
             <Card as="div" padding="sm" bodyWrap={false}>
               <ChatInput />

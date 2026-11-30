@@ -3,7 +3,10 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { RulesPanel, RulesToggle, ShareScoreButton, Stat, formatTime, useStoredState } from '../shared';
+import { submitGameScore } from '@/app/games/client';
+import { ShareResultButton } from '@/app/games/components/ShareResultButton';
+import type { EmbeddedGameProps } from '@/app/games/types';
+import { RulesPanel, RulesToggle, Stat, formatTime, useStoredState } from '../shared';
 import shared from '../games.module.css';
 import { createPuzzle, findConflicts, isSolved, key, nextHint } from './logic';
 import styles from './meow.module.css';
@@ -22,8 +25,8 @@ export function CatFace({ className }: { className?: string }) {
   </svg>;
 }
 
-export function MeowGame() {
-  const [progress, setProgress, ready] = useStoredState('soul-game-meow', { level: 1, unlocked: 1, best: {} as Record<string, number> });
+export function MeowGame({ paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
+  const [progress, setProgress] = useStoredState('soul-game-meow', { level: 1, unlocked: 1, best: {} as Record<string, number> });
   const level = progress.level;
   const puzzle = useMemo(() => createPuzzle(level), [level]);
   const [board, setBoard] = useState<Board>({});
@@ -36,14 +39,26 @@ export function MeowGame() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const drag = useRef<{ start: number; moved: boolean; pointerId: number; snapshot: Board; board: Board } | null>(null);
   const suppressClick = useRef(false);
+  const pausedAtRef = useRef<number | null>(null);
 
-  useEffect(() => { if (ready && progress.level === 1 && progress.unlocked === 1) setRulesOpen(true); }, [ready, progress.level, progress.unlocked]);
-  useEffect(() => { setBoard({}); setHistory([]); setStartedAt(null); setElapsed(0); setWon(false); setHints(0); setHint({ text: '' }); }, [level]);
+  useEffect(() => { onStatusChange?.(`第 ${level} 关`); }, [level, onStatusChange]);
+  useEffect(() => { setBoard({}); setHistory([]); setStartedAt(null); setElapsed(0); setWon(false); setHints(0); setHint({ text: '' }); pausedAtRef.current = null; }, [level]);
   useEffect(() => {
-    if (!startedAt || won) return;
+    if (paused) {
+      if (startedAt && !won && pausedAtRef.current === null) pausedAtRef.current = Date.now();
+      return;
+    }
+    if (pausedAtRef.current !== null && startedAt && !won) {
+      const pausedDuration = Date.now() - pausedAtRef.current;
+      pausedAtRef.current = null;
+      setStartedAt((prev) => (prev ? prev + pausedDuration : prev));
+    }
+  }, [paused, startedAt, won]);
+  useEffect(() => {
+    if (!startedAt || won || paused) return;
     const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
     return () => window.clearInterval(timer);
-  }, [startedAt, won]);
+  }, [startedAt, won, paused]);
 
   const cats = useMemo(() => new Set(Object.entries(board).filter(([, mark]) => mark === 'cat').map(([cell]) => Number(cell))), [board]);
   const conflicts = useMemo(() => findConflicts(puzzle, cats), [puzzle, cats]);
@@ -63,6 +78,7 @@ export function MeowGame() {
         const best = current.best[level];
         return { ...current, unlocked: Math.max(current.unlocked, level + 1), best: { ...current.best, [level]: best ? Math.min(best, seconds) : seconds } };
       });
+      void submitGameScore('meow', { level, seconds });
     }
   };
 
@@ -206,7 +222,7 @@ export function MeowGame() {
           </div>
           <div className={shared.actions}>
             <Button variant="primary" icon={<Icon name="arrow-right" />} onClick={() => goto(level + 1)}>下一关</Button>
-            <ShareScoreButton input={{ kind: 'score', game: 'meow', level, seconds: elapsed }} />
+            <ShareResultButton payload={{ kind: 'score', game: 'meow', level, seconds: elapsed }} onShareScore={onShareScore} />
           </div>
         </div>}
       </div>

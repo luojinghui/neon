@@ -83,6 +83,7 @@ nextApp
     mountAdminController(app, io);
     app.use('/api/push', createPushRouter());
     chatController.mountCallSharing(app, io);
+    chatController.mountGameRoutes(app, io);
     const mcpRouter = createMcpRouter();
     app.use('/mcp', mcpRouter);
     server.once('close', () => { void mcpRouter.close?.(); });

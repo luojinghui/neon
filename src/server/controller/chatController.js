@@ -1,15 +1,18 @@
 const { RoomRepository, RoomRepositoryError } = require('../chat/roomRepository');
+const { GameScoreRepository } = require('../games/scoreRepository');
+const { createGameRouter } = require('../games/routes');
 const { profileRepository } = require('../user/profileRepository');
 const { CallSignaling } = require('../webrtc/callSignaling');
 
-const repository = new RoomRepository({
-  resolveProfile({ uuid, publicKey, userId }) {
-    if (uuid) return profileRepository.getByUuid(uuid);
-    if (publicKey) return profileRepository.getByPublicKey(publicKey);
-    if (userId) return profileRepository.getByUserId(userId);
-    return null;
-  }
-});
+const resolveProfile = ({ uuid, publicKey, userId }) => {
+  if (uuid) return profileRepository.getByUuid(uuid);
+  if (publicKey) return profileRepository.getByPublicKey(publicKey);
+  if (userId) return profileRepository.getByUserId(userId);
+  return null;
+};
+
+const repository = new RoomRepository({ resolveProfile });
+const scoreRepository = new GameScoreRepository({ resolveProfile });
 const roomMembers = new Map();
 const calls = new CallSignaling({ requireJoinedRoom });
 const pokeTimes = new Map();
@@ -731,6 +734,16 @@ module.exports = {
     return repository.getHistory(roomId, { before });
   },
   mountCallSharing: (app, io) => calls.sharing.mount(app, io),
+  mountGameRoutes: (app, io) => {
+    app.use('/api/games', createGameRouter({
+      repository,
+      scoreRepository,
+      io,
+      notifyDirectChanged,
+      broadcastRoomsChanged,
+      getOnlineCount: (roomId) => roomMembers.get(roomId)?.size || 0
+    }));
+  },
   adminChangeRoomAccess,
   adminDeleteRoom,
   adminDeleteUserData,

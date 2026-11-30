@@ -187,8 +187,11 @@ export type ChatGame =
       guesses: Array<{ userId: string; publicKey: string; name: string; text: string; correct: boolean; timestamp: number }>;
       winnerName?: string;
     }
-  | { kind: 'score'; game: 'meow'; level: number; seconds: number }
-  | { kind: 'score'; game: 'blocks'; score: number }
+  | { kind: 'score'; game: 'meow'; level: number; seconds: number; rank?: number }
+  | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
+  | { kind: 'score'; game: 'stick'; score: number; rank?: number }
+  | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
+  | { kind: 'score'; game: 'pool'; mode: 'ai' | 'pvp'; outcome: 'win' | 'loss'; winnerName?: string; scoreText?: string }
   | ImposterGame;
 
 export type ImposterStatus = 'lobby' | 'clue' | 'vote' | 'guess' | 'completed' | 'cancelled';
@@ -238,8 +241,11 @@ export type GameCreateInput =
   | { kind: 'dice' }
   | { kind: 'rps'; choice: GameChoice }
   | { kind: 'draw'; word: string; strokes: DrawingStroke[] }
-  | { kind: 'score'; game: 'meow'; level: number; seconds: number }
-  | { kind: 'score'; game: 'blocks'; score: number }
+  | { kind: 'score'; game: 'meow'; level: number; seconds: number; rank?: number }
+  | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
+  | { kind: 'score'; game: 'stick'; score: number; rank?: number }
+  | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
+  | { kind: 'score'; game: 'pool'; mode: 'ai' | 'pvp'; outcome: 'win' | 'loss'; winnerName?: string; scoreText?: string }
   | { kind: 'imposter'; mode: ImposterMode };
 
 export interface GameActionInput {

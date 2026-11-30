@@ -1,6 +1,7 @@
 /** 落一块：把候选方块放进 8×8 棋盘，填满整行或整列即消除。连续消除叠加连击。 */
 
 const SIZE = 8;
+const REFRESH_EVERY = 6;
 
 /** 方块形状用相对坐标 [行, 列] 表示，tone 是方块配色序号（内容数据）。 */
 const SHAPES = [
@@ -90,12 +91,13 @@ function dealPieces(rand, board) {
 function createGame(seed) {
   const rand = createRandom(seed);
   const board = emptyBoard();
-  return { board, pieces: dealPieces(rand, board), score: 0, combo: 0, moves: 0, over: false, rand, lastClear: null };
+  return { board, pieces: dealPieces(rand, board), score: 0, combo: 0, moves: 0, refreshes: 0, over: false, rand, lastClear: null };
 }
 
 /**
  * 放下一块，返回新状态与这一步的反馈；不能放时返回 null。
  * 得分：每格 1 分；消除 n 条线得 10·n·n，再乘以 (1 + 连击)。
+ * 每成功落子 REFRESH_EVERY 次获得 1 次刷新底部方块的机会。
  */
 function place(state, pieceIndex, row, col) {
   const piece = state.pieces[pieceIndex];
@@ -115,17 +117,32 @@ function place(state, pieceIndex, row, col) {
   const gained = piece.cells.length + (lines ? 10 * lines * lines * combo : 0);
   let pieces = state.pieces.map((item, index) => (index === pieceIndex ? null : item));
   if (pieces.every((item) => !item)) pieces = dealPieces(state.rand, board);
-  const over = !pieces.some((item) => item && fitsAnywhere(board, item));
+  const nextMoves = state.moves + 1;
+  const earnedRefresh = nextMoves % REFRESH_EVERY === 0;
+  const refreshes = (state.refreshes || 0) + (earnedRefresh ? 1 : 0);
+  const hasFit = pieces.some((item) => item && fitsAnywhere(board, item));
+  const over = !hasFit && refreshes <= 0;
   const perfect = lines > 0 && board.every((line) => line.every((cell) => !cell));
   const bonus = perfect ? 300 : 0;
   return {
-    state: { ...state, board, pieces, score: state.score + gained + bonus, combo, moves: state.moves + 1, over, lastClear: lines ? { rows, cols, cells: [...cleared] } : null },
+    state: { ...state, board, pieces, score: state.score + gained + bonus, combo, moves: nextMoves, refreshes, over, lastClear: lines ? { rows, cols, cells: [...cleared] } : null },
     gained: gained + bonus,
     lines,
     combo,
     perfect,
+    earnedRefresh,
     cleared: [...cleared]
   };
+}
+
+/** 消耗 1 次刷新机会，重新生成底部候选方块。 */
+function refreshPieces(state) {
+  if (state.over || (state.refreshes || 0) <= 0) return null;
+  const refreshes = state.refreshes - 1;
+  const pieces = dealPieces(state.rand, state.board);
+  const hasFit = pieces.some((item) => item && fitsAnywhere(state.board, item));
+  const over = !hasFit && refreshes <= 0;
+  return { ...state, pieces, refreshes, over };
 }
 
 /** 预览：如果放在这里，会消除哪些格子。 */
@@ -139,4 +156,4 @@ function previewClear(board, piece, row, col) {
   return [...cells];
 }
 
-module.exports = { SIZE, SHAPES, TONES, createRandom, emptyBoard, shapeSize, canPlace, fitsAnywhere, createGame, place, previewClear, dealPieces };
+module.exports = { SIZE, REFRESH_EVERY, SHAPES, TONES, createRandom, emptyBoard, shapeSize, canPlace, fitsAnywhere, createGame, place, refreshPieces, previewClear, dealPieces };

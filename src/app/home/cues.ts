@@ -1,4 +1,4 @@
-export type HomeNodeId = 'soul' | 'moments' | 'cloud' | 'island' | 'doodle';
+export type HomeNodeId = 'soul' | 'moments' | 'cloud' | 'island' | 'doodle' | 'games';
 
 export interface HomeCue {
   /** 卡片上没有的事实；没有新鲜数据时留空，只保留可点击的去向。 */
@@ -40,6 +40,11 @@ export interface DoodleHint {
   state?: string;
 }
 
+export interface GamesHint {
+  meowUnlocked?: number;
+  blocksBest?: number;
+}
+
 export interface HomeSignals {
   now?: Date;
   rooms?: RoomHint[];
@@ -48,6 +53,7 @@ export interface HomeSignals {
   cloud?: CloudHint | null;
   island?: IslandHint | null;
   doodle?: DoodleHint | null;
+  games?: GamesHint | null;
 }
 
 export const FALLBACK_CUES: Record<HomeNodeId, HomeCue> = {
@@ -55,7 +61,8 @@ export const FALLBACK_CUES: Record<HomeNodeId, HomeCue> = {
   moments: { detail: '', action: '留下一句星语', href: '/moments' },
   cloud: { detail: '', action: '去云传放一句，或丢个文件', href: '/cloud' },
   island: { detail: '', action: '去浮岛贴一张', href: '/island' },
-  doodle: { detail: '', action: '去画镜画一张', href: '/doodle' }
+  doodle: { detail: '', action: '去画镜画一张', href: '/doodle' },
+  games: { detail: '', action: '去星游开一局', href: '/games' }
 };
 
 function clip(text: string, max = 12): string {
@@ -144,6 +151,16 @@ function doodleCue(doodle: DoodleHint | null | undefined, now: Date): HomeCue {
   return { detail: `${when}画过「${title}」`, action: '再画一张', href: '/doodle' };
 }
 
+function gamesCue(games: GamesHint | null | undefined): HomeCue {
+  if (games?.meowUnlocked && games.meowUnlocked > 1) {
+    return { detail: `一只猫一格已解锁第 ${games.meowUnlocked} 关`, action: '去星游继续玩', href: '/games' };
+  }
+  if (games?.blocksBest && games.blocksBest > 0) {
+    return { detail: `落一块最高 ${games.blocksBest} 分`, action: '去星游再来一局', href: '/games' };
+  }
+  return FALLBACK_CUES.games;
+}
+
 export function buildHomeCues(signals: HomeSignals = {}): Record<HomeNodeId, HomeCue> {
   const now = signals.now || new Date();
   return {
@@ -151,6 +168,7 @@ export function buildHomeCues(signals: HomeSignals = {}): Record<HomeNodeId, Hom
     moments: momentsCue(signals.moments, signals.momentsHaveMore === true, now),
     cloud: cloudCue(signals.cloud, now),
     island: islandCue(signals.island),
-    doodle: doodleCue(signals.doodle, now)
+    doodle: doodleCue(signals.doodle, now),
+    games: gamesCue(signals.games)
   };
 }

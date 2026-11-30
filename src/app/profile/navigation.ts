@@ -40,6 +40,7 @@ export function getProfileBackLabel(returnTo: string): string {
   if (isPlazaReturnTo(returnTo)) return '广场';
   if (returnTo === '/moments') return '星河';
   if (returnTo === '/doodle') return '画镜';
+  if (returnTo === '/games') return '星游';
   if (returnTo === '/profile') return '个人中心';
   return '首页';
 }

@@ -1,0 +1,148 @@
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit';
+export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
+export type GameLayout = 'compact' | 'wide';
+
+export interface GameMeta {
+  id: GameId;
+  title: string;
+  tagline: string;
+  href: string;
+  tone: GameTone;
+  layout: GameLayout;
+  ranked: boolean;
+}
+
+export const GAMES_CATALOG: GameMeta[] = [
+  {
+    id: 'pool',
+    title: '中式八球',
+    tagline: '精准瞄准，一杆清台',
+    href: '/games/pool',
+    tone: 'success',
+    layout: 'wide',
+    ranked: false
+  },
+  {
+    id: 'meow',
+    title: '一只猫一格',
+    tagline: '每行每列，各放一只猫',
+    href: '/games/meow',
+    tone: 'warning',
+    layout: 'compact',
+    ranked: true
+  },
+  {
+    id: 'blocks',
+    title: '落一块',
+    tagline: '拼满整行，连击消除',
+    href: '/games/blocks',
+    tone: 'info',
+    layout: 'compact',
+    ranked: true
+  },
+  {
+    id: 'stick',
+    title: '星桥',
+    tagline: '红心连击，倒挂摘星',
+    href: '/games/stick',
+    tone: 'primary',
+    layout: 'compact',
+    ranked: true
+  },
+  {
+    id: 'orbit',
+    title: '双轨跃迁',
+    tagline: '瞬息切轨，冲刺破障',
+    href: '/games/orbit',
+    tone: 'accent',
+    layout: 'compact',
+    ranked: true
+  }
+];
+
+export interface PartyGameMeta {
+  id: 'imposter' | 'draw' | 'rps' | 'dice';
+  title: string;
+  emoji: string;
+  tone: GameTone;
+}
+
+export const PARTY_GAMES_CATALOG: PartyGameMeta[] = [
+  { id: 'imposter', title: '卧底词', emoji: '🕵️', tone: 'accent' },
+  { id: 'draw', title: '你画我猜', emoji: '🎨', tone: 'primary' },
+  { id: 'rps', title: '猜拳', emoji: '✊', tone: 'warning' },
+  { id: 'dice', title: '掷骰子', emoji: '🎲', tone: 'info' }
+];
+
+export function getGameMeta(id: GameId): GameMeta {
+  return GAMES_CATALOG.find((item) => item.id === id) || GAMES_CATALOG[0];
+}
+
+export interface LocalGameSummary {
+  poolMode?: string;
+  meowUnlocked?: number;
+  meowCleared?: number;
+  blocksBest?: number;
+  stickBest?: number;
+  orbitBest?: number;
+}
+
+const POOL_MODE_LABELS: Record<string, string> = {
+  ai: '人机',
+  pvp: '双人',
+  practice: '练习'
+};
+
+export function readLocalGameSummary(): LocalGameSummary {
+  const summary: LocalGameSummary = {};
+  try {
+    const mode = localStorage.getItem('neon:pool-mode') || '';
+    if (POOL_MODE_LABELS[mode]) summary.poolMode = POOL_MODE_LABELS[mode];
+  } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem('soul-game-meow');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { unlocked?: unknown; best?: Record<string, unknown> };
+      if (typeof parsed.unlocked === 'number' && parsed.unlocked > 1) {
+        summary.meowUnlocked = parsed.unlocked;
+      }
+      if (parsed.best && typeof parsed.best === 'object') {
+        const cleared = Object.keys(parsed.best).length;
+        if (cleared > 0) summary.meowCleared = cleared;
+      }
+    }
+  } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem('soul-game-blocks');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { best?: unknown };
+      if (typeof parsed.best === 'number' && parsed.best > 0) {
+        summary.blocksBest = parsed.best;
+      }
+    }
+  } catch { /* ignore */ }
+  try {
+    const best = parseInt(localStorage.getItem('neon:stick-best') || '', 10);
+    if (Number.isFinite(best) && best > 0) {
+      summary.stickBest = best;
+    }
+  } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem('soul-game-orbit');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { best?: unknown };
+      if (typeof parsed.best === 'number' && parsed.best > 0) {
+        summary.orbitBest = parsed.best;
+      }
+    }
+  } catch { /* ignore */ }
+  return summary;
+}
+
+export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
+  if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
+  if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
+  if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
+  if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
+  return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';
+}

@@ -7,6 +7,7 @@ import type { CurrentProfile } from '@/app/profile/types';
 import { readCachedSky } from '@/app/island/core/islandCache';
 import { readRoomListCache, writeRoomListCache } from '@/app/soul/core/roomListCache';
 import { SocketChatTransport } from '@/app/soul/core/socketTransport';
+import { readLocalGameSummary } from '@/app/games/catalog';
 import { buildHomeCues, FALLBACK_CUES, type CloudHint, type DoodleHint, type HomeCue, type HomeNodeId, type HomeSignals } from './cues';
 
 function readCloudRecent(): CloudHint | null {
@@ -87,10 +88,12 @@ export function useHomeCues(profile: CurrentProfile | null): Record<HomeNodeId, 
 
     const cachedRooms = readRoomListCache(profile.uuid);
     const sky = readCachedSky(profile.uuid);
+    const games = readLocalGameSummary();
     publish({
       rooms: cachedRooms || [],
       cloud: readCloudRecent(),
-      island: sky?.ownIsland || null
+      island: sky?.ownIsland || null,
+      games
     });
 
     void getMoments({ page: 1, pageSize: 20 })

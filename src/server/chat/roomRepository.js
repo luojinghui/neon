@@ -11,7 +11,7 @@ const CHAT_DATA_VERSION = 2;
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const GAME_CREATE_INTERVAL_MS = 700;
 const GAME_GUESS_INTERVAL_MS = 800;
-const SCORE_GAMES = ['meow', 'blocks'];
+const SCORE_GAMES = ['meow', 'blocks', 'stick', 'orbit', 'pool'];
 
 class RoomRepositoryError extends Error {
   constructor(message, code, data) {
@@ -924,8 +924,9 @@ class RoomRepository {
     return { id: source.id, senderName: source.senderName, content: Array.from(content).slice(0, 160).join(''), type: source.type };
   }
 
-  createGame(roomId, user, input) {
-    this.requirePlanetRoom(this.getRoomOrThrow(roomId));
+  createGame(roomId, user, input, options = {}) {
+    const room = this.getRoomOrThrow(roomId);
+    if (input?.kind !== 'score') this.requirePlanetRoom(room);
     const sender = this.normalizeUser(user);
     let game;
     const privateState = { hostId: sender.id };
@@ -956,7 +957,7 @@ class RoomRepository {
       default:
         throw new RoomRepositoryError('不支持的小游戏', 'GAME_KIND_INVALID');
     }
-    this.requireGameRate(sender.id, 'create', GAME_CREATE_INTERVAL_MS);
+    if (!options.skipRateLimit) this.requireGameRate(sender.id, 'create', GAME_CREATE_INTERVAL_MS);
     return this.storeMessage({
       id: `msg-${randomUUID()}`,
       roomId,
@@ -1063,8 +1064,29 @@ class RoomRepository {
       if (!Number.isInteger(value) || value < min || value > max) throw new RoomRepositoryError('成绩数据无效', 'GAME_SCORE_INVALID');
       return value;
     };
-    if (input.game === 'meow') return { kind: 'score', game: 'meow', level: int(input.level, 1, 9999), seconds: int(input.seconds, 1, 86400) };
-    return { kind: 'score', game: 'blocks', score: int(input.score, 0, 9999999) };
+    const optionalRank = Number.isInteger(input?.rank) && input.rank >= 1 && input.rank <= 999999 ? { rank: input.rank } : {};
+    if (input.game === 'meow') {
+      return { kind: 'score', game: 'meow', level: int(input.level, 1, 9999), seconds: int(input.seconds, 1, 86400), ...optionalRank };
+    }
+    if (input.game === 'pool') {
+      const mode = input?.mode === 'pvp' ? 'pvp' : 'ai';
+      const outcome = input?.outcome === 'loss' ? 'loss' : 'win';
+      const winnerName = typeof input?.winnerName === 'string'
+        ? input.winnerName.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 24)
+        : '';
+      const scoreText = typeof input?.scoreText === 'string'
+        ? input.scoreText.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 24)
+        : '';
+      return {
+        kind: 'score',
+        game: 'pool',
+        mode,
+        outcome,
+        ...(winnerName ? { winnerName } : {}),
+        ...(scoreText ? { scoreText } : {})
+      };
+    }
+    return { kind: 'score', game: input.game, score: int(input.score, 0, 9999999), ...optionalRank };
   }
 
   requireRpsChoice(choice) {
@@ -1126,7 +1148,14 @@ class RoomRepository {
     if (game?.kind === 'dice') return `🎲 掷出了 ${game.value} 点`;
     if (game?.kind === 'rps') return game.status === 'waiting' ? '✊ 发起了猜拳挑战' : game.status === 'cancelled' ? '✊ 猜拳已取消' : '✊ 猜拳结果已揭晓';
     if (game?.kind === 'draw') return game.status === 'playing' ? '🎨 来猜猜我画的是什么' : '🎨 你画我猜答案已揭晓';
-    if (game?.kind === 'score') return game.game === 'meow' ? `🐱 一只猫一格 · 通关第 ${game.level} 关` : `🧱 落一块 · ${game.score} 分`;
+    if (game?.kind === 'score') {
+      if (game.game === 'meow') return `🐱 一只猫一格 · 通关第 ${game.level} 关`;
+      if (game.game === 'blocks') return `🧱 落一块 · ${game.score} 分`;
+      if (game.game === 'stick') return `🌉 星桥 · ${game.score} 分`;
+      if (game.game === 'orbit') return `🪐 双轨跃迁 · ${game.score} 分`;
+      if (game.game === 'pool') return game.winnerName ? `🎱 中式八球 · ${game.winnerName} 获胜` : '🎱 中式八球 · 获胜';
+      return '[战绩]';
+    }
     if (game?.kind === 'imposter') return summarizeImposter(game);
     return '[小游戏]';
   }
@@ -1175,7 +1204,23 @@ class RoomRepository {
     if (message.type === 'game' && game) {
       output.gameRevision = Number(message.gameRevision) || 0;
       if (game.kind === 'dice') output.game = { kind: 'dice', value: game.value };
-      if (game.kind === 'score') output.game = game.game === 'meow' ? { kind: 'score', game: 'meow', level: game.level, seconds: game.seconds } : { kind: 'score', game: 'blocks', score: game.score };
+      if (game.kind === 'score') {
+        const rankField = Number.isInteger(game.rank) && game.rank > 0 ? { rank: game.rank } : {};
+        if (game.game === 'meow') {
+          output.game = { kind: 'score', game: 'meow', level: game.level, seconds: game.seconds, ...rankField };
+        } else if (game.game === 'pool') {
+          output.game = {
+            kind: 'score',
+            game: 'pool',
+            mode: game.mode === 'pvp' ? 'pvp' : 'ai',
+            outcome: game.outcome === 'loss' ? 'loss' : 'win',
+            ...(game.winnerName ? { winnerName: game.winnerName } : {}),
+            ...(game.scoreText ? { scoreText: game.scoreText } : {})
+          };
+        } else {
+          output.game = { kind: 'score', game: game.game, score: game.score, ...rankField };
+        }
+      }
       if (game.kind === 'imposter') output.game = publicImposter(game);
       if (game.kind === 'rps') {
         output.game = { kind: 'rps', status: game.status };
@@ -1359,6 +1404,19 @@ class RoomRepository {
   canViewRoom(room, user, isAdmin = false) {
     if (room?.kind === 'direct') return room.participantKeys.includes(user?.publicKey);
     return Boolean(room) && (!room.isPrivate || isAdmin || room.ownerId === user?.id || this.hasApprovedAccess(room.id, user?.id));
+  }
+
+  canPostToRoom(room, user, isAdmin = false) {
+    if (!room || !user) return false;
+    if (room.kind === 'direct') return room.participantKeys.includes(user.publicKey);
+    if (!this.canViewRoom(room, user, isAdmin)) return false;
+    if (room.bans?.[user.id] && Number(room.bans[user.id]) > Date.now()) return false;
+    if (isAdmin || room.ownerId === user.id) return true;
+    if (room.passwordHash && room.passwordSalt) {
+      const record = this.passwordAccess.get(this.accessKey(room.id, user.id));
+      return Boolean(record && record.passwordVersion === (room.passwordVersion || 1));
+    }
+    return true;
   }
 
   hasApprovedAccess(roomId, requesterId) {

@@ -163,6 +163,8 @@ a.centerBubble:focus-visible {
 }
 
 .centerTextSlot {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 7.25rem;
 }
@@ -237,11 +239,12 @@ a.centerBubble:focus-visible {
   }
 }
 
-.slotTopLeft { top: 3.5rem; left: 3.75rem; }
-.slotTopRight { top: 2.25rem; right: 2rem; }
-.slotMidLeft { top: 52%; left: 0; transform: translateY(-50%); }
-.slotMidRight { top: 58%; right: 0; transform: translateY(-50%); }
-.slotBottom { bottom: 0; left: 50%; transform: translateX(-50%); }
+.slotTopLeft { top: 2.75rem; left: 2.5rem; }
+.slotTopRight { top: 2rem; right: 2rem; }
+.slotMidLeft { top: 50%; left: 0; transform: translateY(-50%); }
+.slotMidRight { top: 52%; right: 0; transform: translateY(-50%); }
+.slotBottomLeft { bottom: 1.5rem; left: 3.5rem; }
+.slotBottomRight { bottom: 1.5rem; right: 3rem; }
 
 .satellite {
   position: relative;

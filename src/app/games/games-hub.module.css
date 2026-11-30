@@ -1,0 +1,494 @@
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.intro {
+  margin: 0;
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.sectionHeading {
+  margin: 0.75rem 0 0;
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.partyGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.875rem;
+}
+
+.partyCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.875rem 1rem;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 180ms ease, background-color 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .partyCard:hover {
+    transform: translateY(-2px);
+    background: hsl(var(--surface-hover));
+  }
+}
+
+.partyCard:active {
+  transform: scale(0.99);
+}
+
+.partyCard:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.partyLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.partyEmoji {
+  font-size: var(--font-size-title);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.partyTitle {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.partyArrow {
+  color: hsl(var(--foreground-muted));
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .partyGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gameCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+}
+
+/* Pointer spotlight following the cursor, matching the homepage satellites */
+.gameCard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 30%), hsl(var(--game-tone) / 0.14), transparent 70%);
+  transition: opacity 220ms ease;
+}
+
+.coverStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  overflow: hidden;
+  background: hsl(var(--surface-inset));
+}
+
+.coverSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.coverPool {
+  background: radial-gradient(circle at 50% 45%, hsl(var(--success-soft)), hsl(var(--surface-inset)));
+}
+
+.poolCue,
+.poolCueBall,
+.poolGuide,
+.poolBallLead,
+.poolBallTop,
+.poolBallEight,
+.poolBallRight,
+.poolBallBottom,
+.stickHero,
+.stickCoin,
+.stickHeart {
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 240ms ease;
+}
+
+.stickHeart {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.stickCoin {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* 谜题色块与彩色方块为游戏内容数据，深色模式下同步压低明度与饱和度 */
+.coverMeow {
+  --mini-0: 18 78% 86%;
+  --mini-1: 44 82% 82%;
+  --mini-2: 166 42% 80%;
+  --mini-3: 204 66% 86%;
+  --mini-4: 248 58% 88%;
+  background: radial-gradient(circle at 50% 45%, hsl(var(--warning-soft)), hsl(var(--surface-inset)));
+}
+
+:global(.dark) .coverMeow {
+  --mini-0: 18 34% 36%;
+  --mini-1: 42 36% 34%;
+  --mini-2: 166 24% 30%;
+  --mini-3: 206 30% 35%;
+  --mini-4: 250 24% 38%;
+}
+
+.meowMiniBoard {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 7.75rem;
+  height: 7.75rem;
+  padding: 5px;
+  gap: 3px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-md);
+  transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.meowMiniCell {
+  --cell-tone: var(--mini-0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--cell-tone));
+  color: hsl(var(--foreground));
+}
+
+.meowMiniCell[data-region='1'] { --cell-tone: var(--mini-1); }
+.meowMiniCell[data-region='2'] { --cell-tone: var(--mini-2); }
+.meowMiniCell[data-region='3'] { --cell-tone: var(--mini-3); }
+.meowMiniCell[data-region='4'] { --cell-tone: var(--mini-4); }
+
+.meowMiniCat {
+  width: 68%;
+  height: 68%;
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.meowMiniCross {
+  width: 28%;
+  height: 28%;
+  background:
+    linear-gradient(45deg, transparent 40%, hsl(var(--foreground) / 0.42) 40% 60%, transparent 60%),
+    linear-gradient(-45deg, transparent 40%, hsl(var(--foreground) / 0.42) 40% 60%, transparent 60%);
+}
+
+.coverBlocks {
+  --mini-b1: 14 82% 62%;
+  --mini-b2: 38 92% 58%;
+  --mini-b3: 150 48% 48%;
+  --mini-b4: 198 72% 54%;
+  --mini-b5: 256 62% 64%;
+  --mini-b6: 334 70% 62%;
+  background: radial-gradient(circle at 50% 45%, hsl(var(--info-soft)), hsl(var(--surface-inset)));
+}
+
+.coverOrbit {
+  background: radial-gradient(circle at 50% 48%, hsl(var(--accent-soft)), hsl(var(--surface-inset)));
+}
+
+.orbitRunner,
+.orbitCrystal {
+  transform-origin: 160px 88px;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.blocksMiniBoard {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  width: 7.75rem;
+  height: 7.75rem;
+  padding: 5px;
+  gap: 3px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-md);
+  transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.blocksMiniSlot {
+  position: relative;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--surface-inset));
+}
+
+.blocksMiniBlock {
+  --b-tone: var(--mini-b1);
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(160deg, hsl(0 0% 100% / 0.35), hsl(0 0% 100% / 0) 48%),
+    hsl(var(--b-tone));
+  box-shadow: inset 0 -2px 0 hsl(0 0% 0% / 0.16);
+  transition: transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 260ms ease;
+}
+
+.blocksMiniBlock[data-tone='2'] { --b-tone: var(--mini-b2); }
+.blocksMiniBlock[data-tone='3'] { --b-tone: var(--mini-b3); }
+.blocksMiniBlock[data-tone='4'] { --b-tone: var(--mini-b4); }
+.blocksMiniBlock[data-tone='5'] { --b-tone: var(--mini-b5); }
+.blocksMiniBlock[data-tone='6'] { --b-tone: var(--mini-b6); }
+
+.cardBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.875rem 1rem 1rem;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cardTitle {
+  margin: 0;
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.cardBadge {
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  background: hsl(var(--game-soft));
+  color: hsl(var(--game-tone));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cardTagline {
+  margin: 0;
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.cardArrow {
+  flex-shrink: 0;
+  color: hsl(var(--foreground-muted));
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), color 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gameCard:hover::after,
+  .gameCard:focus-visible::after {
+    opacity: 1;
+  }
+
+  .gameCard:hover .cardArrow,
+  .gameCard:focus-visible .cardArrow {
+    color: hsl(var(--game-tone));
+    transform: translateX(4px);
+  }
+
+  /* Pool: cue pulls back, cue ball glides forward, rack gently fans */
+  .gameCard:hover .coverSvg,
+  .gameCard:focus-visible .coverSvg {
+    transform: scale(1.03);
+  }
+  .gameCard:hover .poolCue,
+  .gameCard:focus-visible .poolCue {
+    transform: translate(-8px, 2px);
+  }
+  .gameCard:hover .poolCueBall,
+  .gameCard:focus-visible .poolCueBall {
+    transform: translate(18px, -4.5px);
+  }
+  .gameCard:hover .poolGuide,
+  .gameCard:focus-visible .poolGuide {
+    opacity: 0.85;
+  }
+  .gameCard:hover .poolBallLead,
+  .gameCard:focus-visible .poolBallLead {
+    transform: translate(3px, -1px);
+  }
+  .gameCard:hover .poolBallTop,
+  .gameCard:focus-visible .poolBallTop {
+    transform: translate(5px, -4px);
+  }
+  .gameCard:hover .poolBallEight,
+  .gameCard:focus-visible .poolBallEight {
+    transform: translate(4px, 2px);
+  }
+  .gameCard:hover .poolBallRight,
+  .gameCard:focus-visible .poolBallRight {
+    transform: translate(6px, 0);
+  }
+  .gameCard:hover .poolBallBottom,
+  .gameCard:focus-visible .poolBallBottom {
+    transform: translate(5px, 4px);
+  }
+
+  /* Meow: board tilts playfully and cats pop with staggered spring */
+  .gameCard:hover .meowMiniBoard,
+  .gameCard:focus-visible .meowMiniBoard {
+    transform: rotate(-3deg) scale(1.06);
+  }
+  .gameCard:hover .meowMiniCat,
+  .gameCard:focus-visible .meowMiniCat {
+    transform: translateY(-2px) scale(1.14) rotate(6deg);
+  }
+
+  /* Blocks: board tilts opposite way and full row glows ready to clear */
+  .gameCard:hover .blocksMiniBoard,
+  .gameCard:focus-visible .blocksMiniBoard {
+    transform: rotate(3deg) scale(1.06);
+  }
+  .gameCard:hover .blocksMiniBlock[data-clear-row],
+  .gameCard:focus-visible .blocksMiniBlock[data-clear-row] {
+    transform: scale(1.08);
+    filter: brightness(1.18) saturate(1.15);
+  }
+
+  /* Stick: hero trots onto the bridge, star coin bobs, red heart pops */
+  .gameCard:hover .stickHero,
+  .gameCard:focus-visible .stickHero {
+    transform: translateX(34px);
+  }
+  .gameCard:hover .stickCoin,
+  .gameCard:focus-visible .stickCoin {
+    transform: translateY(-4px) scale(1.12);
+  }
+  .gameCard:hover .stickHeart,
+  .gameCard:focus-visible .stickHeart {
+    transform: scale(1.16);
+  }
+
+  /* Orbit: luminous orb surges forward along the ring */
+  .gameCard:hover .orbitRunner,
+  .gameCard:focus-visible .orbitRunner {
+    transform: rotate(26deg);
+  }
+  .gameCard:hover .orbitCrystal,
+  .gameCard:focus-visible .orbitCrystal {
+    transform: translate(211px, 65px) rotate(36deg) scale(1.12);
+  }
+}
+
+/* Solo game page layout */
+.soloMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: calc(var(--app-topbar-height) + 1.25rem);
+  padding-bottom: 2.5rem;
+}
+
+.soloCard {
+  width: 100%;
+  max-width: 28.5rem;
+}
+
+.soloCardWide {
+  max-width: min(44rem, calc(100vw - 2rem));
+}
+
+@media (max-width: 960px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .soloMain {
+    padding-top: calc(var(--app-topbar-height) + 0.75rem);
+    padding-bottom: 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gameCard::after,
+  .coverSvg,
+  .poolCue,
+  .poolCueBall,
+  .poolGuide,
+  .poolBallLead,
+  .poolBallTop,
+  .poolBallEight,
+  .poolBallRight,
+  .poolBallBottom,
+  .meowMiniBoard,
+  .meowMiniCat,
+  .blocksMiniBoard,
+  .blocksMiniBlock,
+  .stickHero,
+  .stickCoin,
+  .stickHeart,
+  .orbitRunner,
+  .orbitCrystal,
+  .cardArrow {
+    transition: none;
+  }
+}

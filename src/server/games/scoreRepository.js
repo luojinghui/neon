@@ -1,0 +1,207 @@
+const fs = require('fs');
+const path = require('path');
+const { runFileExclusive, writeFileAtomic } = require('../storage/filePersistence');
+
+const SCORE_DATA_VERSION = 1;
+const RANKED_GAMES = ['meow', 'blocks', 'stick', 'orbit'];
+const DEFAULT_DATA_FILE = path.join(process.cwd(), 'data', 'game-scores.json');
+
+class GameScoreError extends Error {
+  constructor(message, code = 'GAME_SCORE_INVALID', status = 400) {
+    super(message);
+    this.name = 'GameScoreError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function requireInt(value, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new GameScoreError('成绩数据无效', 'GAME_SCORE_INVALID', 400);
+  }
+  return value;
+}
+
+function normalizeScoreEntry(gameId, input) {
+  if (!RANKED_GAMES.includes(gameId)) {
+    throw new GameScoreError('该游戏不支持排行榜', 'GAME_NOT_RANKED', 400);
+  }
+  if (gameId === 'meow') {
+    return {
+      level: requireInt(input?.level, 1, 9999),
+      seconds: requireInt(input?.seconds, 1, 86400)
+    };
+  }
+  return {
+    score: requireInt(input?.score, 0, 9999999)
+  };
+}
+
+/**
+ * Returns positive if `a` ranks better than `b`, negative if worse, 0 if equal.
+ */
+function compareScore(gameId, a, b) {
+  if (gameId === 'meow') {
+    if (a.level !== b.level) return a.level - b.level;
+    return b.seconds - a.seconds;
+  }
+  return a.score - b.score;
+}
+
+function compareEntriesForLeaderboard(gameId, a, b) {
+  const diff = compareScore(gameId, b, a);
+  if (diff !== 0) return diff;
+  return (a.updatedAt || 0) - (b.updatedAt || 0);
+}
+
+class GameScoreRepository {
+  constructor({ dataFile = process.env.GAME_SCORES_DATA_FILE || DEFAULT_DATA_FILE, resolveProfile } = {}) {
+    this.dataFile = dataFile;
+    this.resolveProfile = resolveProfile || null;
+    /** @type {Map<string, Map<string, any>>} */
+    this.scores = new Map();
+    this.loaded = false;
+    this.writeQueue = Promise.resolve();
+    this.loadSync();
+  }
+
+  loadSync() {
+    this.scores.clear();
+    for (const id of RANKED_GAMES) this.scores.set(id, new Map());
+    try {
+      if (fs.existsSync(this.dataFile)) {
+        const raw = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
+        const games = raw?.games && typeof raw.games === 'object' ? raw.games : {};
+        for (const id of RANKED_GAMES) {
+          const list = Array.isArray(games[id]) ? games[id] : [];
+          const bucket = this.scores.get(id);
+          for (const item of list) {
+            if (!item || typeof item.userId !== 'string' || !item.userId) continue;
+            bucket.set(item.userId, item);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Game scores data could not be loaded:', error.message);
+    }
+    this.loaded = true;
+  }
+
+  persist() {
+    const games = {};
+    for (const id of RANKED_GAMES) {
+      games[id] = [...(this.scores.get(id)?.values() || [])];
+    }
+    const payload = JSON.stringify({ version: SCORE_DATA_VERSION, games }, null, 2);
+    this.writeQueue = this.writeQueue
+      .then(() => runFileExclusive(this.dataFile, () => writeFileAtomic(this.dataFile, payload)))
+      .catch((error) => console.error('Game scores data could not be saved:', error.message));
+    return this.writeQueue;
+  }
+
+  getSorted(gameId) {
+    if (!RANKED_GAMES.includes(gameId)) {
+      throw new GameScoreError('该游戏不支持排行榜', 'GAME_NOT_RANKED', 400);
+    }
+    const bucket = this.scores.get(gameId) || new Map();
+    return [...bucket.values()].sort((a, b) => compareEntriesForLeaderboard(gameId, a, b));
+  }
+
+  presentEntry(entry, rank) {
+    const liveProfile = this.resolveProfile?.({ userId: entry.userId, publicKey: entry.publicKey });
+    const base = {
+      rank,
+      userId: entry.userId,
+      publicKey: liveProfile?.publicKey || entry.publicKey || '',
+      name: liveProfile?.name || entry.name || '星友',
+      avatarUrl: liveProfile?.avatarUrl ?? entry.avatarUrl ?? '',
+      updatedAt: entry.updatedAt
+    };
+    if (typeof entry.level === 'number') {
+      return { ...base, level: entry.level, seconds: entry.seconds };
+    }
+    return { ...base, score: entry.score };
+  }
+
+  submitScore(user, gameId, input) {
+    if (!user?.userId) {
+      throw new GameScoreError('用户身份无效', 'USER_INVALID', 401);
+    }
+    const normalized = normalizeScoreEntry(gameId, input);
+    const bucket = this.scores.get(gameId);
+    const existing = bucket.get(user.userId);
+    const now = Date.now();
+    let isNewBest = false;
+    let stored = existing;
+
+    if (!existing || compareScore(gameId, normalized, existing) > 0) {
+      stored = {
+        userId: user.userId,
+        publicKey: user.publicKey || existing?.publicKey || '',
+        name: user.name || existing?.name || '星友',
+        avatarUrl: user.avatarUrl ?? existing?.avatarUrl ?? '',
+        ...normalized,
+        updatedAt: now
+      };
+      bucket.set(user.userId, stored);
+      isNewBest = true;
+      this.persist();
+    } else if (
+      existing.name !== user.name ||
+      existing.avatarUrl !== (user.avatarUrl || '')
+    ) {
+      stored = {
+        ...existing,
+        name: user.name || existing.name,
+        avatarUrl: user.avatarUrl ?? existing.avatarUrl ?? ''
+      };
+      bucket.set(user.userId, stored);
+      this.persist();
+    }
+
+    const sorted = this.getSorted(gameId);
+    const index = sorted.findIndex((item) => item.userId === user.userId);
+    const rank = index >= 0 ? index + 1 : sorted.length;
+
+    return {
+      gameId,
+      best: this.presentEntry(stored, rank),
+      rank,
+      totalPlayers: sorted.length,
+      isNewBest
+    };
+  }
+
+  getLeaderboard(gameId, { userId = '', limit = 20 } = {}) {
+    const safeLimit = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 20));
+    const sorted = this.getSorted(gameId);
+    const entries = sorted.slice(0, safeLimit).map((entry, idx) => this.presentEntry(entry, idx + 1));
+    let me = null;
+    if (userId) {
+      const myIndex = sorted.findIndex((item) => item.userId === userId);
+      if (myIndex >= 0) {
+        me = this.presentEntry(sorted[myIndex], myIndex + 1);
+      }
+    }
+    return {
+      gameId,
+      totalPlayers: sorted.length,
+      entries,
+      me
+    };
+  }
+
+  getUserRank(gameId, userId) {
+    if (!RANKED_GAMES.includes(gameId) || !userId) return null;
+    const sorted = this.getSorted(gameId);
+    const idx = sorted.findIndex((item) => item.userId === userId);
+    if (idx < 0) return null;
+    return { rank: idx + 1, totalPlayers: sorted.length };
+  }
+}
+
+module.exports = {
+  RANKED_GAMES,
+  GameScoreError,
+  GameScoreRepository
+};

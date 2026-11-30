@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { EmbeddedGameProps } from '../types';
 import type { AiDifficulty } from './ai';
 import { CLOTH_THEMES, CUE_STYLES } from './cues';
 import { PoolLobby, type PoolMode } from './PoolLobby';
@@ -27,7 +28,8 @@ function remember(key: string, value: string) {
   }
 }
 
-export function PoolGame() {
+export function PoolGame({ mode: displayMode = 'standalone', onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
+  const embedded = displayMode === 'embedded';
   const [screen, setScreen] = useState<'lobby' | 'table'>('lobby');
   const [mode, setMode] = useState<PoolMode>(() => stored('neon:pool-mode', 'ai', MODES));
   const [difficulty, setDifficulty] = useState<AiDifficulty>(() => stored('neon:pool-ai', 'medium', DIFFS));
@@ -40,15 +42,22 @@ export function PoolGame() {
   const [guideMode, setGuideMode] = useState<'long' | 'short'>(() => stored('neon:pool-guide', 'long', GUIDES));
   const [muted, setMuted] = useState(() => stored('neon:pool-muted', '0', ['0', '1']) === '1');
 
+  useEffect(() => {
+    const label = mode === 'ai' ? '人机' : mode === 'pvp' ? '双人' : '练习';
+    onStatusChange?.(screen === 'table' ? `${label}对局中` : label);
+  }, [screen, mode, onStatusChange]);
+
   if (screen === 'table') {
     return (
       <PoolTable
+        embedded={embedded}
         mode={mode}
         difficulty={difficulty}
         cueId={cueId}
         clothId={clothId}
         guideMode={guideMode}
         muted={muted}
+        onShareScore={onShareScore}
         onClothChange={id => {
           setClothId(id);
           remember('neon:pool-cloth', id);
@@ -68,6 +77,7 @@ export function PoolGame() {
 
   return (
     <PoolLobby
+      embedded={embedded}
       mode={mode}
       difficulty={difficulty}
       cueId={cueId}

@@ -2,7 +2,7 @@ import { isPlazaMessageId, PLAZA_PATH } from '../cloud/navigation';
 
 const MAX_RETURN_LENGTH = 2048;
 const MAX_RETURN_DEPTH = 4;
-const SIMPLE_RETURNS = new Set(['/', '/soul', '/cloud', '/moments', '/doodle', '/profile', '/island']);
+const SIMPLE_RETURNS = new Set(['/', '/soul', '/cloud', '/moments', '/doodle', '/profile', '/island', '/games']);
 const ROOM_RETURN_PATTERN = /^\/soul\/[A-Za-z0-9_-]+$/;
 const ISLAND_RETURN_PATTERN = /^\/island\/[A-Za-z0-9_-]+$/;
 const USER_ID_PATTERN = /^[A-Za-z0-9]{3,20}$/;
@@ -108,6 +108,7 @@ export function getMomentBackLabel(returnTo: string): string {
   if (safe === '/cloud') return '云传';
   if (isPlazaReturnTo(safe)) return '广场';
   if (safe === '/doodle') return '画镜';
+  if (safe === '/games') return '星游';
   return '首页';
 }
 

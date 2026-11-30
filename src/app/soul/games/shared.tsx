@@ -3,19 +3,26 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { GameId } from '@/app/games/catalog';
+import type { RankedGameId } from '@/app/games/types';
 import { soulChat } from '../core';
 import type { GameCreateInput } from '../core/types';
 import { useSoulStore } from '../store';
 import styles from './games.module.css';
 
 export type SoloGameKind = 'meow' | 'blocks';
-export type LaunchableGame = SoloGameKind | 'imposter' | 'dice' | 'rps' | 'draw';
+export type LaunchableGame = GameId | 'imposter' | 'dice' | 'rps' | 'draw';
 
 const OPEN_EVENT = 'soul:open-game';
+const LEADERBOARD_EVENT = 'soul:open-game-leaderboard';
 
-/** 让聊天里的成绩卡、“重新发送”等入口打开小游戏面板。 */
+/** 让聊天里的成绩卡、“重新发送”等入口打开星游小程序窗或房间互动游戏。 */
 export function openSoulGame(kind: LaunchableGame) {
   window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { kind } }));
+}
+
+export function openGameLeaderboard(gameId: RankedGameId) {
+  window.dispatchEvent(new CustomEvent(LEADERBOARD_EVENT, { detail: { gameId } }));
 }
 
 export function useOpenSoulGame(handler: (kind: LaunchableGame) => void) {
@@ -28,6 +35,19 @@ export function useOpenSoulGame(handler: (kind: LaunchableGame) => void) {
     };
     window.addEventListener(OPEN_EVENT, listener);
     return () => window.removeEventListener(OPEN_EVENT, listener);
+  }, []);
+}
+
+export function useOpenGameLeaderboard(handler: (gameId: RankedGameId) => void) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const gameId = (event as CustomEvent<{ gameId?: RankedGameId }>).detail?.gameId;
+      if (gameId) latest.current(gameId);
+    };
+    window.addEventListener(LEADERBOARD_EVENT, listener);
+    return () => window.removeEventListener(LEADERBOARD_EVENT, listener);
   }, []);
 }
 

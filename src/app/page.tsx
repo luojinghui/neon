@@ -22,7 +22,7 @@ type SpaceTone = 'primary' | 'info' | 'accent' | 'success' | 'warning';
 type NodeWeight = 'lead' | 'regular' | 'quiet';
 
 interface OrbitNode {
-  id: 'soul' | 'moments' | 'cloud' | 'island' | 'doodle';
+  id: 'soul' | 'moments' | 'cloud' | 'island' | 'doodle' | 'games';
   title: string;
   description: string;
   href: string;
@@ -47,7 +47,7 @@ const ORBIT_NODES: OrbitNode[] = [
     weight: 'lead',
     slotClass: styles.slotTopLeft,
     leanX: -0.9,
-    leanY: -0.7
+    leanY: -0.75
   },
   {
     id: 'moments',
@@ -60,7 +60,7 @@ const ORBIT_NODES: OrbitNode[] = [
     weight: 'regular',
     slotClass: styles.slotTopRight,
     leanX: 0.9,
-    leanY: -0.7
+    leanY: -0.75
   },
   {
     id: 'cloud',
@@ -73,7 +73,7 @@ const ORBIT_NODES: OrbitNode[] = [
     weight: 'regular',
     slotClass: styles.slotMidLeft,
     leanX: -1,
-    leanY: 0.25
+    leanY: 0
   },
   {
     id: 'island',
@@ -86,7 +86,7 @@ const ORBIT_NODES: OrbitNode[] = [
     weight: 'quiet',
     slotClass: styles.slotMidRight,
     leanX: 1,
-    leanY: 0.25
+    leanY: 0.05
   },
   {
     id: 'doodle',
@@ -97,9 +97,22 @@ const ORBIT_NODES: OrbitNode[] = [
     tone: 'success',
     tag: '趣味创作',
     weight: 'quiet',
-    slotClass: styles.slotBottom,
-    leanX: 0,
-    leanY: 0.9
+    slotClass: styles.slotBottomLeft,
+    leanX: -0.75,
+    leanY: 0.85
+  },
+  {
+    id: 'games',
+    title: '星游',
+    description: '轻松一刻，随时开玩',
+    href: '/games',
+    icon: 'rocket',
+    tone: 'primary',
+    tag: '轻趣小游',
+    weight: 'regular',
+    slotClass: styles.slotBottomRight,
+    leanX: 0.75,
+    leanY: 0.85
   }
 ];
 
@@ -107,6 +120,7 @@ const WHISPERS: Array<{ text: string; href?: string }> = [
   { text: '嗨，欢迎着陆 ✨' },
   { text: '今天过得怎么样？' },
   { text: '去星球逛逛吧', href: '/soul' },
+  { text: '来星游轻松玩一局？', href: '/games' },
   { text: '有想传的东西吗？', href: '/cloud' },
   { text: '留下一点星河吧', href: '/moments' },
   { text: '轻轻戳我一下～' }
@@ -367,10 +381,12 @@ export default function Home() {
 
             <div className={styles.centerTextSlot} aria-live="polite">
               <div key={centerKey} className={styles.centerText}>
-                <span className={styles.coordTag}>
-                  <Icon name={focused ? focused.icon : (atmosphere.isNight ? 'moon' : 'sun')} size="sm" />
-                  <span>{focused ? focused.tag : atmosphere.periodLabel}</span>
-                </span>
+                {!focused ? (
+                  <span className={styles.coordTag}>
+                    <Icon name={atmosphere.isNight ? 'moon' : 'sun'} size="sm" />
+                    <span>{atmosphere.periodLabel}</span>
+                  </span>
+                ) : null}
                 <h2 className={styles.centerTitle}>
                   {focused ? focused.title : atmosphere.headline}
                 </h2>

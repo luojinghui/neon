@@ -11,6 +11,7 @@ export interface BlocksState {
   score: number;
   combo: number;
   moves: number;
+  refreshes: number;
   over: boolean;
   rand: () => number;
   lastClear: { rows: number[]; cols: number[]; cells: number[] } | null;
@@ -22,10 +23,12 @@ export interface PlaceResult {
   lines: number;
   combo: number;
   perfect: boolean;
+  earnedRefresh: boolean;
   cleared: number[];
 }
 
 export const SIZE: number;
+export const REFRESH_EVERY: number;
 export const TONES: number;
 export const SHAPES: Array<{ id: string; cells: Array<[number, number]>; weight: number }>;
 export function createRandom(seed?: number): () => number;
@@ -35,5 +38,6 @@ export function canPlace(board: number[][], piece: { cells: Array<[number, numbe
 export function fitsAnywhere(board: number[][], piece: { cells: Array<[number, number]> }): boolean;
 export function createGame(seed?: number): BlocksState;
 export function place(state: BlocksState, pieceIndex: number, row: number, col: number): PlaceResult | null;
+export function refreshPieces(state: BlocksState): BlocksState | null;
 export function previewClear(board: number[][], piece: { cells: Array<[number, number]>; tone: number }, row: number, col: number): number[];
 export function dealPieces(rand: () => number, board?: number[][]): BlockPiece[];

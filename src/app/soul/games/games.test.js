@@ -95,3 +95,37 @@ test('blocks always deals three pieces and the first one fits when possible', ()
   assert.equal(blocks.fitsAnywhere(board, dealt[0]), true);
   for (const piece of dealt) assert.ok(piece.tone >= 1 && piece.tone <= blocks.TONES);
 });
+
+test('blocks grants a tray refresh every 6 moves and avoids game over while refresh is available', () => {
+  const dot = { key: 'd', shape: 'dot', cells: [[0, 0]], tone: 1 };
+  const big = { key: 'b', shape: 'i5h', cells: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]], tone: 2 };
+  let state = blocks.createGame(9);
+  assert.equal(state.refreshes, 0);
+
+  // Place 6 single-cell pieces to earn 1 refresh
+  for (let i = 0; i < blocks.REFRESH_EVERY; i += 1) {
+    const res = blocks.place({ ...state, pieces: [dot, dot, dot] }, 0, 0, i);
+    assert.ok(res);
+    state = res.state;
+    assert.equal(res.earnedRefresh, i === blocks.REFRESH_EVERY - 1);
+  }
+  assert.equal(state.moves, blocks.REFRESH_EVERY);
+  assert.equal(state.refreshes, 1);
+
+  // On a board with only 1 free cell left, an unplaceable remaining piece shouldn't end the game while a refresh exists
+  const crowded = blocks.emptyBoard().map((row) => row.map(() => 1));
+  crowded[0][0] = 0;
+  crowded[0][1] = 0;
+  const stuck = blocks.place({ ...state, board: crowded, pieces: [dot, big, big] }, 0, 0, 1);
+  assert.ok(stuck);
+  assert.equal(stuck.state.over, false);
+  assert.equal(stuck.state.refreshes, 1);
+
+  // Consuming the refresh replaces the tray with a fitting first piece
+  const refreshed = blocks.refreshPieces(stuck.state);
+  assert.ok(refreshed);
+  assert.equal(refreshed.refreshes, 0);
+  assert.equal(refreshed.over, false);
+  assert.equal(blocks.fitsAnywhere(refreshed.board, refreshed.pieces[0]), true);
+  assert.equal(blocks.refreshPieces(refreshed), null);
+});

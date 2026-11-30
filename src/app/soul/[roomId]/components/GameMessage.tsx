@@ -5,15 +5,19 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { LoadingOutlined } from '@ant-design/icons';
+import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { useRef, useState } from 'react';
+import { getGameMeta } from '@/app/games/catalog';
+import { isRankedGame } from '@/app/games/client';
+import { GameCover } from '@/app/games/GameCovers';
 import { soulChat } from '../../core';
 import type { ChatMessage, GameActionInput, GameChoice } from '../../core/types';
 import { useSoulStore } from '../../store';
 import { DrawingCanvas } from './DrawingCanvas';
 import { GAME_CHOICES, GameChoicePicker } from './GameLauncher';
 import { ImposterMessageCard } from '../../games/imposter/ImposterGame';
-import { formatTime, openSoulGame } from '../../games/shared';
+import { formatTime, openGameLeaderboard, openSoulGame } from '../../games/shared';
 
 const primaryClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium';
 const cardClass = 'min-w-0 max-w-full p-3 text-left';
@@ -76,18 +80,79 @@ export function GameMessage({ message }: { message: ChatMessage }) {
   if (!game) return null;
   if (game.kind === 'imposter') return <ImposterMessageCard message={message} />;
   if (game.kind === 'score') {
-    const meow = game.game === 'meow';
-    return <Card as="section" padding="none" bodyWrap={false} className={`${cardClass} flex w-[240px] flex-col gap-3`} aria-label={meow ? '一只猫一格成绩' : '落一块成绩'}>
-      <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary-soft text-title" aria-hidden="true">{meow ? '🐱' : '🧱'}</span>
-        <span className="min-w-0">
-          <span className="block text-caption text-foreground-muted">{meow ? '一只猫一格' : '落一块'}</span>
-          <span className="block text-title font-semibold tabular-nums text-foreground">{meow ? `通关第 ${game.level} 关` : `${game.score} 分`}</span>
-          {meow && <span className="block text-caption tabular-nums text-foreground-secondary">用时 {formatTime(game.seconds)}</span>}
-        </span>
-      </div>
-      <Button size="sm" variant="outline" onClick={() => openSoulGame(game.game)}>{message.isLocal ? '再玩一次' : '我也来'}</Button>
-    </Card>;
+    const meta = getGameMeta(game.game);
+    const rankedGameId = isRankedGame(game.game) ? game.game : null;
+    const isPool = game.game === 'pool';
+    const badge = isPool
+      ? game.mode === 'pvp' ? '双人' : '人机'
+      : 'rank' in game && game.rank
+        ? `第 ${game.rank} 名`
+        : '';
+
+    const headline = game.game === 'meow'
+      ? `第 ${game.level} 关`
+      : game.game === 'pool'
+        ? game.winnerName
+          ? `${game.winnerName} 获胜`
+          : game.outcome === 'win' ? '获胜' : '完赛'
+        : `${game.score} 分`;
+
+    const subline = game.game === 'meow'
+      ? formatTime(game.seconds)
+      : game.game === 'pool'
+        ? game.scoreText || ''
+        : '';
+
+    return (
+      <Card
+        as="section"
+        padding="none"
+        bodyWrap={false}
+        className={`${cardClass} flex w-[256px] flex-col gap-3`}
+        aria-label={`${meta.title}战绩`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-6 w-9 shrink-0 overflow-hidden rounded-sm bg-surface-inset" aria-hidden="true">
+              <GameCover id={game.game} />
+            </span>
+            <span className="truncate text-caption font-medium text-foreground-secondary">{meta.title}</span>
+          </div>
+          {badge ? (
+            <span className="shrink-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-caption font-medium tabular-nums text-primary">
+              {badge}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-baseline gap-2">
+          <span className="text-heading font-semibold tabular-nums text-foreground">{headline}</span>
+          {subline ? <span className="text-caption tabular-nums text-foreground-muted">{subline}</span> : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            className="flex-1"
+            onClick={() => openSoulGame(game.game)}
+          >
+            {isPool ? '来一局' : message.isLocal ? '再玩' : '挑战'}
+          </Button>
+          {rankedGameId ? (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={`${meta.title}全站排行`}
+              icon={<Icon name="trophy" size="sm" />}
+              onClick={() => openGameLeaderboard(rankedGameId)}
+            >
+              排行
+            </Button>
+          ) : null}
+        </div>
+      </Card>
+    );
   }
   if (game.kind === 'dice') return <Card as="section" padding="none" bodyWrap={false} className={`${cardClass} inline-flex flex-row items-center gap-3 pr-5`} aria-label="掷骰子结果"><DiceFace value={game.value} /><span className="font-medium tabular-nums">{game.value} 点</span></Card>;
 

@@ -1,0 +1,59 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { Icon } from '@/components/ui/icon';
+import type { GameId } from './catalog';
+import type { EmbeddedGameProps } from './types';
+
+function GameLoading() {
+  return (
+    <div className="flex min-h-[320px] items-center justify-center text-foreground-muted">
+      <Icon name="loading" />
+    </div>
+  );
+}
+
+const MeowGame = dynamic(() => import('@/app/soul/games/meow/MeowGame').then((m) => m.MeowGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
+const BlocksGame = dynamic(() => import('@/app/soul/games/blocks/BlocksGame').then((m) => m.BlocksGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
+const StickGame = dynamic(() => import('./stick/StickGame').then((m) => m.StickGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
+const OrbitGame = dynamic(() => import('./orbit/OrbitGame').then((m) => m.OrbitGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
+const PoolGame = dynamic(() => import('./pool/PoolGame').then((m) => m.PoolGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
+export function GameStageRenderer({
+  gameId,
+  ...props
+}: EmbeddedGameProps & { gameId: GameId }) {
+  switch (gameId) {
+    case 'meow':
+      return <MeowGame {...props} />;
+    case 'blocks':
+      return <BlocksGame {...props} />;
+    case 'stick':
+      return <StickGame {...props} />;
+    case 'orbit':
+      return <OrbitGame {...props} />;
+    case 'pool':
+      return <PoolGame {...props} />;
+    default:
+      return null;
+  }
+}

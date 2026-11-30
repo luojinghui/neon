@@ -4,12 +4,15 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { RulesPanel, RulesToggle, ShareScoreButton, Stat, useStoredState } from '../shared';
+import { submitGameScore } from '@/app/games/client';
+import { ShareResultButton } from '@/app/games/components/ShareResultButton';
+import type { EmbeddedGameProps } from '@/app/games/types';
+import { RulesPanel, RulesToggle, Stat, useStoredState } from '../shared';
 import shared from '../games.module.css';
-import { SIZE, canPlace, createGame, createRandom, fitsAnywhere, place, previewClear, shapeSize, type BlockPiece, type BlocksState } from './logic';
+import { REFRESH_EVERY, SIZE, canPlace, createGame, createRandom, fitsAnywhere, place, previewClear, refreshPieces, shapeSize, type BlockPiece, type BlocksState } from './logic';
 import styles from './blocks.module.css';
 
-const RULES = ['把下方方块拖进棋盘', '填满一行或一列就会消除', '连续消除有连击加分，放不下就结束'];
+const RULES = ['把下方方块拖进棋盘', '填满一行或一列就会消除', '连续消除有连击加分，放不下就结束', `每放 ${REFRESH_EVERY} 块获得 1 次刷新机会，可重抽底部方块`];
 const SAVE_KEY = 'soul-game-blocks-save';
 
 interface DragState {
@@ -30,7 +33,7 @@ function restore(): BlocksState {
     if (raw) {
       const saved = JSON.parse(raw);
       if (Array.isArray(saved.board) && saved.board.length === SIZE && Array.isArray(saved.pieces) && !saved.over) {
-        return { board: saved.board, pieces: saved.pieces, score: saved.score || 0, combo: saved.combo || 0, moves: saved.moves || 0, over: false, rand: createRandom(Date.now()), lastClear: null };
+        return { board: saved.board, pieces: saved.pieces, score: saved.score || 0, combo: saved.combo || 0, moves: saved.moves || 0, refreshes: typeof saved.refreshes === 'number' ? saved.refreshes : 0, over: false, rand: createRandom(Date.now()), lastClear: null };
       }
     }
   } catch { /* 存档损坏时开新局 */ }
@@ -44,7 +47,7 @@ function PieceView({ piece, cell, className, style }: { piece: BlockPiece; cell:
   </span>;
 }
 
-export function BlocksGame() {
+export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
   const [game, setGame] = useState<BlocksState | null>(null);
   const [record, setRecord] = useStoredState('soul-game-blocks', { best: 0, games: 0 });
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -60,12 +63,15 @@ export function BlocksGame() {
   useEffect(() => { setGame(restore()); }, []);
   useEffect(() => {
     if (!game) return;
+    onStatusChange?.(game.score > 0 ? `${game.score} 分` : '');
+  }, [game, onStatusChange]);
+  useEffect(() => {
+    if (!game) return;
     try {
       if (game.over) localStorage.removeItem(SAVE_KEY);
-      else localStorage.setItem(SAVE_KEY, JSON.stringify({ board: game.board, pieces: game.pieces, score: game.score, combo: game.combo, moves: game.moves }));
+      else localStorage.setItem(SAVE_KEY, JSON.stringify({ board: game.board, pieces: game.pieces, score: game.score, combo: game.combo, moves: game.moves, refreshes: game.refreshes }));
     } catch { /* 本机存储不可用 */ }
   }, [game]);
-  useEffect(() => { if (record.games === 0 && game?.moves === 0) setRulesOpen(true); }, [record.games, game?.moves]);
 
   const activeIndex = drag?.index ?? selected;
   const activePiece = activeIndex !== null && game ? game.pieces[activeIndex] : null;
@@ -113,6 +119,7 @@ export function BlocksGame() {
       const best = result.state.score > record.best;
       setNewBest(best);
       setRecord((current) => ({ best: Math.max(current.best, result.state.score), games: current.games + 1 }));
+      if (result.state.score > 0) void submitGameScore('blocks', { score: result.state.score });
     }
     return true;
   };
@@ -145,6 +152,20 @@ export function BlocksGame() {
     if (state.moved && target) commitPlace(state.index, target.row, target.col);
     if (!state.moved) setSelected((current) => (current === state.index ? null : state.index));
     setDrag(null);
+  };
+
+  const handleRefresh = () => {
+    const next = refreshPieces(game);
+    if (!next) return;
+    setGame(next);
+    setSelected(null);
+    setHover(null);
+    if (next.over) {
+      const best = next.score > record.best;
+      setNewBest(best);
+      setRecord((current) => ({ best: Math.max(current.best, next.score), games: current.games + 1 }));
+      if (next.score > 0) void submitGameScore('blocks', { score: next.score });
+    }
   };
 
   const restart = () => {
@@ -211,7 +232,7 @@ export function BlocksGame() {
           </div>
           <div className={shared.actions}>
             <Button variant="primary" icon={<Icon name="reload" />} onClick={restart}>再来一局</Button>
-            <ShareScoreButton input={{ kind: 'score', game: 'blocks', score: game.score }} />
+            <ShareResultButton payload={{ kind: 'score', game: 'blocks', score: game.score }} onShareScore={onShareScore} />
           </div>
         </div>}
       </div>
@@ -237,7 +258,26 @@ export function BlocksGame() {
         </button>}
       </div>)}
     </div>
-    <p className={shared.hint}>{selected !== null ? '点棋盘放下，方块左上角对齐所点格子' : anyFits ? '拖动方块到棋盘，或点一下再点格子' : '\u00a0'}</p>
+    <div className={styles.trayActions}>
+      <Button
+        size="sm"
+        variant={!anyFits && game.refreshes > 0 ? 'primary' : 'outline'}
+        icon={<Icon name="reload" size="sm" />}
+        disabled={game.over || game.refreshes <= 0}
+        onClick={handleRefresh}
+      >
+        {game.refreshes > 0 ? `刷新方块 ×${game.refreshes}` : `刷新方块 (${game.moves % REFRESH_EVERY}/${REFRESH_EVERY})`}
+      </Button>
+    </div>
+    <p className={shared.hint}>
+      {!anyFits && game.refreshes > 0
+        ? '当前方块放不下了，点击「刷新方块」换一批'
+        : selected !== null
+          ? '点棋盘放下，方块左上角对齐所点格子'
+          : anyFits
+            ? '拖动方块到棋盘，或点一下再点格子'
+            : '\u00a0'}
+    </p>
     {ghost}
   </div>;
 }

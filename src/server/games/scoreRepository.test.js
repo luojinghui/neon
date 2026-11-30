@@ -1,0 +1,111 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { GameScoreRepository } = require('./scoreRepository');
+const { RoomRepository } = require('../chat/roomRepository');
+
+const alice = { id: 'guest-alice', userId: 'Alice01', publicKey: 'alice-pub', name: '爱丽丝', avatarUrl: '' };
+const bob = { id: 'guest-bob', userId: 'Bob02', publicKey: 'bob-pub', name: '鲍勃', avatarUrl: '' };
+const carol = { id: 'guest-carol', userId: 'Carol03', publicKey: 'carol-pub', name: '卡罗尔', avatarUrl: '' };
+
+function makeTempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-game-scores-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('global leaderboard ranks high-score games descending and keeps each user best', async (t) => {
+  const dir = makeTempDir(t);
+  const dataFile = path.join(dir, 'scores.json');
+  const repo = new GameScoreRepository({ dataFile });
+
+  const r1 = repo.submitScore(alice, 'stick', { score: 25 });
+  assert.equal(r1.isNewBest, true);
+  assert.equal(r1.rank, 1);
+
+  const r2 = repo.submitScore(bob, 'stick', { score: 42 });
+  assert.equal(r2.isNewBest, true);
+  assert.equal(r2.rank, 1);
+
+  // Lower score does not overwrite personal best
+  const r3 = repo.submitScore(bob, 'stick', { score: 12 });
+  assert.equal(r3.isNewBest, false);
+  assert.equal(r3.best.score, 42);
+  assert.equal(r3.rank, 1);
+
+  repo.submitScore(carol, 'stick', { score: 30 });
+
+  const board = repo.getLeaderboard('stick', { userId: alice.userId, limit: 20 });
+  assert.equal(board.totalPlayers, 3);
+  assert.deepEqual(board.entries.map((e) => [e.userId, e.score, e.rank]), [
+    ['Bob02', 42, 1],
+    ['Carol03', 30, 2],
+    ['Alice01', 25, 3]
+  ]);
+  assert.equal(board.me?.rank, 3);
+
+  await repo.writeQueue;
+  const reloaded = new GameScoreRepository({ dataFile });
+  const reloadedBoard = reloaded.getLeaderboard('stick', { userId: alice.userId });
+  assert.equal(reloadedBoard.entries.length, 3);
+  assert.equal(reloadedBoard.entries[0].userId, 'Bob02');
+});
+
+test('meow leaderboard ranks by higher level first, then shorter time', async (t) => {
+  const dir = makeTempDir(t);
+  const repo = new GameScoreRepository({ dataFile: path.join(dir, 'scores.json') });
+
+  repo.submitScore(alice, 'meow', { level: 5, seconds: 48 });
+  repo.submitScore(bob, 'meow', { level: 5, seconds: 32 });
+  repo.submitScore(carol, 'meow', { level: 6, seconds: 90 });
+
+  const board = repo.getLeaderboard('meow', { userId: alice.userId });
+  assert.deepEqual(board.entries.map((e) => [e.userId, e.level, e.seconds]), [
+    ['Carol03', 6, 90],
+    ['Bob02', 5, 32],
+    ['Alice01', 5, 48]
+  ]);
+  await repo.writeQueue;
+});
+
+test('roomRepository allows sharing all 5 arcade game cards to planets and directs with permission checks', async (t) => {
+  const dir = makeTempDir(t);
+  const profiles = new Map([
+    [alice.publicKey, alice],
+    [bob.publicKey, bob],
+    [carol.publicKey, carol]
+  ]);
+  const repo = new RoomRepository({
+    dataFile: path.join(dir, 'chat.json'),
+    resolveProfile: ({ publicKey }) => profiles.get(publicKey) || null
+  });
+  t.after(async () => {
+    await repo.writeQueue;
+  });
+
+  const planet = repo.createRoom({ name: '公开星', tags: [] }, alice);
+  const privatePlanet = repo.createRoom({ name: '私密星', tags: [], isPrivate: true }, alice);
+  const dm = repo.openDirect(alice, bob.publicKey);
+
+  assert.equal(repo.canPostToRoom(planet, bob), true);
+  assert.equal(repo.canPostToRoom(privatePlanet, bob), false);
+  assert.equal(repo.canPostToRoom(dm, bob), true);
+  assert.equal(repo.canPostToRoom(dm, carol), false);
+
+  const stickMsg = repo.createGame(planet.id, alice, { kind: 'score', game: 'stick', score: 88, rank: 2 });
+  assert.equal(stickMsg.game.kind, 'score');
+  assert.equal(stickMsg.game.game, 'stick');
+  assert.equal(stickMsg.game.rank, 2);
+
+  const poolMsg = repo.createGame(
+    dm.id,
+    alice,
+    { kind: 'score', game: 'pool', mode: 'ai', outcome: 'win', scoreText: '黑八进袋' },
+    { skipRateLimit: true }
+  );
+  assert.equal(poolMsg.game.game, 'pool');
+  assert.equal(poolMsg.game.outcome, 'win');
+  assert.equal(poolMsg.game.scoreText, '黑八进袋');
+});

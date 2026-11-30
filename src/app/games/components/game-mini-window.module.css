@@ -1,0 +1,242 @@
+/* Mini-App style independent floating game window & suspended restore pill */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: hsl(var(--overlay));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fadeIn 180ms ease;
+}
+
+.backdrop[data-minimized='true'] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
+
+.window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  max-height: min(86vh, 760px);
+  border-radius: var(--radius-xl);
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  box-shadow: var(--shadow-xl), 0 0 0 1px hsl(var(--border) / 0.6);
+  overflow: hidden;
+  animation: popIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.window[data-layout='wide'] {
+  width: min(920px, calc(100vw - 40px));
+  height: min(84vh, 680px);
+  max-height: 86vh;
+}
+
+.window[data-game='stick'] {
+  height: min(82vh, 680px);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid hsl(var(--border) / 0.65);
+  background: hsl(var(--surface));
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.coverThumb {
+  width: 30px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.coverThumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.title {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unreadDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px hsl(var(--primary-soft));
+}
+
+/* Clean top-right action bar — lets UIKit sm buttons own their radius and hover surface */
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.actionDivider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: hsl(var(--border));
+  flex-shrink: 0;
+}
+
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: hsl(var(--background));
+}
+
+.body[data-padded='true'] {
+  padding: 14px 16px 18px;
+}
+
+.gameLayer {
+  width: 100%;
+  height: 100%;
+}
+
+.gameLayer[data-hidden='true'] {
+  display: none;
+}
+
+.boardLayer {
+  padding: 14px 16px 18px;
+}
+
+/* Suspended mini dock pill in chat room */
+.dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-card);
+}
+
+.dockMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  text-align: left;
+  cursor: pointer;
+  color: hsl(var(--foreground));
+}
+
+.dockMain:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.dockTitle {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dockStatus {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground-muted));
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dockActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .window,
+  .window[data-layout='wide'],
+  .window[data-game='stick'] {
+    width: 100%;
+    height: min(92dvh, 100dvh);
+    max-height: 94dvh;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: var(--app-safe-bottom);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .window {
+    animation: none;
+  }
+}

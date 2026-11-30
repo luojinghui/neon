@@ -1,0 +1,265 @@
+/* Shared styles for minimal ShareGameModal & GameLeaderboardView */
+
+.shareShell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.previewChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
+}
+
+.previewLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.previewCover {
+  width: 36px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.previewCover svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.previewTitle {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.previewMetric {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+.roomList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+
+.roomItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid transparent;
+  color: hsl(var(--foreground));
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .roomItem:hover {
+    background: hsl(var(--surface-hover));
+  }
+}
+
+.roomItem[data-selected='true'] {
+  background: hsl(var(--primary-soft));
+  border-color: hsl(var(--primary) / 0.3);
+}
+
+.roomItem:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+.roomAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.roomAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.roomMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roomName {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roomTag {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-muted));
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--surface-inset));
+  flex-shrink: 0;
+}
+
+.roomCheck {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 1.5px solid hsl(var(--border-hover));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: hsl(var(--primary-foreground));
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.roomItem[data-selected='true'] .roomCheck {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+
+.emptyState {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-muted));
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* Leaderboard */
+
+.boardShell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.boardList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.boardRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.boardRow[data-me='true'] {
+  background: hsl(var(--primary-soft));
+}
+
+.rankNum {
+  width: 24px;
+  text-align: center;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground-muted));
+  flex-shrink: 0;
+}
+
+.rankNum[data-tier='1'] {
+  color: hsl(var(--warning));
+}
+
+.rankNum[data-tier='2'] {
+  color: hsl(var(--foreground-secondary));
+}
+
+.rankNum[data-tier='3'] {
+  color: hsl(var(--primary));
+}
+
+.playerName {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scoreVal {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground));
+  flex-shrink: 0;
+}
+
+.scoreSub {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground-muted));
+  margin-left: 6px;
+}
+
+.meDivider {
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 8px;
+}
