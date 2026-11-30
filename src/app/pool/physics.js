@@ -6,12 +6,12 @@ const BALL_MASS = 0.163;
 const TABLE_LENGTH = 2.54;
 const TABLE_WIDTH = 1.27;
 const GRAVITY = 9.80665;
-const MU_SLIDE = 0.2;
-const MU_ROLL = 0.095;
-const MU_CUSHION = 0.32;
+const MU_SLIDE = 0.16;
+const MU_ROLL = 0.022;
+const MU_CUSHION = 0.24;
 const E_BALL = 0.96;
-const E_CUSHION = 0.74;
-const MU_BALL = 0.045;
+const E_CUSHION = 0.82;
+const MU_BALL = 0.04;
 const INERTIA = 0.4 * BALL_MASS * BALL_RADIUS * BALL_RADIUS;
 const HALF_LENGTH = TABLE_LENGTH / 2;
 const HALF_WIDTH = TABLE_WIDTH / 2;
@@ -269,7 +269,7 @@ function resting(ball) {
 
 function powerToSpeed(power) {
   const amount = clamp(power, 0, 1);
-  return 0.4 + Math.pow(amount, 1.45) * 7.35;
+  return 0.45 + Math.pow(amount, 1.35) * 6.55;
 }
 
 function directionAngle(ax, az, bx, bz) {

@@ -175,9 +175,9 @@
 
 .hudTop {
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   min-height: 44px;
   z-index: 3;
@@ -191,27 +191,27 @@
 }
 
 .practicePill {
+  justify-self: center;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
+  gap: 10px;
+  padding: 5px 12px;
   border-radius: var(--radius-lg);
   background: hsl(var(--surface) / 0.92);
-  box-shadow: var(--shadow-card);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-sm);
 }
 
 .scoreboard {
-  flex: 1;
-  min-width: 0;
-  max-width: 680px;
-  display: flex;
+  justify-self: center;
+  width: min(560px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
   gap: 8px;
 }
 
 .playerSlot {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -222,6 +222,10 @@
   border: 1px solid hsl(var(--border));
   box-shadow: var(--shadow-sm);
   transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.playerSlot[data-side='right'] {
+  align-items: flex-end;
 }
 
 .playerSlot[data-active='true'] {
@@ -236,7 +240,15 @@
   gap: 6px;
   min-width: 0;
   white-space: nowrap;
-  overflow: hidden;
+}
+
+.groupTag {
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
 }
 
 .turnDot {
@@ -252,11 +264,11 @@
   box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
 }
 
-.vsBadge {
-  font-size: var(--font-size-caption);
+.vsDivider {
+  font-size: 11px;
   font-weight: var(--font-weight-semibold);
   color: hsl(var(--foreground-muted));
-  flex: none;
+  letter-spacing: 0.04em;
 }
 
 .ballTray {
@@ -264,6 +276,10 @@
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+.playerSlot[data-side='right'] .ballTray {
+  justify-content: flex-end;
 }
 
 /* 迷你球标识使用标准球色内容调色板。 */
@@ -592,14 +608,54 @@
 .spinPopover {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
+}
+
+.spinCompass {
+  position: relative;
+  padding: 18px;
+}
+
+.spinDirTop,
+.spinDirBottom,
+.spinDirLeft,
+.spinDirRight {
+  position: absolute;
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  color: hsl(var(--foreground-muted));
+  pointer-events: none;
+}
+
+.spinDirTop {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.spinDirBottom {
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.spinDirLeft {
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.spinDirRight {
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .spinPadLarge {
   position: relative;
-  width: 148px;
-  height: 148px;
-  margin-inline: auto;
+  width: 136px;
+  height: 136px;
   border-radius: 9999px;
   background: radial-gradient(circle at 32% 28%, #ffffff 0%, #f6f3ec 56%, #d5cfc2 100%);
   box-shadow: inset 0 -6px 14px rgb(0 0 0 / 0.16), var(--shadow-md);
@@ -631,8 +687,8 @@
 
 .spinDotLarge {
   position: absolute;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 9999px;
   background: hsl(var(--danger));
   border: 2px solid #ffffff;
@@ -644,28 +700,21 @@
 .settingsPopover {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
-.settingsClothGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+.settingsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .clothDotSmall {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   flex: none;
-}
-
-.settingsMeta {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid hsl(var(--border));
 }
 
 /* ==================== 规则选择与结算弹窗 ==================== */
@@ -678,19 +727,82 @@
   place-items: center;
   padding: 20px;
   background: hsl(var(--overlay));
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
 }
 
-.overlayCard {
-  width: min(380px, 100%);
+.resultCard {
+  width: min(320px, 100%);
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
   gap: 12px;
-  padding: 20px;
+  padding: 24px 20px 20px;
   border-radius: var(--radius-xl);
   background: hsl(var(--surface));
   color: hsl(var(--foreground));
   box-shadow: var(--shadow-xl);
+}
+
+.resultEmblem {
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  background: hsl(var(--surface-inset));
+}
+
+.resultEmblem[data-win='true'] {
+  background: hsl(var(--primary-soft));
+  box-shadow: 0 0 0 6px hsl(var(--primary) / 0.12);
+}
+
+/* 结算卡片里的黑八球徽章属于台球内容元素。 */
+.resultEightBall {
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 34% 30%, #484c56 0%, #1d2026 55%, #0c0e12 100%);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-md);
+}
+
+.resultEightNum {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fcfbf7;
+  color: #181a1e;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.resultReason {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
+}
+
+.resultActions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.choiceActions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 @media (max-width: 640px) {

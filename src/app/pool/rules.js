@@ -338,7 +338,7 @@ function playShot(state, shot) {
   if (!cue || cue.pocketed) return { state, simulation: null };
   if (state.ballInHand === 'kitchen' && cue.x > KITCHEN_LINE) return { state, simulation: null };
   const active = state.balls.filter(ball => !ball.pocketed);
-  const simulation = simulateShot(active, { shot, maxTime: 9, dt: 1 / 420, sampleDt: 1 / 60 });
+  const simulation = simulateShot(active, { shot, maxTime: 14, dt: 1 / 420, sampleDt: 1 / 60 });
   const present = new Map(simulation.balls.map(ball => [ball.id, ball]));
   const balls = state.balls.map(ball => present.get(ball.id) || cloneBall(ball));
   const outcome = { ...simulation, balls };
