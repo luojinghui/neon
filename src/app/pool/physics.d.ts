@@ -39,6 +39,12 @@ export interface ShotSample {
   balls: BallSample[];
 }
 
+export interface SoundEvent {
+  t: number;
+  kind: 'ball' | 'cushion' | 'pocket';
+  intensity: number;
+}
+
 export interface Simulation {
   balls: Ball[];
   samples: ShotSample[];
@@ -50,6 +56,7 @@ export interface Simulation {
   cutAngle: number | null;
   separation: number | null;
   frozen: boolean;
+  soundEvents?: SoundEvent[];
 }
 
 export const BALL_RADIUS: number;

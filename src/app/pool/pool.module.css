@@ -1,307 +1,738 @@
-.page {
-  min-height: 100dvh;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-}
-
+/* 加载页 */
 .loading {
   min-height: 100dvh;
   display: grid;
   place-items: center;
+  background: hsl(var(--background));
   color: hsl(var(--foreground-secondary));
 }
 
-.lobby {
-  min-height: 100dvh;
-  width: min(520px, 100%);
-  margin: 0 auto;
+/* ==================== 大厅页（与全站暖色主题一致） ==================== */
+
+.lobbyMain {
+  flex: 1;
+  padding-top: var(--app-page-top);
+  padding-bottom: 3rem;
+}
+
+.lobbyHero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.previewCard {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.previewStage {
+  position: relative;
+  flex: 1;
+  min-height: 280px;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    hsl(var(--surface)) 0%,
+    hsl(var(--surface-inset)) 100%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.previewCanvas {
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  display: block;
+}
+
+.previewCaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--surface));
+}
+
+.startCard {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px 20px 32px;
 }
 
-.lobbyBar {
+.modeList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modeButton {
+  height: auto;
+  min-height: 54px;
+  padding-block: 10px;
+}
+
+.modeBtnInner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+}
+
+.modeBtnDesc {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  opacity: 0.84;
+  font-weight: var(--font-weight-regular);
+}
+
+.difficultyRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
 }
 
-/* 首页里的球台插画使用台呢和木库本色，不是界面配色。 */
-.hero {
+.customGrid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.swatchGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* 台呢和球杆色块属于球台内容配色，不走界面语义色。 */
+.clothSwatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  flex: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.cueSwatchBar {
+  width: 52px;
+  height: 8px;
+  border-radius: 9999px;
+  flex: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.guideCard {
+  margin-top: 20px;
+}
+
+.guideGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.guideItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
+}
+
+.guideIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: hsl(var(--primary-soft));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .lobbyHero {
+    grid-template-columns: 1fr;
+  }
+
+  .customGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .guideGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== 全屏台球游戏界面（边缘安全 + 完整球台） ==================== */
+
+.tableScreen {
   position: relative;
-  height: 240px;
-  border-radius: var(--radius-xl);
-  background: #0b6234;
+  height: 100dvh;
+  width: 100%;
   overflow: hidden;
-  box-shadow: var(--shadow-xl);
-}
-
-.hero::before,
-.hero::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  height: 16px;
-  border-radius: var(--radius-sm);
-  background: #6b3e22;
-}
-
-.hero::before { top: 10px; }
-.hero::after { bottom: 10px; }
-
-.heroLine {
-  position: absolute;
-  top: 36px;
-  bottom: 36px;
-  left: 30%;
-  width: 2px;
-  background: rgb(255 255 255 / 0.4);
-}
-
-.heroCue {
-  position: absolute;
-  left: 7%;
-  bottom: 54px;
-  width: 128px;
-  height: 8px;
-  border-radius: 9999px;
-  transform: rotate(-12deg);
-}
-
-.heroTip {
-  position: absolute;
-  right: -2px;
-  top: 0;
-  width: 14px;
-  height: 8px;
-  border-radius: 9999px;
-}
-
-.rack {
-  position: absolute;
-  right: 18%;
-  top: 50%;
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    hsl(var(--surface)) 0%,
+    hsl(var(--background)) 78%
+  );
+  color: hsl(var(--foreground));
+}
+
+.hudTop {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  z-index: 3;
+}
+
+.hudGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.practicePill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface) / 0.92);
+  box-shadow: var(--shadow-card);
+}
+
+.scoreboard {
+  flex: 1;
+  min-width: 0;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.playerSlot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface) / 0.86);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-sm);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.playerSlot[data-active='true'] {
+  background: hsl(var(--surface));
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.18), var(--shadow-md);
+}
+
+.playerHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.turnDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: hsl(var(--border-hover));
+  flex: none;
+}
+
+.playerSlot[data-active='true'] .turnDot {
+  background: hsl(var(--primary));
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
+}
+
+.vsBadge {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground-muted));
+  flex: none;
+}
+
+.ballTray {
+  display: flex;
   align-items: center;
   gap: 4px;
-  transform: translateY(-50%);
+  flex-wrap: wrap;
 }
 
-.rackRow {
-  display: flex;
-  gap: 4px;
-}
-
-.rackRow span {
+/* 迷你球标识使用标准球色内容调色板。 */
+.miniBall {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  background: var(--ball-color);
+  box-shadow: inset 0 -2px 3px rgb(0 0 0 / 0.24), 0 1px 2px rgb(0 0 0 / 0.16);
 }
 
-.cueGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.miniBall[data-stripe='true'] {
+  color: #181a1e;
+  background: linear-gradient(
+    to bottom,
+    #fbfaf5 0%,
+    #fbfaf5 22%,
+    var(--ball-color) 22%,
+    var(--ball-color) 78%,
+    #fbfaf5 78%,
+    #fbfaf5 100%
+  );
+  text-shadow: 0 0 2px #ffffff;
+}
+
+/* 主舞台 + 独立控制栏（互不遮挡，保证球台完整显示） */
+.tableBody {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.tableBody[data-portrait='true'] {
+  flex-direction: column;
   gap: 8px;
 }
 
-.cueSwatch {
-  width: 54px;
-  height: 8px;
-  border-radius: 9999px;
-}
-
-.table {
+.stageWrap {
   position: relative;
-  height: 100dvh;
-  background: #16120f;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.canvasHost {
-  position: absolute;
-  inset: 0;
-}
-
-.canvasHost canvas {
-  display: block;
+.canvasStage {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
   width: 100%;
   height: 100%;
+  position: relative;
+}
+
+.statusToast {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  pointer-events: none;
+  max-width: min(92%, 440px);
+  padding: 5px 14px;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.92);
+  border: 1px solid hsl(var(--border) / 0.8);
+  box-shadow: var(--shadow-md);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 击球控制栏（击点 + 微调轮 + 蓄力拉杆条） ==================== */
+
+.controlDock {
+  flex: none;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 6px;
+  border-radius: var(--radius-xl);
+  background: hsl(var(--surface) / 0.92);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-card);
+  z-index: 2;
+}
+
+.controlDock[data-portrait='true'] {
+  width: 100%;
+  height: 68px;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+
+.spinTriggerBtn {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 9999px;
+  padding: 0;
+}
+
+/* 母球击点球面为内容几何。 */
+.spinBallMini {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 34% 30%, #ffffff 0%, #f5f2ea 58%, #d8d2c5 100%);
+  box-shadow: inset 0 -2px 4px rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.14);
+  display: block;
+}
+
+.spinDotMini {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: hsl(var(--danger));
+  transform: translate(-50%, -50%);
+}
+
+/* 微调滑轮 */
+.fineWheel {
+  flex: none;
+  width: 48px;
+  height: 86px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+  border: 1px solid hsl(var(--border));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 4px;
+  cursor: ns-resize;
   touch-action: none;
 }
 
-.topBar,
-.bottomBar {
-  position: absolute;
-  z-index: 2;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.controlDock[data-portrait='true'] .fineWheel {
+  width: 82px;
+  height: 48px;
+  flex-direction: row;
+  padding: 4px 8px;
+  cursor: ew-resize;
+}
+
+.fineWheel[aria-disabled='true'] {
+  opacity: 0.45;
   pointer-events: none;
 }
 
-.topBar {
-  top: 12px;
-  align-items: flex-start;
+.fineLabel {
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  color: hsl(var(--foreground-secondary));
 }
 
-.bottomBar {
-  bottom: 12px;
-  align-items: flex-end;
+.fineNotches {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
 }
 
-.topBar > *,
-.bottomBar > * {
-  pointer-events: auto;
+.controlDock[data-portrait='true'] .fineNotches {
+  flex-direction: row;
+  gap: 5px;
 }
 
-.status {
-  margin: 0;
-  padding: 4px 8px;
+.fineNotches span {
+  width: 22px;
+  height: 2px;
   border-radius: 9999px;
-  background: hsl(var(--surface) / 0.82);
+  background: hsl(var(--foreground-muted) / 0.45);
 }
 
-.menuAnchor {
+.controlDock[data-portrait='true'] .fineNotches span {
+  width: 2px;
+  height: 20px;
+}
+
+/* 蓄力拉杆条（主流台球核心交互） */
+.powerGauge {
   position: relative;
+  flex: 1;
+  min-height: 150px;
+  max-height: 300px;
+  width: 48px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+  border: 1px solid hsl(var(--border));
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px;
+  cursor: grab;
+  touch-action: none;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.ballFace {
-  width: 28px;
-  height: 28px;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 35% 30%, #fff, #f7f4ee 46%, #d5d0c4 80%);
-  box-shadow: inset 0 -3px 5px rgb(0 0 0 / 0.2);
+.controlDock[data-portrait='true'] .powerGauge {
+  min-height: 0;
+  max-height: none;
+  height: 48px;
+  width: auto;
+  flex: 1;
+  flex-direction: row;
+  justify-content: flex-end;
 }
 
-.menu {
+.powerGauge[data-pulling='true'] {
+  cursor: grabbing;
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.2);
+}
+
+.powerGauge[data-disabled='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.powerTrackBg {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(280px, calc(100vw - 24px));
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.powerMeterFill {
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--success) / 0.34) 0%,
+    hsl(var(--warning) / 0.48) 55%,
+    hsl(var(--danger) / 0.62) 100%
+  );
+  transition: opacity 100ms ease;
+}
+
+.controlDock[data-portrait='true'] .powerMeterFill {
+  background: linear-gradient(
+    to right,
+    hsl(var(--success) / 0.34) 0%,
+    hsl(var(--warning) / 0.48) 55%,
+    hsl(var(--danger) / 0.62) 100%
+  );
+}
+
+.powerCueHandle {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  align-items: center;
+  pointer-events: none;
+}
+
+.controlDock[data-portrait='true'] .powerCueHandle {
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  flex-direction: row;
+}
+
+.powerCueTip {
+  width: 10px;
+  height: 8px;
+  border-radius: 9999px 9999px 0 0;
+}
+
+.powerCueShaft {
+  width: 12px;
+  height: 52px;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+.controlDock[data-portrait='true'] .powerCueTip {
+  width: 8px;
+  height: 10px;
+  border-radius: 9999px 0 0 9999px;
+}
+
+.controlDock[data-portrait='true'] .powerCueShaft {
+  width: 48px;
+  height: 12px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.powerBadge {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground));
+  background: hsl(var(--surface) / 0.88);
+  padding: 2px 6px;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+/* ==================== 击点 & 设置浮层 ==================== */
+
+.spinPopover {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spinPadLarge {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  margin-inline: auto;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #f6f3ec 56%, #d5cfc2 100%);
+  box-shadow: inset 0 -6px 14px rgb(0 0 0 / 0.16), var(--shadow-md);
+  border: 1px solid hsl(var(--border));
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.spinAxisH,
+.spinAxisV {
+  position: absolute;
+  background: rgb(0 0 0 / 0.14);
+  pointer-events: none;
+}
+
+.spinAxisH {
+  left: 16%;
+  right: 16%;
+  top: 50%;
+  height: 1px;
+}
+
+.spinAxisV {
+  top: 16%;
+  bottom: 16%;
+  left: 50%;
+  width: 1px;
+}
+
+.spinDotLarge {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: hsl(var(--danger));
+  border: 2px solid #ffffff;
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.settingsPopover {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settingsClothGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.clothDotSmall {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  flex: none;
+}
+
+.settingsMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid hsl(var(--border));
+}
+
+/* ==================== 规则选择与结算弹窗 ==================== */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: hsl(var(--overlay));
+  backdrop-filter: blur(4px);
+}
+
+.overlayCard {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
   border-radius: var(--radius-xl);
   background: hsl(var(--surface));
   color: hsl(var(--foreground));
   box-shadow: var(--shadow-xl);
 }
 
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+@media (max-width: 640px) {
+  .playerSlot {
+    padding: 4px 8px;
+  }
 
-.tools {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
+  .ballTray {
+    gap: 3px;
+  }
 
-.spin {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  border-radius: 9999px;
-  border: 1px solid hsl(var(--border));
-  background:
-    radial-gradient(circle at 35% 30%, hsl(var(--foreground) / 0.16), transparent 42%),
-    hsl(var(--surface-inset));
-  touch-action: none;
-}
-
-.spin::before,
-.spin::after {
-  content: '';
-  position: absolute;
-  background: hsl(var(--border));
-}
-
-.spin::before {
-  left: 50%;
-  top: 16%;
-  bottom: 16%;
-  width: 1px;
-}
-
-.spin::after {
-  top: 50%;
-  left: 16%;
-  right: 16%;
-  height: 1px;
-}
-
-.spinDot {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: hsl(var(--primary));
-  transform: translate(-50%, -50%);
-}
-
-.powerTrack {
-  position: absolute;
-  left: 92px;
-  bottom: 0;
-  width: 8px;
-  height: 72px;
-  border-radius: 9999px;
-  background: hsl(var(--surface-inset));
-  overflow: hidden;
-  display: flex;
-  align-items: flex-end;
-}
-
-.powerFill {
-  width: 100%;
-  background: hsl(var(--primary));
-}
-
-.slider {
-  width: 100%;
-  accent-color: hsl(var(--primary));
-}
-
-.overlay {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: hsl(var(--overlay) / 0.4);
-}
-
-.overlayCard {
-  width: min(420px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border-radius: var(--radius-xl);
-  background: hsl(var(--surface));
-  box-shadow: var(--shadow-xl);
-}
-
-@media (orientation: portrait) {
-  .hero { height: 180px; }
-  .spin { width: 64px; height: 64px; }
-}
-
-@media (orientation: landscape) and (max-height: 520px) {
-  .topBar { top: 8px; }
-  .bottomBar { bottom: 8px; }
-  .spin { width: 56px; height: 56px; }
-  .powerTrack { height: 56px; left: 72px; }
+  .miniBall {
+    width: 15px;
+    height: 15px;
+    font-size: 9px;
+  }
 }

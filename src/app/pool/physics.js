@@ -287,7 +287,17 @@ function simulateShot(balls, options = {}) {
     const cue = world.find(ball => ball.id === 0);
     if (cue && !cue.pocketed) strike(cue, options.shot);
   }
-  const events = { pocketed: [], cushions: new Set(), offTable: [] };
+  const events = { pocketed: [], cushions: new Set(), offTable: [], sounds: [] };
+  const pushSound = (kind, intensity) => {
+    const last = events.sounds[events.sounds.length - 1];
+    if (last && last.kind === kind && elapsed - last.t < 0.025) {
+      if (intensity > last.intensity) last.intensity = intensity;
+      return;
+    }
+    if (events.sounds.length < 180) {
+      events.sounds.push({ t: elapsed, kind, intensity });
+    }
+  };
   const cue = world.find(ball => ball.id === 0);
   const frozenTargets = cue ? world.filter(ball => (
     ball.id !== 0 && !ball.pocketed && Math.hypot(ball.x - cue.x, ball.z - cue.z) <= BALL_RADIUS * 2 + 0.0015
@@ -313,7 +323,9 @@ function simulateShot(balls, options = {}) {
           const strikerBefore = a.id === 0 ? a : b.id === 0 ? b : null;
           const incomingX = strikerBefore ? strikerBefore.vx : 0;
           const incomingZ = strikerBefore ? strikerBefore.vz : 0;
+          const relSpeed = Math.hypot(b.vx - a.vx, b.vz - a.vz);
           if (!resolveBallCollision(a, b)) continue;
+          if (relSpeed > 0.08) pushSound('ball', clamp(relSpeed / 4.2, 0.06, 1));
           const other = a.id === 0 ? b : b.id === 0 ? a : null;
           const striker = other && (a.id === 0 ? a : b);
           if (firstContact != null && a.id !== 0 && b.id !== 0 && (a.id === firstContact || b.id === firstContact)) {
@@ -336,7 +348,16 @@ function simulateShot(balls, options = {}) {
         }
       }
     }
-    for (const ball of world) resolveTable(ball, events);
+    for (const ball of world) {
+      const prevPocketed = events.pocketed.length;
+      const prevCushions = events.cushions.size;
+      const spd = Math.hypot(ball.vx, ball.vz);
+      resolveTable(ball, events);
+      if (events.pocketed.length > prevPocketed) pushSound('pocket', 1);
+      else if (events.cushions.size > prevCushions || (spd > 0.25 && Math.hypot(ball.vx, ball.vz) < spd * 0.92 && !ball.pocketed)) {
+        if (spd > 0.12) pushSound('cushion', clamp(spd / 4.5, 0.08, 1));
+      }
+    }
     if (contactMark && separation == null && !objectBlocked && elapsed - contactMark.t >= 0.24) {
       const striker = world.find(ball => ball.id === 0);
       const other = world.find(ball => ball.id === contactMark.id);
@@ -406,7 +427,8 @@ function simulateShot(balls, options = {}) {
     contact,
     cutAngle,
     separation,
-    frozen
+    frozen,
+    soundEvents: events.sounds
   };
 }
 
