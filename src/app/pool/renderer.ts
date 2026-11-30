@@ -12,16 +12,18 @@ const FRAME_W = CUSHION_W + RAIL_W; // 0.18m around playing surface
 const OUTER_HALF_L = HALF_LENGTH + FRAME_W;
 const OUTER_HALF_W = HALF_WIDTH + FRAME_W;
 
-const CORNER_POCKET_R = 0.068;
-const SIDE_POCKET_R = 0.06;
+const CORNER_POCKET_R = 0.07;
+const SIDE_POCKET_R = 0.062;
+const CORNER_JAW_GAP = 0.094;
+const SIDE_JAW_GAP = 0.056;
 
-const POCKET_POSITIONS: ReadonlyArray<{ x: number; z: number; r: number; kind: 'corner' | 'side' }> = [
-  { x: HALF_LENGTH + 0.016, z: HALF_WIDTH + 0.016, r: CORNER_POCKET_R, kind: 'corner' },
-  { x: HALF_LENGTH + 0.016, z: -(HALF_WIDTH + 0.016), r: CORNER_POCKET_R, kind: 'corner' },
-  { x: -(HALF_LENGTH + 0.016), z: HALF_WIDTH + 0.016, r: CORNER_POCKET_R, kind: 'corner' },
-  { x: -(HALF_LENGTH + 0.016), z: -(HALF_WIDTH + 0.016), r: CORNER_POCKET_R, kind: 'corner' },
-  { x: 0, z: HALF_WIDTH + 0.032, r: SIDE_POCKET_R, kind: 'side' },
-  { x: 0, z: -(HALF_WIDTH + 0.032), r: SIDE_POCKET_R, kind: 'side' }
+const POCKET_POSITIONS: ReadonlyArray<{ x: number; z: number; r: number; kind: 'corner' | 'side'; sx: number; sz: number }> = [
+  { x: HALF_LENGTH + 0.02, z: HALF_WIDTH + 0.02, r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: 1 },
+  { x: HALF_LENGTH + 0.02, z: -(HALF_WIDTH + 0.02), r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: -1 },
+  { x: -(HALF_LENGTH + 0.02), z: HALF_WIDTH + 0.02, r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: 1 },
+  { x: -(HALF_LENGTH + 0.02), z: -(HALF_WIDTH + 0.02), r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: -1 },
+  { x: 0, z: HALF_WIDTH + 0.036, r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: 1 },
+  { x: 0, z: -(HALF_WIDTH + 0.036), r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: -1 }
 ];
 
 export interface RendererOptions {
@@ -53,6 +55,360 @@ interface AimHit {
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
+}
+
+function drawDiamondMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r * 0.85, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r * 0.85, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Shared Chinese 8-ball (中式八球) table geometry: hardwood rail, metallic castings, rounded cushion jaws & high-contrast pockets. */
+function drawChinese8BallTable(
+  ctx: CanvasRenderingContext2D,
+  theme: ClothTheme,
+  s: number,
+  options?: { detailed?: boolean }
+) {
+  const detailed = options?.detailed ?? true;
+  const hl = HALF_LENGTH * s;
+  const hw = HALF_WIDTH * s;
+  const feltW = hl * 2;
+  const feltH = hw * 2;
+  const cw = CUSHION_W * s;
+  const outerW = OUTER_HALF_L * 2 * s;
+  const outerH = OUTER_HALF_W * 2 * s;
+  const cornerRadius = Math.max(detailed ? 15 : 10, RAIL_W * s * 0.96);
+
+  // 1. Soft studio drop shadow under the entire table
+  ctx.save();
+  ctx.shadowColor = detailed ? 'rgba(15, 23, 32, 0.3)' : 'rgba(15, 23, 32, 0.24)';
+  ctx.shadowBlur = detailed ? Math.max(24, s * 0.14) : 18;
+  ctx.shadowOffsetY = detailed ? Math.max(8, s * 0.045) : 6;
+  ctx.beginPath();
+  ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
+  ctx.fillStyle = theme.railDark;
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Outer beveled hardwood frame
+  const railGrad = ctx.createLinearGradient(-outerW / 2, -outerH / 2, outerW / 2, outerH / 2);
+  railGrad.addColorStop(0, theme.railLight);
+  railGrad.addColorStop(0.5, theme.railDark);
+  railGrad.addColorStop(1, theme.railLight);
+  ctx.beginPath();
+  ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
+  ctx.fillStyle = railGrad;
+  ctx.fill();
+
+  // 3. Chinese 8-ball flush metallic corner castings & side pocket saddle plates
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
+  ctx.clip();
+
+  const cornerArm = (FRAME_W + 0.088) * s;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const x0 = sx > 0 ? outerW / 2 - cornerArm : -outerW / 2;
+      const z0 = sz > 0 ? outerH / 2 - cornerArm : -outerH / 2;
+      const metalGrad = ctx.createLinearGradient(
+        sx * (outerW / 2 - cornerArm),
+        sz * (outerH / 2 - cornerArm),
+        sx * (outerW / 2),
+        sz * (outerH / 2)
+      );
+      metalGrad.addColorStop(0, theme.trim);
+      metalGrad.addColorStop(0.35, '#fbf9f3');
+      metalGrad.addColorStop(0.68, theme.trim);
+      metalGrad.addColorStop(1, 'rgba(66, 52, 34, 0.92)');
+      ctx.fillStyle = metalGrad;
+      ctx.fillRect(x0, z0, cornerArm, cornerArm);
+
+      // Crisp seam where metallic corner casting meets the hardwood rail
+      ctx.strokeStyle = 'rgba(18, 12, 8, 0.52)';
+      ctx.lineWidth = Math.max(1, s * 0.004);
+      ctx.beginPath();
+      ctx.moveTo(sx * (outerW / 2 - cornerArm), sz * (outerH / 2));
+      ctx.lineTo(sx * (outerW / 2 - cornerArm), sz * (hw + cw));
+      ctx.moveTo(sx * (outerW / 2), sz * (outerH / 2 - cornerArm));
+      ctx.lineTo(sx * (hl + cw), sz * (outerH / 2 - cornerArm));
+      ctx.stroke();
+
+      // Subtle inner metallic edge highlight along seam
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.lineWidth = Math.max(0.8, s * 0.0028);
+      ctx.beginPath();
+      ctx.moveTo(sx * (outerW / 2 - cornerArm + 1.5), sz * (outerH / 2));
+      ctx.lineTo(sx * (outerW / 2 - cornerArm + 1.5), sz * (hw + cw));
+      ctx.moveTo(sx * (outerW / 2), sz * (outerH / 2 - cornerArm + 1.5));
+      ctx.lineTo(sx * (hl + cw), sz * (outerH / 2 - cornerArm + 1.5));
+      ctx.stroke();
+    }
+  }
+
+  // Side pocket metallic saddle plates
+  const sidePlateHalfW = 0.118 * s;
+  for (const sz of [-1, 1]) {
+    const zStart = sz > 0 ? hw + cw - 2 : -outerH / 2;
+    const plateH = outerH / 2 - (hw + cw) + 2;
+    const sideGrad = ctx.createLinearGradient(-sidePlateHalfW, 0, sidePlateHalfW, 0);
+    sideGrad.addColorStop(0, 'rgba(72, 56, 36, 0.88)');
+    sideGrad.addColorStop(0.2, theme.trim);
+    sideGrad.addColorStop(0.5, '#fbf9f3');
+    sideGrad.addColorStop(0.8, theme.trim);
+    sideGrad.addColorStop(1, 'rgba(72, 56, 36, 0.88)');
+    ctx.fillStyle = sideGrad;
+    ctx.fillRect(-sidePlateHalfW, zStart, sidePlateHalfW * 2, plateH);
+
+    // Seam lines against hardwood rail
+    ctx.strokeStyle = 'rgba(18, 12, 8, 0.5)';
+    ctx.lineWidth = Math.max(1, s * 0.004);
+    ctx.beginPath();
+    ctx.moveTo(-sidePlateHalfW, zStart);
+    ctx.lineTo(-sidePlateHalfW, zStart + plateH);
+    ctx.moveTo(sidePlateHalfW, zStart);
+    ctx.lineTo(sidePlateHalfW, zStart + plateH);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Subtle top bevel highlight on outer frame
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-outerW / 2 + 1.5, -outerH / 2 + 1.5, outerW - 3, outerH - 3, Math.max(8, cornerRadius - 1.5));
+  ctx.strokeStyle = 'rgba(255, 248, 235, 0.28)';
+  ctx.lineWidth = detailed ? 2 : 1.2;
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Recessed inner rail trim groove
+  const innerBedW = feltW + cw * 2;
+  const innerBedH = feltH + cw * 2;
+  ctx.beginPath();
+  ctx.roundRect(-innerBedW / 2 - 2.5, -innerBedH / 2 - 2.5, innerBedW + 5, innerBedH + 5, Math.max(6, cw * 0.55));
+  ctx.fillStyle = 'rgba(8, 10, 12, 0.42)';
+  ctx.fill();
+
+  // 5. Continuous bright playing felt (extends cleanly into the 6 pocket throats)
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-innerBedW / 2, -innerBedH / 2, innerBedW, innerBedH, Math.max(5, cw * 0.42));
+  ctx.clip();
+
+  const feltGrad = ctx.createRadialGradient(0, -feltH * 0.04, feltH * 0.08, 0, 0, feltW * 0.65);
+  feltGrad.addColorStop(0, theme.feltCenter);
+  feltGrad.addColorStop(0.7, theme.feltCenter);
+  feltGrad.addColorStop(1, theme.feltEdge);
+  ctx.fillStyle = feltGrad;
+  ctx.fillRect(-innerBedW / 2, -innerBedH / 2, innerBedW, innerBedH);
+
+  // 6. Six segmented Chinese 8-ball cushions with smooth rounded pocket jaws
+  const cj = CORNER_JAW_GAP * s;
+  const sj = SIDE_JAW_GAP * s;
+  const drawCushionShape = (buildPath: () => void, shadowX: number, shadowY: number, gradStart: [number, number], gradEnd: [number, number]) => {
+    // Cast shadow onto playing felt
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = Math.max(4, s * 0.02);
+    ctx.shadowOffsetX = shadowX;
+    ctx.shadowOffsetY = shadowY;
+    buildPath();
+    const cushGrad = ctx.createLinearGradient(gradStart[0], gradStart[1], gradEnd[0], gradEnd[1]);
+    cushGrad.addColorStop(0, theme.feltEdge);
+    cushGrad.addColorStop(0.28, theme.cushion);
+    cushGrad.addColorStop(1, theme.feltEdge);
+    ctx.fillStyle = cushGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle crisp ridge highlight along the cushion nose
+    ctx.save();
+    buildPath();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = Math.max(0.9, s * 0.0032);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // 4 Long cushions
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const zBack = sz * (hw + cw);
+      const zNose = sz * hw;
+      const xSideBack = sx * (sj + 0.006 * s);
+      const xSideNose = sx * (sj + 0.03 * s);
+      const xCornerNose = sx * (hl - cj - 0.026 * s);
+      const xCornerBack = sx * (hl - cj + 0.044 * s);
+
+      drawCushionShape(
+        () => {
+          ctx.beginPath();
+          ctx.moveTo(xSideBack, zBack);
+          ctx.quadraticCurveTo(sx * (sj - 0.002 * s), zNose, xSideNose, zNose);
+          ctx.lineTo(xCornerNose, zNose);
+          ctx.quadraticCurveTo(sx * (hl - cj + 0.006 * s), zNose, xCornerBack, zBack);
+          ctx.closePath();
+        },
+        0,
+        -sz * Math.max(2, s * 0.01),
+        [0, zBack],
+        [0, zNose]
+      );
+    }
+  }
+
+  // 2 Short end cushions
+  for (const sx of [-1, 1]) {
+    const xBack = sx * (hl + cw);
+    const xNose = sx * hl;
+    const zTopNose = -(hw - cj - 0.026 * s);
+    const zBotNose = hw - cj - 0.026 * s;
+    const zTopBack = -(hw - cj + 0.044 * s);
+    const zBotBack = hw - cj + 0.044 * s;
+
+    drawCushionShape(
+      () => {
+        ctx.beginPath();
+        ctx.moveTo(xBack, zTopBack);
+        ctx.quadraticCurveTo(xNose, -(hw - cj + 0.006 * s), xNose, zTopNose);
+        ctx.lineTo(xNose, zBotNose);
+        ctx.quadraticCurveTo(xNose, hw - cj + 0.006 * s, xBack, zBotBack);
+        ctx.closePath();
+      },
+      -sx * Math.max(2, s * 0.01),
+      0,
+      [xBack, 0],
+      [xNose, 0]
+    );
+  }
+
+  // 7. Felt markings: Head-string (开球线) & table spots
+  const kitchenX = KITCHEN_LINE * s;
+  ctx.strokeStyle = theme.line;
+  ctx.lineWidth = Math.max(1.1, s * 0.0048);
+  ctx.beginPath();
+  ctx.moveTo(kitchenX, -hw + 2);
+  ctx.lineTo(kitchenX, hw - 2);
+  ctx.stroke();
+
+  if (detailed) {
+    ctx.fillStyle = theme.line;
+    for (const spotX of [HALF_LENGTH - 0.635, 0, KITCHEN_LINE]) {
+      ctx.beginPath();
+      ctx.arc(spotX * s, 0, Math.max(2.4, s * 0.0105), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // 8. Authentic Chinese 8-ball pockets: outer leather hood, metallic collar lip & deep high-contrast drop wells
+  for (const p of POCKET_POSITIONS) {
+    const px = p.x * s;
+    const pz = p.z * s;
+    const pr = p.r * s;
+    const outAngle = p.kind === 'corner' ? Math.atan2(p.sz, p.sx) : p.sz > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const hoodSpan = p.kind === 'corner' ? Math.PI * 0.66 : Math.PI * 0.56;
+
+    // 8a. Rail-side molded dark leather pocket hood (wraps the outer arc without covering the felt throat)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, pz, pr * 1.26, outAngle - hoodSpan, outAngle + hoodSpan);
+    ctx.arc(px, pz, pr * 0.88, outAngle + hoodSpan, outAngle - hoodSpan, true);
+    ctx.closePath();
+    const leatherGrad = ctx.createRadialGradient(px, pz, pr * 0.85, px, pz, pr * 1.3);
+    leatherGrad.addColorStop(0, '#120e0c');
+    leatherGrad.addColorStop(0.55, '#2b211c');
+    leatherGrad.addColorStop(1, '#191310');
+    ctx.fillStyle = leatherGrad;
+    ctx.fill();
+
+    // Crisp outer metallic trim lip framing the leather hood against the casting
+    ctx.beginPath();
+    ctx.arc(px, pz, pr * 1.26, outAngle - hoodSpan, outAngle + hoodSpan);
+    ctx.strokeStyle = theme.trim;
+    ctx.lineWidth = Math.max(1.4, s * 0.006);
+    ctx.stroke();
+    ctx.restore();
+
+    // 8b. High-contrast slate drop lip where felt meets the pocket well
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, pz, pr * 1.03, 0, Math.PI * 2);
+    ctx.fillStyle = '#070a0b';
+    ctx.fill();
+
+    // Subtle crisp felt-edge highlight arc on the table-facing drop line so the hole stands out sharply
+    ctx.beginPath();
+    ctx.arc(px, pz, pr * 1.04, outAngle + hoodSpan, outAngle + Math.PI * 2 - hoodSpan);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = Math.max(1.1, s * 0.0042);
+    ctx.stroke();
+
+    // 8c. Deep pitch-black pocket well with 3D inner chute depth
+    const wellGrad = ctx.createRadialGradient(
+      px - pr * 0.16,
+      pz - pr * 0.16,
+      pr * 0.08,
+      px,
+      pz,
+      pr * 0.98
+    );
+    wellGrad.addColorStop(0, '#020304');
+    wellGrad.addColorStop(0.68, '#060809');
+    wellGrad.addColorStop(0.92, '#141a1d');
+    wellGrad.addColorStop(1, '#1f262a');
+    ctx.beginPath();
+    ctx.arc(px, pz, pr * 0.96, 0, Math.PI * 2);
+    ctx.fillStyle = wellGrad;
+    ctx.fill();
+
+    // Subtle inner drop-chute rim for realistic depth
+    if (detailed) {
+      ctx.beginPath();
+      ctx.arc(px, pz, pr * 0.72, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.055)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Inner metallic/leather contrast rim on the rail-facing side
+      ctx.beginPath();
+      ctx.arc(px, pz, pr * 0.98, outAngle - hoodSpan * 0.85, outAngle + hoodSpan * 0.85);
+      ctx.strokeStyle = 'rgba(255, 244, 218, 0.22)';
+      ctx.lineWidth = Math.max(1, s * 0.0036);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 9. Inlaid mother-of-pearl diamond sights on the wood rails
+  if (detailed) {
+    const sightRailZ = (HALF_WIDTH + CUSHION_W + RAIL_W * 0.5) * s;
+    const sightRailX = (HALF_LENGTH + CUSHION_W + RAIL_W * 0.5) * s;
+    const sightR = Math.max(2.4, s * 0.011);
+    ctx.fillStyle = 'rgba(255, 251, 240, 0.86)';
+    for (const dx of [-0.9525, -0.635, -0.3175, 0.3175, 0.635, 0.9525]) {
+      for (const side of [-1, 1]) {
+        drawDiamondMark(ctx, dx * s, side * sightRailZ, sightR);
+      }
+    }
+    for (const dz of [-0.3175, 0, 0.3175]) {
+      for (const side of [-1, 1]) {
+        drawDiamondMark(ctx, side * sightRailX, dz * s, sightR);
+      }
+    }
+  }
+}
+
+function normalizeAngle(angle: number) {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
 }
 
 /** Rotate a 3D vector (vx, vy, vz) by unit quaternion (qx, qy, qz, qw). */
@@ -221,8 +577,10 @@ export class PoolCanvasRenderer {
   private strikeAnimMs = 110;
 
   // Pointer drag state
-  private dragMode: 'none' | 'aim' | 'place' = 'none';
+  private dragMode: 'none' | 'aim-direct' | 'aim-cue' | 'place' = 'none';
   private activePointerId: number | null = null;
+  private lastPointerAngle = 0;
+  private hoveringCue = false;
   private resizeObserver: ResizeObserver | null = null;
   private rafId = 0;
   private disposed = false;
@@ -304,6 +662,7 @@ export class PoolCanvasRenderer {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas.remove();
   }
 
@@ -334,6 +693,7 @@ export class PoolCanvasRenderer {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.host);
   }
@@ -363,9 +723,59 @@ export class PoolCanvasRenderer {
     this.cacheKey = '';
   }
 
-  private pointerToWorld(event: PointerEvent) {
+  private pointerToScreen(event: PointerEvent) {
     const rect = this.canvas.getBoundingClientRect();
-    return this.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+    return {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top
+    };
+  }
+
+  /** Check whether a screen point lies on or near the cue stick for unobstructed drag-aiming. */
+  private isPointNearCueStick(sx: number, sy: number, cue: { x: number; z: number }): boolean {
+    const [cx, cy] = this.worldToScreen(cue.x, cue.z);
+    const [ax, ay] = this.worldToScreen(cue.x + Math.cos(this.aim), cue.z + Math.sin(this.aim));
+    const aimScreenAngle = Math.atan2(ay - cy, ax - cx);
+    // Unit vector pointing along the cue stick (behind the cue ball)
+    const ux = -Math.cos(aimScreenAngle);
+    const uy = -Math.sin(aimScreenAngle);
+    const vx = sx - cx;
+    const vy = sy - cy;
+    const along = vx * ux + vy * uy;
+    const perp = Math.abs(vx * -uy + vy * ux);
+
+    const safePower = Number.isFinite(this.options.pullPower) ? Math.max(0, this.options.pullPower) : 0;
+    const gap = (R + 0.022 + safePower * 0.26) * this.scale;
+    const cueLen = 1.18 * this.scale;
+    const minAlong = Math.max(R * this.scale * 0.85, gap - 18);
+    const maxAlong = gap + cueLen + 36;
+    const maxPerp = Math.max(32, 0.0155 * this.scale * 3.4);
+
+    return along >= minAlong && along <= maxAlong && perp <= maxPerp;
+  }
+
+  private updateCursor(sx: number, sy: number, world: { x: number; z: number }) {
+    if (this.playing || !this.game || this.game.phase !== 'aim' || !this.options.interactive) {
+      this.hoveringCue = false;
+      this.canvas.style.cursor = 'default';
+      return;
+    }
+    const cue = this.game.balls.find(b => b.id === 0);
+    if (this.game.ballInHand && cue && !cue.pocketed) {
+      const grabRadius = Math.max(R * 2.8, 30 / this.scale);
+      if (Math.hypot(world.x - cue.x, world.z - cue.z) <= grabRadius) {
+        this.hoveringCue = false;
+        this.canvas.style.cursor = 'move';
+        return;
+      }
+    }
+    if (cue && !cue.pocketed && this.isPointNearCueStick(sx, sy, cue)) {
+      this.hoveringCue = true;
+      this.canvas.style.cursor = 'grab';
+      return;
+    }
+    this.hoveringCue = false;
+    this.canvas.style.cursor = 'crosshair';
   }
 
   private onPointerDown = (event: PointerEvent) => {
@@ -373,7 +783,8 @@ export class PoolCanvasRenderer {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     this.canvas.setPointerCapture(event.pointerId);
     this.activePointerId = event.pointerId;
-    const world = this.pointerToWorld(event);
+    const screen = this.pointerToScreen(event);
+    const world = this.screenToWorld(screen.x, screen.y);
     const cue = this.game.balls.find(b => b.id === 0);
 
     // If cue ball is pocketed and player has ball-in-hand, place immediately
@@ -381,6 +792,7 @@ export class PoolCanvasRenderer {
       const pos = findNearestPlacement(this.game, world.x, world.z);
       if (pos) this.handlers.onPlace(pos.x, pos.z);
       this.dragMode = 'place';
+      this.canvas.style.cursor = 'grabbing';
       return;
     }
 
@@ -389,19 +801,39 @@ export class PoolCanvasRenderer {
       const grabRadius = Math.max(R * 2.8, 30 / this.scale);
       if (Math.hypot(world.x - cue.x, world.z - cue.z) <= grabRadius) {
         this.dragMode = 'place';
+        this.canvas.style.cursor = 'grabbing';
         return;
       }
     }
 
-    // Otherwise, smoothly aim toward pointer!
-    this.dragMode = 'aim';
+    // Grabbing the cue stick rotates aim smoothly around the cue ball without blocking target balls
+    if (cue && !cue.pocketed && this.isPointNearCueStick(screen.x, screen.y, cue)) {
+      this.dragMode = 'aim-cue';
+      this.hoveringCue = true;
+      this.lastPointerAngle = Math.atan2(world.z - cue.z, world.x - cue.x);
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    // Otherwise, tap/drag on the table to point aim directly toward pointer
+    this.dragMode = 'aim-direct';
+    this.hoveringCue = false;
     this.aimToward(world.x, world.z);
   };
 
   private onPointerMove = (event: PointerEvent) => {
-    if (this.activePointerId !== event.pointerId || this.dragMode === 'none') return;
+    const screen = this.pointerToScreen(event);
+    const world = this.screenToWorld(screen.x, screen.y);
+
+    if (this.dragMode === 'none') {
+      if (event.pointerType === 'mouse') {
+        this.updateCursor(screen.x, screen.y, world);
+      }
+      return;
+    }
+
+    if (this.activePointerId !== event.pointerId) return;
     if (this.playing || !this.game || this.game.phase !== 'aim' || !this.options.interactive) return;
-    const world = this.pointerToWorld(event);
 
     if (this.dragMode === 'place') {
       const pos = findNearestPlacement(this.game, world.x, world.z);
@@ -409,7 +841,21 @@ export class PoolCanvasRenderer {
       return;
     }
 
-    if (this.dragMode === 'aim') {
+    if (this.dragMode === 'aim-cue') {
+      const cue = this.game.balls.find(b => b.id === 0);
+      if (!cue || cue.pocketed) return;
+      const dx = world.x - cue.x;
+      const dz = world.z - cue.z;
+      if (Math.hypot(dx, dz) < R * 0.75) return;
+      const curAngle = Math.atan2(dz, dx);
+      const delta = normalizeAngle(curAngle - this.lastPointerAngle);
+      this.lastPointerAngle = curAngle;
+      this.aim = normalizeAngle(this.aim + delta);
+      this.handlers.onAimChange?.(this.aim);
+      return;
+    }
+
+    if (this.dragMode === 'aim-direct') {
       this.aimToward(world.x, world.z);
     }
   };
@@ -421,6 +867,20 @@ export class PoolCanvasRenderer {
     }
     this.activePointerId = null;
     this.dragMode = 'none';
+    const screen = this.pointerToScreen(event);
+    const world = this.screenToWorld(screen.x, screen.y);
+    if (event.pointerType === 'mouse') {
+      this.updateCursor(screen.x, screen.y, world);
+    } else {
+      this.hoveringCue = false;
+    }
+  };
+
+  private onPointerLeave = () => {
+    if (this.dragMode === 'none') {
+      this.hoveringCue = false;
+      this.canvas.style.cursor = 'default';
+    }
   };
 
   private aimToward(wx: number, wz: number) {
@@ -522,171 +982,13 @@ export class PoolCanvasRenderer {
   }
 
   private drawStaticTable(ctx: CanvasRenderingContext2D, theme: ClothTheme) {
-    const s = this.scale;
-    const feltW = HALF_LENGTH * 2 * s;
-    const feltH = HALF_WIDTH * 2 * s;
-    const outerW = OUTER_HALF_L * 2 * s;
-    const outerH = OUTER_HALF_W * 2 * s;
-    const cushionPx = CUSHION_W * s;
-    const cornerRadius = Math.max(14, RAIL_W * s * 0.92);
-
     ctx.save();
     ctx.translate(this.centerX, this.centerY);
     if (this.portrait) {
       ctx.rotate(-Math.PI / 2);
     }
-
-    // 1. Soft studio drop shadow under the entire table
-    ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 32, 0.28)';
-    ctx.shadowBlur = Math.max(24, s * 0.14);
-    ctx.shadowOffsetY = Math.max(8, s * 0.045);
-    this.roundRect(ctx, -outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
-    ctx.fillStyle = theme.railDark;
-    ctx.fill();
+    drawChinese8BallTable(ctx, theme, this.scale, { detailed: true });
     ctx.restore();
-
-    // 2. Outer beveled hardwood frame
-    const railGrad = ctx.createLinearGradient(-outerW / 2, -outerH / 2, outerW / 2, outerH / 2);
-    railGrad.addColorStop(0, theme.railLight);
-    railGrad.addColorStop(0.5, theme.railDark);
-    railGrad.addColorStop(1, theme.railLight);
-    this.roundRect(ctx, -outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
-    ctx.fillStyle = railGrad;
-    ctx.fill();
-
-    // Subtle top bevel highlight on wood frame
-    ctx.save();
-    this.roundRect(ctx, -outerW / 2 + 1.5, -outerH / 2 + 1.5, outerW - 3, outerH - 3, Math.max(10, cornerRadius - 1.5));
-    ctx.strokeStyle = 'rgba(255, 248, 235, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
-
-    // Inner rail trim groove
-    const innerRailW = feltW + cushionPx * 2 + 4;
-    const innerRailH = feltH + cushionPx * 2 + 4;
-    this.roundRect(ctx, -innerRailW / 2, -innerRailH / 2, innerRailW, innerRailH, Math.max(6, cushionPx * 0.5));
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-    ctx.fill();
-
-    // 3. Cushion bed (slightly darker than center felt)
-    const cushW = feltW + cushionPx * 2;
-    const cushH = feltH + cushionPx * 2;
-    this.roundRect(ctx, -cushW / 2, -cushH / 2, cushW, cushH, Math.max(5, cushionPx * 0.35));
-    ctx.fillStyle = theme.cushion;
-    ctx.fill();
-
-    // 4. Main bright playing felt with overhead studio lamp radial glow
-    const feltGrad = ctx.createRadialGradient(0, -feltH * 0.04, feltH * 0.08, 0, 0, feltW * 0.65);
-    feltGrad.addColorStop(0, theme.feltCenter);
-    feltGrad.addColorStop(0.7, theme.feltCenter);
-    feltGrad.addColorStop(1, theme.feltEdge);
-    ctx.fillStyle = feltGrad;
-    ctx.fillRect(-feltW / 2, -feltH / 2, feltW, feltH);
-
-    // Subtle inner cushion shadow cast onto felt perimeter
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-feltW / 2, -feltH / 2, feltW, feltH);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.lineWidth = Math.max(6, s * 0.032);
-    ctx.strokeRect(-feltW / 2, -feltH / 2, feltW, feltH);
-
-    // Subtle crisp felt edge highlight
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(-feltW / 2 + 1, -feltH / 2 + 1, feltW - 2, feltH - 2);
-    ctx.restore();
-
-    // 5. Felt markings: Head-string (baulk/kitchen line), center spot, foot spot
-    const kitchenX = KITCHEN_LINE * s;
-    ctx.strokeStyle = theme.line;
-    ctx.lineWidth = Math.max(1.2, s * 0.005);
-    ctx.beginPath();
-    ctx.moveTo(kitchenX, -feltH / 2 + 2);
-    ctx.lineTo(kitchenX, feltH / 2 - 2);
-    ctx.stroke();
-
-    // Foot spot (rack apex) & Head spot
-    ctx.fillStyle = theme.line;
-    for (const spotX of [HALF_LENGTH - 0.635, 0, KITCHEN_LINE]) {
-      ctx.beginPath();
-      ctx.arc(spotX * s, 0, Math.max(2.5, s * 0.011), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 6. Metallic corner & side pocket plates (brushed champagne brass / silver)
-    const plateSize = RAIL_W * s * 1.15;
-    for (const p of POCKET_POSITIONS) {
-      const px = p.x * s;
-      const pz = p.z * s;
-      const pr = p.r * s;
-
-      // Outer metallic collar
-      ctx.save();
-      const plateGrad = ctx.createRadialGradient(px - pr * 0.3, pz - pr * 0.3, pr * 0.2, px, pz, pr * 1.55);
-      plateGrad.addColorStop(0, '#ffffff');
-      plateGrad.addColorStop(0.28, theme.trim);
-      plateGrad.addColorStop(1, 'rgba(60, 44, 24, 0.85)');
-      ctx.beginPath();
-      ctx.arc(px, pz, pr * (p.kind === 'corner' ? 1.38 : 1.32), 0, Math.PI * 2);
-      ctx.fillStyle = plateGrad;
-      ctx.fill();
-      ctx.restore();
-
-      // Recessed pocket leather rim & deep dark well
-      ctx.beginPath();
-      ctx.arc(px, pz, pr * 1.05, 0, Math.PI * 2);
-      ctx.fillStyle = theme.pocket;
-      ctx.fill();
-
-      const wellGrad = ctx.createRadialGradient(px, pz, pr * 0.15, px, pz, pr);
-      wellGrad.addColorStop(0, '#070908');
-      wellGrad.addColorStop(0.78, theme.pocket);
-      wellGrad.addColorStop(1, 'rgba(255, 255, 255, 0.14)');
-      ctx.beginPath();
-      ctx.arc(px, pz, pr * 0.94, 0, Math.PI * 2);
-      ctx.fillStyle = wellGrad;
-      ctx.fill();
-    }
-
-    // 7. Inlaid mother-of-pearl diamond sights on the wood rails
-    const sightRailZ = (HALF_WIDTH + CUSHION_W + RAIL_W * 0.5) * s;
-    const sightRailX = (HALF_LENGTH + CUSHION_W + RAIL_W * 0.5) * s;
-    const sightR = Math.max(2.4, s * 0.011);
-    ctx.fillStyle = 'rgba(255, 251, 240, 0.86)';
-    for (const dx of [-0.9525, -0.635, -0.3175, 0.3175, 0.635, 0.9525]) {
-      for (const side of [-1, 1]) {
-        this.drawDiamond(ctx, dx * s, side * sightRailZ, sightR);
-      }
-    }
-    for (const dz of [-0.3175, 0, 0.3175]) {
-      for (const side of [-1, 1]) {
-        this.drawDiamond(ctx, side * sightRailX, dz * s, sightR);
-      }
-    }
-
-    // Prevent unused warning
-    void plateSize;
-
-    ctx.restore();
-  }
-
-  private drawDiamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-    ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.lineTo(x + r * 0.85, y);
-    ctx.lineTo(x, y + r);
-    ctx.lineTo(x - r * 0.85, y);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
   }
 
   // --- Frame Render ---
@@ -1070,6 +1372,25 @@ export class PoolCanvasRenderer {
     ctx.fill();
     ctx.restore();
 
+    // Subtle tactile highlight when hovering or dragging the cue stick to aim
+    const cueActive = !this.playing && this.options.interactive && (this.dragMode === 'aim-cue' || this.hoveringCue);
+    if (cueActive) {
+      const grabbing = this.dragMode === 'aim-cue';
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(gap - 2, -(tipHalf + 2.5));
+      ctx.lineTo(gap + cueLen + 2, -(buttHalf + 3));
+      ctx.lineTo(gap + cueLen + 2, buttHalf + 3);
+      ctx.lineTo(gap - 2, tipHalf + 2.5);
+      ctx.closePath();
+      ctx.strokeStyle = grabbing ? 'rgba(255, 245, 210, 0.72)' : 'rgba(255, 248, 224, 0.38)';
+      ctx.lineWidth = grabbing ? 2.5 : 1.8;
+      ctx.shadowColor = grabbing ? 'rgba(255, 232, 168, 0.55)' : 'rgba(255, 240, 195, 0.32)';
+      ctx.shadowBlur = grabbing ? 10 : 6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const widthAt = (d: number) => tipHalf + (buttHalf - tipHalf) * clamp(d / cueLen, 0, 1);
 
     const drawSegment = (d0: number, d1: number, fill: string | CanvasGradient) => {
@@ -1147,71 +1468,11 @@ export function drawLobbyTablePreview(
   const scale = Math.min((w - pad * 2) / (OUTER_HALF_L * 2), (h - pad * 2) / (OUTER_HALF_W * 2));
   const cx = w / 2;
   const cy = h / 2;
-  const feltW = HALF_LENGTH * 2 * scale;
-  const feltH = HALF_WIDTH * 2 * scale;
-  const outerW = OUTER_HALF_L * 2 * scale;
-  const outerH = OUTER_HALF_W * 2 * scale;
-  const cushionPx = CUSHION_W * scale;
-  const cornerR = Math.max(10, RAIL_W * scale * 0.9);
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Drop shadow
-  ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 32, 0.24)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 6;
-  ctx.beginPath();
-  ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerR);
-  ctx.fillStyle = theme.railDark;
-  ctx.fill();
-  ctx.restore();
-
-  // Hardwood frame
-  const railGrad = ctx.createLinearGradient(-outerW / 2, -outerH / 2, outerW / 2, outerH / 2);
-  railGrad.addColorStop(0, theme.railLight);
-  railGrad.addColorStop(0.5, theme.railDark);
-  railGrad.addColorStop(1, theme.railLight);
-  ctx.beginPath();
-  ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerR);
-  ctx.fillStyle = railGrad;
-  ctx.fill();
-
-  // Cushion & bright felt
-  ctx.beginPath();
-  ctx.roundRect(-feltW / 2 - cushionPx, -feltH / 2 - cushionPx, feltW + cushionPx * 2, feltH + cushionPx * 2, 6);
-  ctx.fillStyle = theme.cushion;
-  ctx.fill();
-
-  const feltGrad = ctx.createRadialGradient(0, -feltH * 0.05, feltH * 0.08, 0, 0, feltW * 0.65);
-  feltGrad.addColorStop(0, theme.feltCenter);
-  feltGrad.addColorStop(1, theme.feltEdge);
-  ctx.fillStyle = feltGrad;
-  ctx.fillRect(-feltW / 2, -feltH / 2, feltW, feltH);
-
-  // Kitchen line
-  ctx.strokeStyle = theme.line;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(KITCHEN_LINE * scale, -feltH / 2 + 2);
-  ctx.lineTo(KITCHEN_LINE * scale, feltH / 2 - 2);
-  ctx.stroke();
-
-  // Pockets
-  for (const p of POCKET_POSITIONS) {
-    const px = p.x * scale;
-    const pz = p.z * scale;
-    const pr = p.r * scale;
-    ctx.beginPath();
-    ctx.arc(px, pz, pr * 1.28, 0, Math.PI * 2);
-    ctx.fillStyle = theme.trim;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(px, pz, pr * 0.96, 0, Math.PI * 2);
-    ctx.fillStyle = theme.pocket;
-    ctx.fill();
-  }
+  drawChinese8BallTable(ctx, theme, scale, { detailed: false });
 
   // Cue ball & 15-ball triangle preview
   const rPx = Math.max(4, R * scale);
