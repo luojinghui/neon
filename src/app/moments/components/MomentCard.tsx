@@ -12,7 +12,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createProfileHref } from '@/app/profile/navigation';
 import { deleteMoment } from '../client';
 import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
-import { rememberMomentListScroll } from '../listScroll';
+import { readExpandedMomentIds, rememberMomentListScroll, setMomentExpanded } from '../listScroll';
 import type { Moment } from '../types';
 import { MomentAvatar } from './MomentAvatar';
 import { MomentActions, type MomentReactionPatch } from './MomentActions';
@@ -75,7 +75,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   };
 
   useLayoutEffect(() => {
-    setExpanded(false);
+    setExpanded(readExpandedMomentIds().includes(activeMoment.id));
     const element = textRef.current;
     if (!element) return;
     const measure = () => {
@@ -89,7 +89,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [activeMoment.text, activeMoment.blocks, hasInterleavedImages]);
+  }, [activeMoment.id, activeMoment.text, activeMoment.blocks, hasInterleavedImages]);
 
   const remove = () => {
     if (deleting) return;
@@ -172,7 +172,11 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
             </div>
             {canExpand && (
               <div className="moment-post-actions">
-                <Button variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded((value) => !value)}>
+                <Button variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded((value) => {
+                  const next = !value;
+                  setMomentExpanded(activeMoment.id, next);
+                  return next;
+                })}>
                   {expanded ? '收起' : '展开全文'}
                 </Button>
                 <Link href={`/moments/${activeMoment.id}`} className="text-caption text-primary" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberMomentListScroll(event.currentTarget); }}>进入详情</Link>
