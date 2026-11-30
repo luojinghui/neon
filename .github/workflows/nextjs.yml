@@ -132,7 +132,20 @@ jobs:
           remote_archive="${DEPLOY_PATH}/incoming/${release_id}.tar.gz"
 
           ssh "${ssh_options[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "mkdir -p -- '${DEPLOY_PATH}/incoming'"
+            "bash -s -- '${DEPLOY_PATH}'" <<'PRE_TRANSFER'
+          set -Eeuo pipefail
+          app_root="$1"
+          [[ "${app_root}" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo 'Invalid app root' >&2; exit 1; }
+          mkdir -p -- "${app_root}/incoming"
+          # Clean stale transfer archives, legacy backups, and PM2 logs older than 1 day before uploading.
+          find "${app_root}/incoming" -maxdepth 1 -type f -name '*.tar.gz' -delete
+          if [[ -d "${app_root}/backups" && ! -L "${app_root}/backups" ]]; then
+            rm -rf -- "${app_root}/backups"
+          fi
+          if [[ -d "${HOME}/.pm2/logs" && ! -L "${HOME}/.pm2/logs" ]]; then
+            find "${HOME}/.pm2/logs" -maxdepth 1 -type f -mtime +0 -delete
+          fi
+          PRE_TRANSFER
           scp "${scp_options[@]}" neon-release.tar.gz \
             "${DEPLOY_USER}@${DEPLOY_HOST}:${remote_archive}"
 
@@ -253,15 +266,10 @@ jobs:
             local target_dir="$1"
             local target_id="$2"
             local migration_source="${3:-}"
-            local backup_id="${4:-}"
 
             export NEON_RELEASE_ID="${target_id}"
             stop_release || return 1
             # start_release runs in an if condition, so errexit alone cannot protect these steps.
-            # Capture indices and images together while the old process cannot write to them.
-            if [[ -n "${backup_id}" ]]; then
-              node "${release_dir}/scripts/deployment-data-backup.cjs" shared "${app_root}" "${backup_id}" || return 1
-            fi
             migrate_doodle_storage "${migration_source}" || return 1
             pm2 start "${target_dir}/ecosystem.config.cjs" --update-env
           }
@@ -269,7 +277,7 @@ jobs:
           ln -sfn "${release_dir}" "${app_root}/current"
 
           healthy=false
-          if start_release "${release_dir}" "${release_id}" "${previous_target}" "${release_id}"; then
+          if start_release "${release_dir}" "${release_id}" "${previous_target}"; then
             for _ in $(seq 1 20); do
               running_pid="$(pm2 pid neon 2>/dev/null || true)"
               running_dir=''
@@ -305,25 +313,47 @@ jobs:
             else
               pm2 delete neon || true
             fi
+            rm -f -- "${archive}"
+            active_target="$(readlink -f "${app_root}/current" 2>/dev/null || true)"
+            if [[ "${release_dir}" != "${previous_target}" && "${release_dir}" != "${active_target}" ]]; then
+              rm -rf -- "${release_dir}"
+            fi
             exit 1
           fi
 
           pm2 save
-          rm -f "${archive}"
+          rm -f -- "${archive}"
+          find "${app_root}/incoming" -maxdepth 1 -type f -name '*.tar.gz' -delete
+          if [[ -d "${app_root}/backups" && ! -L "${app_root}/backups" ]]; then
+            rm -rf -- "${app_root}/backups"
+          fi
 
+          # Remove all old release directories after activation; only the active release stays on disk.
           current_target="$(readlink -f "${app_root}/current")"
-          # shellcheck disable=SC2012
-          while IFS= read -r stale_release; do
+          for stale_release in "${app_root}"/releases/*/; do
+            [[ -d "${stale_release}" ]] || continue
             stale_release="${stale_release%/}"
             stale_name="${stale_release##*/}"
             [[ "${stale_release}" == "${app_root}/releases/${stale_name}" ]] || continue
             [[ "${stale_name}" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || continue
             [[ "${stale_release}" == "${current_target}" ]] && continue
-            # Backups live outside shared/releases and are never pruned by deployment.
-            # A failed copy/verification must prevent deletion of the only surviving data.
-            node "${release_dir}/scripts/deployment-data-backup.cjs" release "${app_root}" "${stale_release}" || exit 1
             rm -rf -- "${stale_release}"
-          done < <(ls -1dt -- "${app_root}"/releases/*/ | tail -n +6)
+          done
+
+          # Retain at most 1 day of PM2 logs and auto-clean daily without keeping log backups.
+          if pm2 list 2>/dev/null | grep -q 'pm2-logrotate'; then
+            pm2 set pm2-logrotate:retain 1 >/dev/null 2>&1 || true
+            pm2 set pm2-logrotate:rotateInterval '0 0 * * *' >/dev/null 2>&1 || true
+            pm2 set pm2-logrotate:max_size 20M >/dev/null 2>&1 || true
+            pm2 set pm2-logrotate:compress false >/dev/null 2>&1 || true
+          fi
+          if [[ -d "${HOME}/.pm2/logs" && ! -L "${HOME}/.pm2/logs" ]]; then
+            find "${HOME}/.pm2/logs" -maxdepth 1 -type f -mtime +0 -delete
+          fi
+          if command -v crontab >/dev/null 2>&1; then
+            log_cleanup_cron="0 3 * * * find \"${HOME}/.pm2/logs\" -maxdepth 1 -type f -mtime +0 -delete 2>/dev/null; truncate -s 0 \"${HOME}/.pm2/logs/\"*.log \"${HOME}/.pm2/pm2.log\" 2>/dev/null || true # neon-log-cleanup"
+            ( (crontab -l 2>/dev/null || true) | grep -Fv '# neon-log-cleanup'; printf '%s\n' "${log_cleanup_cron}" ) | crontab - || true
+          fi
 
           echo "Activated release ${release_id}"
           REMOTE_SCRIPT

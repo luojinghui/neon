@@ -214,5 +214,5 @@ test('production deployment binds doodle data and review images to shared storag
   assert.match(workflow, /export DOODLE_SHARE_DATA_FILE=/);
   assert.match(workflow, /export DOODLE_UPLOAD_DIRECTORY=/);
   const startRelease = workflow.slice(workflow.indexOf('          start_release()'), workflow.indexOf('          ln -sfn "${release_dir}"'));
-  assert.match(startRelease, /stop_release \|\| return 1[\s\S]*deployment-data-backup\.cjs[\s\S]*migrate_doodle_storage[\s\S]*pm2 start/);
+  assert.match(startRelease, /stop_release \|\| return 1[\s\S]*migrate_doodle_storage[\s\S]*pm2 start/);
 });

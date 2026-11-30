@@ -7,7 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { snapshotShared, preserveRelease } = require('./deployment-data-backup.cjs');
+const { snapshotShared, preserveRelease, pruneSharedBackups } = require('./deployment-data-backup.cjs');
 const { captureStorageEnvironment, rollbackEnvironment } = require('./deployment-storage-env.cjs');
 
 const releaseId = `${'a'.repeat(40)}-123-1`;
@@ -93,20 +93,13 @@ test('release snapshot dereferences independent symlinks and keeps nested shared
   assert.equal((await manifest(backup)).sharedLinks[0].path, 'public/uploads/moments');
 });
 
-test('unreadable data or cyclic links leave no completed backup and prevent cleanup', async (t) => {
+test('unreadable data or cyclic links leave no completed backup and clean up partials', async (t) => {
   const { root, release } = await fixture(t);
   await write(release, '.data/doodle-reviews.json', 'must survive');
   await fs.symlink(path.join(release, '.data'), path.join(release, '.data/cycle'));
-  const workflow = await fs.readFile(path.join(projectRoot, '.github/workflows/nextjs.yml'), 'utf8');
-  const cleanup = workflow.match(/            node "\$\{release_dir\}\/scripts\/deployment-data-backup\.cjs" release[^\n]+\n            rm -rf -- "\$\{stale_release\}"/);
-  assert.ok(cleanup, 'workflow must guard deletion with backup success');
-  const result = spawnSync('bash', ['-c', cleanup[0]], {
-    env: { ...process.env, app_root: root, release_dir: projectRoot, stale_release: release }, encoding: 'utf8',
-  });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Symlink cycle/);
+  await assert.rejects(preserveRelease(root, release), /Symlink cycle/);
   assert.equal(await fs.readFile(path.join(release, '.data/doodle-reviews.json'), 'utf8'), 'must survive');
-  assert.ok((await fs.readdir(path.join(root, 'backups'))).every((name) => name.startsWith('.partial-')));
+  assert.deepEqual(await fs.readdir(path.join(root, 'backups')), []);
 });
 
 test('backup destination symlinks and release traversal fail closed', async (t) => {
@@ -117,36 +110,12 @@ test('backup destination symlinks and release traversal fail closed', async (t) 
   assert.deepEqual(await fs.readdir(path.join(root, 'shared')), []);
 });
 
-test('deployment cannot start the new app when a stopped-process snapshot fails', async (t) => {
-  const { root, release } = await fixture(t);
-  await fs.symlink(path.join(root, 'does-not-exist'), path.join(root, 'shared/doodle-review-images'));
-  const workflow = await fs.readFile(path.join(projectRoot, '.github/workflows/nextjs.yml'), 'utf8');
-  const functions = workflow.slice(workflow.indexOf('          migrate_doodle_storage()'), workflow.indexOf('          ln -sfn "${release_dir}"'));
-  const script = `
-    ${functions}
-    pm2() {
-      case "$1" in
-        jlist) printf '[{"name":"neon"}]' ;;
-        delete) printf 'stopped\\n' >> "$trace" ;;
-        start) printf 'started\\n' >> "$trace" ;;
-      esac
-    }
-    if start_release "$target" "$release_id" "" "$release_id"; then exit 0; else exit 1; fi
-  `;
-  const trace = path.join(root, 'trace');
-  const result = spawnSync('bash', ['-c', script], {
-    env: { ...process.env, app_root: root, release_dir: projectRoot, target: release, release_id: releaseId, trace }, encoding: 'utf8',
-  });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Data backup failed/);
-  assert.equal(await fs.readFile(trace, 'utf8'), 'stopped\n');
-});
-
-test('successful deployment snapshots before legacy migration and then starts the app', async (t) => {
+test('deployment migrates legacy doodle storage and starts the app without creating server backups', async (t) => {
   const { root, release } = await fixture(t);
   await write(release, '.data/doodle-reviews.json', '{"reviews":[{"id":"historical"}]}');
   await fs.mkdir(path.join(root, 'shared/doodle-data'));
   const workflow = await fs.readFile(path.join(projectRoot, '.github/workflows/nextjs.yml'), 'utf8');
+  assert.doesNotMatch(workflow, /deployment-data-backup\.cjs" (shared|release)/);
   const functions = workflow.slice(workflow.indexOf('          migrate_doodle_storage()'), workflow.indexOf('          ln -sfn "${release_dir}"'));
   const script = `
     ${functions}
@@ -157,7 +126,7 @@ test('successful deployment snapshots before legacy migration and then starts th
         start) printf 'started\\n' >> "$trace" ;;
       esac
     }
-    if start_release "$target" "$release_id" "$target" "$release_id"; then exit 0; else exit 1; fi
+    if start_release "$target" "$release_id" "$target"; then exit 0; else exit 1; fi
   `;
   const trace = path.join(root, 'trace');
   const result = spawnSync('bash', ['-c', script], {
@@ -165,10 +134,7 @@ test('successful deployment snapshots before legacy migration and then starts th
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await fs.readFile(trace, 'utf8'), 'stopped\nstarted\n');
-  const names = await fs.readdir(path.join(root, 'backups'));
-  assert.equal(names.length, 1);
-  const inventory = await manifest(path.join(root, 'backups', names[0]));
-  assert.ok(inventory.missing.includes('doodle-data/doodle-reviews.json'));
+  await assert.rejects(fs.stat(path.join(root, 'backups')), { code: 'ENOENT' });
   assert.equal(await fs.readFile(path.join(root, 'shared/doodle-data/doodle-reviews.json'), 'utf8'), '{"reviews":[{"id":"historical"}]}');
 });
 
@@ -233,4 +199,84 @@ test('workflow rollback starts the previous release without the failed deploymen
   assert.equal(actual.reviewFile, null);
   assert.equal(actual.profileFile, path.join(root, 'original-profiles.json'));
   assert.equal(actual.releaseId, releaseId);
+});
+
+test('consecutive shared snapshots deduplicate unchanged files via backup-to-backup hardlinks without linking live data', async (t) => {
+  const { root } = await fixture(t);
+  const apkPath = await write(root, 'shared/upload/app.apk', Buffer.alloc(4096, 7));
+  const jsonPath = await write(root, 'shared/moment-data/moments.json', '{"v":1}');
+  const first = await snapshotShared(root, releaseId, { BACKUP_KEEP_SHARED: '3' });
+  await fs.writeFile(jsonPath, '{"v":2}');
+  const second = await snapshotShared(root, `${'b'.repeat(40)}-124-1`, { BACKUP_KEEP_SHARED: '3' });
+
+  const [liveApk, firstApk, secondApk] = await Promise.all([
+    fs.stat(apkPath),
+    fs.stat(path.join(first, 'upload/app.apk')),
+    fs.stat(path.join(second, 'upload/app.apk')),
+  ]);
+  assert.notEqual(firstApk.ino, liveApk.ino, 'first backup must not hardlink to live file');
+  assert.notEqual(secondApk.ino, liveApk.ino, 'second backup must not hardlink to live file');
+  assert.equal(secondApk.ino, firstApk.ino, 'unchanged file should be deduplicated across backups');
+
+  // Mutating live file or removing the earlier backup must not affect the newer backup.
+  await fs.writeFile(apkPath, Buffer.alloc(16, 1));
+  await fs.rm(first, { recursive: true, force: true });
+  assert.deepEqual(await fs.readFile(path.join(second, 'upload/app.apk')), Buffer.alloc(4096, 7));
+  assert.equal(await fs.readFile(path.join(second, 'moment-data/moments.json'), 'utf8'), '{"v":2}');
+});
+
+test('shared snapshot prunes stale shared backups and partials while preserving release backups', async (t) => {
+  const { root, release } = await fixture(t);
+  await write(release, '.data/legacy.json', '{"legacy":true}');
+  const releaseBackup = await preserveRelease(root, release);
+  await write(root, 'shared/upload/file.bin', 'payload');
+  await write(root, 'backups/.partial-shared-aborted/file.bin', 'partial');
+
+  const first = await snapshotShared(root, `${'1'.repeat(40)}-1-1`, { BACKUP_KEEP_SHARED: '2' });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const second = await snapshotShared(root, `${'2'.repeat(40)}-2-1`, { BACKUP_KEEP_SHARED: '2' });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const third = await snapshotShared(root, `${'3'.repeat(40)}-3-1`, { BACKUP_KEEP_SHARED: '2' });
+
+  const entries = await fs.readdir(path.join(root, 'backups'));
+  assert.ok(!entries.includes('.partial-shared-aborted'), 'stale partial backup should be removed');
+  assert.ok(!entries.includes(path.basename(first)), 'oldest shared backup should be pruned');
+  assert.ok(entries.includes(path.basename(second)), 'second newest shared backup should be kept');
+  assert.ok(entries.includes(path.basename(third)), 'newest shared backup should be kept');
+  assert.ok(entries.includes(path.basename(releaseBackup)), 'release backup must never be pruned');
+
+  const pruned = await pruneSharedBackups(root, 1);
+  assert.deepEqual(pruned.removedShared, [path.basename(second)]);
+  assert.deepEqual(pruned.keptShared, [path.basename(third)]);
+  assert.equal(await fs.readFile(path.join(third, 'upload/file.bin'), 'utf8'), 'payload');
+});
+
+test('workflow pre-transfer cleanup removes stale archives, backups, and PM2 logs older than 1 day', async (t) => {
+  const { root } = await fixture(t);
+  const fakeHome = path.join(root, 'home');
+  await write(root, 'incoming/old-failed.tar.gz', 'stale-archive');
+  await write(root, 'backups/.partial-shared-failed/huge.apk', 'partial');
+  await write(root, `backups/shared-${'1'.repeat(40)}-1-1-2026-09-16T00-00-00-000Z-aaa/manifest.json`, '{}');
+  const oldLog = await write(fakeHome, '.pm2/logs/neon-out-old.log', 'old');
+  const freshLog = await write(fakeHome, '.pm2/logs/neon-out.log', 'fresh');
+  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86400;
+  await fs.utimes(oldLog, twoDaysAgo, twoDaysAgo);
+
+  const workflow = await fs.readFile(path.join(projectRoot, '.github/workflows/nextjs.yml'), 'utf8');
+  const start = workflow.indexOf("<<'PRE_TRANSFER'\n") + "<<'PRE_TRANSFER'\n".length;
+  const end = workflow.indexOf('          PRE_TRANSFER\n', start);
+  assert.ok(start > 0 && end > start, 'workflow must contain PRE_TRANSFER cleanup block');
+  const preTransfer = workflow.slice(start, end);
+  const result = spawnSync('bash', ['-s', '--', root], {
+    input: preTransfer,
+    env: { ...process.env, HOME: fakeHome },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+
+  assert.deepEqual(await fs.readdir(path.join(root, 'incoming')), []);
+  await assert.rejects(fs.stat(path.join(root, 'backups')), { code: 'ENOENT' });
+  assert.deepEqual(await fs.readdir(path.join(fakeHome, '.pm2/logs')), [path.basename(freshLog)]);
+  assert.match(workflow, /neon-log-cleanup/);
+  assert.match(workflow, /pm2-logrotate:retain 1/);
 });
