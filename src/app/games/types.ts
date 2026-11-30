@@ -1,6 +1,6 @@
 import type { GameId } from './catalog';
 
-export type RankedGameId = 'meow' | 'blocks' | 'stick' | 'orbit';
+export type RankedGameId = 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena';
 export type PartyGameId = 'imposter' | 'draw' | 'rps' | 'dice';
 
 export type GameScorePayload =
@@ -8,6 +8,7 @@ export type GameScorePayload =
   | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
   | { kind: 'score'; game: 'stick'; score: number; rank?: number }
   | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
+  | { kind: 'score'; game: 'arena'; score: number; rank?: number }
   | {
       kind: 'score';
       game: 'pool';

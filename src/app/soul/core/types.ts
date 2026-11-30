@@ -191,6 +191,7 @@ export type ChatGame =
   | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
   | { kind: 'score'; game: 'stick'; score: number; rank?: number }
   | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
+  | { kind: 'score'; game: 'arena'; score: number; rank?: number }
   | { kind: 'score'; game: 'pool'; mode: 'ai' | 'pvp'; outcome: 'win' | 'loss'; winnerName?: string; scoreText?: string }
   | ImposterGame;
 
@@ -245,6 +246,7 @@ export type GameCreateInput =
   | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
   | { kind: 'score'; game: 'stick'; score: number; rank?: number }
   | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
+  | { kind: 'score'; game: 'arena'; score: number; rank?: number }
   | { kind: 'score'; game: 'pool'; mode: 'ai' | 'pvp'; outcome: 'win' | 'loss'; winnerName?: string; scoreText?: string }
   | { kind: 'imposter'; mode: ImposterMode };
 

@@ -12,6 +12,7 @@ export function GameCover({ id }: { id: GameId }) {
   if (id === 'meow') return <MeowCover />;
   if (id === 'stick') return <StickCover />;
   if (id === 'orbit') return <OrbitCover />;
+  if (id === 'arena') return <ArenaCover />;
   return <BlocksCover />;
 }
 
@@ -213,6 +214,70 @@ function StickCover() {
           <circle cx="83.5" cy="97.5" r="1.5" fill="#FFFFFF" />
           <line x1="78" y1="108" x2="77" y2="114" stroke="#18141C" strokeWidth="2.5" strokeLinecap="round" />
           <line x1="83" y1="108" x2="84" y2="114" stroke="#18141C" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+function ArenaCover() {
+  return (
+    <div className={styles.coverStage} aria-hidden="true">
+      <svg viewBox="0 0 320 176" className={styles.coverSvg} fill="none">
+        {/* Tactical grid */}
+        <path
+          d="M 40 0 V 176 M 80 0 V 176 M 120 0 V 176 M 160 0 V 176 M 200 0 V 176 M 240 0 V 176 M 280 0 V 176 M 0 44 H 320 M 0 88 H 320 M 0 132 H 320"
+          stroke="hsl(var(--border) / 0.65)"
+          strokeWidth="1"
+        />
+        {/* Chrono slow field ring */}
+        <circle
+          cx="116"
+          cy="94"
+          r="46"
+          fill="hsl(var(--info) / 0.12)"
+          stroke="hsl(var(--info) / 0.65)"
+          strokeWidth="1.6"
+          strokeDasharray="6 5"
+        />
+        {/* Pulse shockwave */}
+        <circle
+          cx="116"
+          cy="94"
+          r="28"
+          stroke="hsl(var(--primary) / 0.45)"
+          strokeWidth="2.5"
+        />
+        {/* Sniper red telegraph line */}
+        <line
+          x1="256"
+          y1="52"
+          x2="130"
+          y2="90"
+          stroke="hsl(var(--danger) / 0.55)"
+          strokeWidth="1.5"
+          strokeDasharray="5 4"
+        />
+        {/* Friendly energy bolts */}
+        <circle cx="152" cy="82" r="4" fill="hsl(var(--primary))" />
+        <circle cx="176" cy="74" r="3.5" fill="hsl(var(--primary) / 0.78)" />
+        {/* Player agent */}
+        <g transform="translate(116 94) rotate(-18)">
+          <circle cx="0" cy="0" r="15" fill="hsl(var(--primary) / 0.22)" />
+          <rect x="4" y="-3" width="14" height="6" rx="2" fill="hsl(var(--foreground))" />
+          <circle cx="0" cy="0" r="10.5" fill="hsl(var(--primary))" stroke="hsl(var(--surface))" strokeWidth="2" />
+          <circle cx="3" cy="0" r="3" fill="hsl(0 0% 100% / 0.9)" />
+        </g>
+        {/* Sniper enemy */}
+        <g transform="translate(256 52) rotate(162)">
+          <polygon points="12,0 -9,8 -9,-8" fill="hsl(var(--accent))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
+        </g>
+        {/* Chaser enemies */}
+        <g transform="translate(226 126) rotate(-155)">
+          <polygon points="11,0 -3,8 -8,0 -3,-8" fill="hsl(var(--danger))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
+        </g>
+        <g transform="translate(72 44) rotate(48)">
+          <polygon points="10,0 -3,7 -7,0 -3,-7" fill="hsl(var(--warning))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
         </g>
       </svg>
     </div>

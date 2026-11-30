@@ -33,6 +33,11 @@ const OrbitGame = dynamic(() => import('./orbit/OrbitGame').then((m) => m.OrbitG
   loading: GameLoading
 });
 
+const ArenaGame = dynamic(() => import('./arena/ArenaGame').then((m) => m.ArenaGame), {
+  ssr: false,
+  loading: GameLoading
+});
+
 const PoolGame = dynamic(() => import('./pool/PoolGame').then((m) => m.PoolGame), {
   ssr: false,
   loading: GameLoading
@@ -51,6 +56,8 @@ export function GameStageRenderer({
       return <StickGame {...props} />;
     case 'orbit':
       return <OrbitGame {...props} />;
+    case 'arena':
+      return <ArenaGame {...props} />;
     case 'pool':
       return <PoolGame {...props} />;
     default:

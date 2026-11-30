@@ -1,4 +1,4 @@
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit';
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -57,6 +57,15 @@ export const GAMES_CATALOG: GameMeta[] = [
     tone: 'accent',
     layout: 'compact',
     ranked: true
+  },
+  {
+    id: 'arena',
+    title: '霓虹特工',
+    tagline: '走位瞄准，道具破局',
+    href: '/games/arena',
+    tone: 'primary',
+    layout: 'wide',
+    ranked: true
   }
 ];
 
@@ -85,6 +94,7 @@ export interface LocalGameSummary {
   blocksBest?: number;
   stickBest?: number;
   orbitBest?: number;
+  arenaBest?: number;
 }
 
 const POOL_MODE_LABELS: Record<string, string> = {
@@ -136,6 +146,15 @@ export function readLocalGameSummary(): LocalGameSummary {
       }
     }
   } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem('soul-game-arena');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { best?: unknown };
+      if (typeof parsed.best === 'number' && parsed.best > 0) {
+        summary.arenaBest = parsed.best;
+      }
+    }
+  } catch { /* ignore */ }
   return summary;
 }
 
@@ -144,5 +163,6 @@ export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
   if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
+  if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作肉鸽';
   return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';
 }

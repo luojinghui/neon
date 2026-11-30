@@ -11,7 +11,7 @@ const CHAT_DATA_VERSION = 2;
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const GAME_CREATE_INTERVAL_MS = 700;
 const GAME_GUESS_INTERVAL_MS = 800;
-const SCORE_GAMES = ['meow', 'blocks', 'stick', 'orbit', 'pool'];
+const SCORE_GAMES = ['meow', 'blocks', 'stick', 'orbit', 'arena', 'pool'];
 
 class RoomRepositoryError extends Error {
   constructor(message, code, data) {
@@ -1153,6 +1153,7 @@ class RoomRepository {
       if (game.game === 'blocks') return `🧱 落一块 · ${game.score} 分`;
       if (game.game === 'stick') return `🌉 星桥 · ${game.score} 分`;
       if (game.game === 'orbit') return `🪐 双轨跃迁 · ${game.score} 分`;
+      if (game.game === 'arena') return `🎯 霓虹特工 · ${game.score} 分`;
       if (game.game === 'pool') return game.winnerName ? `🎱 中式八球 · ${game.winnerName} 获胜` : '🎱 中式八球 · 获胜';
       return '[战绩]';
     }

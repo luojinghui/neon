@@ -447,7 +447,7 @@
 }
 
 .soloCardWide {
-  max-width: min(44rem, calc(100vw - 2rem));
+  max-width: min(58rem, calc(100vw - 2rem));
 }
 
 @media (max-width: 960px) {

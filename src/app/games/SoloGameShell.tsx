@@ -13,10 +13,12 @@ import styles from './games-hub.module.css';
 export function SoloGameShell({
   title,
   gameId,
+  wide = false,
   children
 }: {
   title: string;
   gameId?: RankedGameId;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const [boardOpen, setBoardOpen] = useState(false);
@@ -46,7 +48,9 @@ export function SoloGameShell({
         }
       />
       <main className={`app-content-width ${styles.soloMain}`}>
-        <Card className={styles.soloCard}>{children}</Card>
+        <Card className={wide ? `${styles.soloCard} ${styles.soloCardWide}` : styles.soloCard}>
+          {children}
+        </Card>
       </main>
       {gameId ? (
         <GameLeaderboardModal open={boardOpen} gameId={gameId} onClose={() => setBoardOpen(false)} />

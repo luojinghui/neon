@@ -3,7 +3,7 @@ const path = require('path');
 const { runFileExclusive, writeFileAtomic } = require('../storage/filePersistence');
 
 const SCORE_DATA_VERSION = 1;
-const RANKED_GAMES = ['meow', 'blocks', 'stick', 'orbit'];
+const RANKED_GAMES = ['meow', 'blocks', 'stick', 'orbit', 'arena'];
 const DEFAULT_DATA_FILE = path.join(process.cwd(), 'data', 'game-scores.json');
 
 class GameScoreError extends Error {

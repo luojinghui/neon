@@ -1,0 +1,488 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.hudLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.hudRight {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.hpBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  background: hsl(var(--surface-inset));
+}
+
+.hpHeart {
+  color: hsl(var(--danger));
+  display: inline-flex;
+}
+
+.hpHeartEmpty {
+  color: hsl(var(--foreground-muted) / 0.35);
+  display: inline-flex;
+}
+
+.statPill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.statLabel {
+  color: hsl(var(--foreground-muted));
+}
+
+.statValue {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.comboPill {
+  background: hsl(var(--primary-soft));
+  color: hsl(var(--primary));
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Stage: landscape on desktop, tall portrait on mobile */
+.stageWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  min-height: 440px;
+  max-height: 70dvh;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: hsl(var(--surface-inset));
+  box-shadow: var(--shadow-card);
+  touch-action: none;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.canvasIdle {
+  cursor: default;
+}
+
+/* Desktop bottom skill strip */
+.desktopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+}
+
+.skillList {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+
+.skillChip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 120ms ease, border-color 140ms ease;
+}
+
+.skillChip:active {
+  transform: scale(0.97);
+}
+
+.skillChip:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.skillChipReady {
+  border-color: hsl(var(--primary) / 0.5);
+}
+
+.skillFill {
+  position: absolute;
+  inset: 0;
+  background: hsl(var(--primary) / 0.12);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.skillKey {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.375rem;
+  padding: 0 0.375rem;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
+  font-weight: var(--font-weight-semibold);
+}
+
+.skillName {
+  position: relative;
+  z-index: 1;
+  font-weight: var(--font-weight-medium);
+}
+
+.skillCd {
+  position: relative;
+  z-index: 1;
+  color: hsl(var(--foreground-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.desktopHint {
+  color: hsl(var(--foreground-muted));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+/* Mobile portrait ergonomic touch controls overlaid on bottom-right of canvas */
+.touchControls {
+  display: none;
+}
+
+.touchHintLeft {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.72);
+  color: hsl(var(--foreground-muted));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  pointer-events: none;
+}
+
+.touchPadGroup {
+  position: absolute;
+  right: 0.875rem;
+  bottom: 0.875rem;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  gap: 0.625rem;
+  align-items: end;
+  justify-items: end;
+  z-index: 5;
+}
+
+.touchActionBtn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  width: 3.75rem;
+  height: 3.75rem;
+  border: 2px solid hsl(var(--border));
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.86);
+  color: hsl(var(--foreground));
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-caption);
+  line-height: 1.1;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow: hidden;
+  transition: transform 100ms ease, border-color 140ms ease;
+}
+
+.touchActionBtn:active {
+  transform: scale(0.92);
+}
+
+.touchActionBtnReady {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--surface) / 0.94);
+}
+
+.touchDashBtn {
+  grid-column: 2;
+  grid-row: 2;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary-soft) / 0.92);
+  color: hsl(var(--primary));
+}
+
+.touchItem1 {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.touchItem2 {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.touchCooldownMask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: hsl(var(--foreground) / 0.24);
+  pointer-events: none;
+}
+
+.touchBtnLabel {
+  position: relative;
+  z-index: 1;
+}
+
+/* Center overlays (idle / paused / upgrade / gameover) */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: hsl(var(--overlay));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.overlayCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  max-width: 26rem;
+  padding: 1.5rem 1.25rem;
+  border-radius: var(--radius-xl);
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  box-shadow: var(--shadow-xl);
+  text-align: center;
+}
+
+.upgradeCardWide {
+  max-width: 38rem;
+}
+
+.overlayTitle {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+  font-weight: var(--font-weight-semibold);
+}
+
+.overlayDesc {
+  margin: 0;
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.controlGuide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}
+
+.guideItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.guideTitle {
+  color: hsl(var(--foreground));
+  font-weight: var(--font-weight-semibold);
+}
+
+.guideSub {
+  color: hsl(var(--foreground-muted));
+}
+
+.upgradeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+  width: 100%;
+}
+
+.upgradeOption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+  padding: 0.875rem 0.75rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground));
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .upgradeOption:hover {
+    transform: translateY(-2px);
+    border-color: hsl(var(--primary));
+    background: hsl(var(--surface-hover));
+  }
+}
+
+.upgradeOption:active {
+  transform: scale(0.98);
+}
+
+.upgradeOption:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.upgradeTitle {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+}
+
+.upgradeDesc {
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.resultStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.resultBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.625rem 0.5rem;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
+}
+
+.resultNum {
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.resultLbl {
+  color: hsl(var(--foreground-muted));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+/* Mobile portrait layout */
+@media (max-width: 640px) {
+  .stageWrap {
+    aspect-ratio: auto;
+    height: min(68dvh, 580px);
+    min-height: 410px;
+    max-height: none;
+  }
+
+  .desktopBar {
+    display: none;
+  }
+
+  .touchControls {
+    display: block;
+  }
+
+  .upgradeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .upgradeOption {
+    padding: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skillChip,
+  .touchActionBtn,
+  .upgradeOption {
+    transition: none;
+  }
+}

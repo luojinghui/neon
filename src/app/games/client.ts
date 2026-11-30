@@ -79,5 +79,5 @@ export async function shareGameToRooms(roomIds: string[], game: GameScorePayload
 }
 
 export function isRankedGame(id: GameId): id is RankedGameId {
-  return id === 'meow' || id === 'blocks' || id === 'stick' || id === 'orbit';
+  return id === 'meow' || id === 'blocks' || id === 'stick' || id === 'orbit' || id === 'arena';
 }
