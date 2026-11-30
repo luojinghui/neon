@@ -7,19 +7,21 @@
   color: hsl(var(--foreground-secondary));
 }
 
-/* ==================== 大厅页（与全站暖色主题一致） ==================== */
+/* ==================== 大厅页（精简一屏台球厅，沿用全站视觉） ==================== */
 
 .lobbyMain {
   flex: 1;
-  padding-top: var(--app-page-top);
-  padding-bottom: 3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--app-topbar-height) + 1rem) var(--app-page-gutter) 1.5rem;
 }
 
-.lobbyHero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: stretch;
+.lobbyShell {
+  width: min(860px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .previewCard {
@@ -30,8 +32,9 @@
 
 .previewStage {
   position: relative;
-  flex: 1;
-  min-height: 280px;
+  aspect-ratio: 16 / 9;
+  max-height: 440px;
+  width: 100%;
   background: radial-gradient(
     ellipse at 50% 45%,
     hsl(var(--surface)) 0%,
@@ -45,82 +48,36 @@
 .previewCanvas {
   width: 100%;
   height: 100%;
-  min-height: 280px;
   display: block;
 }
 
-.previewCaption {
+.pickerBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: 12px;
+  padding: 10px 14px;
   border-top: 1px solid hsl(var(--border));
   background: hsl(var(--surface));
 }
 
-.startCard {
+.pickerGroup {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.modeList {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
 }
 
-.modeButton {
-  height: auto;
-  min-height: 54px;
-  padding-block: 10px;
-}
-
-.modeBtnInner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
-  white-space: normal;
-}
-
-.modeBtnDesc {
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  opacity: 0.84;
-  font-weight: var(--font-weight-regular);
-}
-
-.difficultyRow {
+.pickerItems {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  background: hsl(var(--surface-inset));
-}
-
-.customGrid {
-  margin-top: 20px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.swatchGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 6px;
 }
 
 /* 台呢和球杆色块属于球台内容配色，不走界面语义色。 */
 .clothSwatch {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 9999px;
   border: 2px solid transparent;
   flex: none;
@@ -128,54 +85,69 @@
 }
 
 .cueSwatchBar {
-  width: 52px;
-  height: 8px;
+  width: 44px;
+  height: 7px;
   border-radius: 9999px;
   flex: none;
   box-shadow: var(--shadow-sm);
 }
 
-.guideCard {
-  margin-top: 20px;
+.actionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.guideGrid {
+.modeRow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 10px;
 }
 
-.guideItem {
+.modeTile {
+  width: 100%;
+}
+
+.launchRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 12px;
+}
+
+.difficultyPills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
   border-radius: var(--radius-md);
   background: hsl(var(--surface-inset));
 }
 
-.guideIcon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  background: hsl(var(--primary-soft));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
+.startBtn {
+  min-width: 180px;
 }
 
-@media (max-width: 900px) {
-  .lobbyHero {
+@media (max-width: 640px) {
+  .previewStage {
+    aspect-ratio: 16 / 10;
+  }
+
+  .modeRow {
     grid-template-columns: 1fr;
   }
 
-  .customGrid {
-    grid-template-columns: 1fr;
+  .launchRow {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .guideGrid {
-    grid-template-columns: 1fr;
+  .difficultyPills {
+    justify-content: center;
+  }
+
+  .startBtn {
+    width: 100%;
   }
 }
 

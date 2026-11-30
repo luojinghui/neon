@@ -380,16 +380,15 @@ export function PoolTable({
 
   const statusText = useMemo(() => {
     if (rolling) return '';
-    if (aiThinking) return 'AI 正在瞄准出杆…';
+    if (aiThinking) return 'AI 思考中…';
     if (game.practice) {
-      if (game.ballInHand) return '点击或拖动台面摆放母球';
-      return '自由练习 · 拖动台面瞄准，拉动力度条出杆';
+      return game.ballInHand ? '拖动摆母球' : '';
     }
     if (game.isBreak) {
-      return `${game.current === 0 ? p1Name : p2Name}开球 · 可拖动母球调整开球线内位置`;
+      return `${game.current === 0 ? p1Name : p2Name}开球`;
     }
     if (game.ballInHand) {
-      return `${game.current === 0 ? p1Name : p2Name}自由球 · 拖动母球摆位，拖动空白处瞄准`;
+      return `${game.current === 0 ? p1Name : p2Name} · 自由球`;
     }
     return game.message
       .replace(/甲方/g, p1Name)

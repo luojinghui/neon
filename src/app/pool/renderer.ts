@@ -286,7 +286,7 @@ export class PoolCanvasRenderer {
 
   play(simulation: Simulation, power: number, onDone: () => void) {
     this.playing = true;
-    this.playStart = performance.now();
+    this.playStart = 0; // Initialized on first rAF frame so elapsed is guaranteed >= 0
     this.playPower = power;
     this.samples = simulation.samples;
     this.soundEvents = simulation.soundEvents || [];
@@ -445,7 +445,10 @@ export class PoolCanvasRenderer {
   };
 
   private advancePlayback(now: number) {
-    const elapsed = now - this.playStart;
+    if (this.playStart === 0) {
+      this.playStart = now;
+    }
+    const elapsed = Math.max(0, now - this.playStart);
     if (elapsed < this.strikeAnimMs) return;
 
     const simTime = (elapsed - this.strikeAnimMs) / 1000;
@@ -469,9 +472,9 @@ export class PoolCanvasRenderer {
     }
 
     let idx = 1;
-    while (idx < samples.length && samples[idx].t < simTime) idx += 1;
-    const next = samples[idx];
-    const prev = samples[idx - 1];
+    while (idx < samples.length - 1 && samples[idx].t < simTime) idx += 1;
+    const next = samples[Math.min(idx, samples.length - 1)];
+    const prev = samples[Math.max(0, idx - 1)];
     const span = Math.max(0.0001, next.t - prev.t);
     const mix = clamp((simTime - prev.t) / span, 0, 1);
 
@@ -479,15 +482,20 @@ export class PoolCanvasRenderer {
       const from = prev.balls.find(b => b.id === ball.id) || ball;
       const prevDrop = this.displayedBalls.find(b => b.id === ball.id)?.drop || 0;
       const drop = ball.pocketed ? Math.min(1, prevDrop + 0.14) : 0;
+      const qx = from.qx + (ball.qx - from.qx) * mix;
+      const qy = from.qy + (ball.qy - from.qy) * mix;
+      const qz = from.qz + (ball.qz - from.qz) * mix;
+      const qw = from.qw + (ball.qw - from.qw) * mix;
+      const qLen = Math.hypot(qx, qy, qz, qw) || 1;
       return {
         id: ball.id,
         x: from.x + (ball.x - from.x) * mix,
         z: from.z + (ball.z - from.z) * mix,
         pocketed: ball.pocketed,
-        qx: from.qx + (ball.qx - from.qx) * mix,
-        qy: from.qy + (ball.qy - from.qy) * mix,
-        qz: from.qz + (ball.qz - from.qz) * mix,
-        qw: from.qw + (ball.qw - from.qw) * mix,
+        qx: qx / qLen,
+        qy: qy / qLen,
+        qz: qz / qLen,
+        qw: qw / qLen,
         drop
       };
     });
@@ -688,8 +696,8 @@ export class PoolCanvasRenderer {
     const theme = clothTheme(this.options.clothId);
     this.ensureTableCache(theme);
 
-    ctx.save();
-    ctx.scale(this.dpr, this.dpr);
+    // Always reset transform cleanly at frame start so a transform can never leak across frames
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
     // 1. Draw cached static table
@@ -698,17 +706,14 @@ export class PoolCanvasRenderer {
     }
 
     const game = this.game;
-    if (!game) {
-      ctx.restore();
-      return;
-    }
+    if (!game) return;
 
     // 2. Ball-in-hand placement highlight zone
     if (!this.playing && game.phase === 'aim' && game.ballInHand && this.options.interactive) {
       this.drawPlacementZone(ctx, game, now);
     }
 
-    // 3. Aiming guidelines (before balls so ghost ball sits cleanly, or after balls for visibility)
+    // 3. Aiming state
     const cueBall = this.displayedBalls.find(b => b.id === 0);
     const showAim = !this.playing && game.phase === 'aim' && cueBall && !cueBall.pocketed;
 
@@ -745,16 +750,14 @@ export class PoolCanvasRenderer {
       if (showAim) {
         this.drawCueStick(ctx, cueBall, this.options.pullPower);
       } else if (this.playing) {
-        const elapsed = now - this.playStart;
+        const elapsed = this.playStart === 0 ? 0 : Math.max(0, now - this.playStart);
         if (elapsed < this.strikeAnimMs) {
-          const t = elapsed / this.strikeAnimMs;
+          const t = clamp(elapsed / this.strikeAnimMs, 0, 1);
           const ease = 1 - Math.pow(t, 2.2);
           this.drawCueStick(ctx, cueBall, this.playPower * ease - (1 - ease) * 0.08);
         }
       }
     }
-
-    ctx.restore();
   }
 
   private drawPlacementZone(ctx: CanvasRenderingContext2D, game: GameState, now: number) {
@@ -1033,6 +1036,7 @@ export class PoolCanvasRenderer {
   }
 
   private drawCueStick(ctx: CanvasRenderingContext2D, cueBall: { x: number; z: number }, pullPower: number) {
+    const safePower = Number.isFinite(pullPower) ? pullPower : 0;
     const style = cueStyle(this.options.cueId);
     const [cx, cy] = this.worldToScreen(cueBall.x, cueBall.z);
     // Compute screen-space aim angle
@@ -1040,7 +1044,7 @@ export class PoolCanvasRenderer {
     const screenAngle = Math.atan2(ay - cy, ax - cx);
 
     const s = this.scale;
-    const gap = (R + 0.022 + Math.max(-0.02, pullPower) * 0.26) * s;
+    const gap = (R + 0.022 + Math.max(-0.02, safePower) * 0.26) * s;
     const cueLen = 1.18 * s;
     const tipHalf = Math.max(2.2, 0.0068 * s);
     const buttHalf = Math.max(5.2, 0.0155 * s);
