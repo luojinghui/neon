@@ -212,6 +212,41 @@
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     padding-bottom: var(--app-safe-bottom);
   }
+
+  /* 双轨和特工在手机上改为全屏，避免继续停在居中小窗里 */
+  .window[data-game='orbit'],
+  .window[data-game='arena'] {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .window[data-game='orbit'] .body,
+  .window[data-game='arena'] .body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .window[data-game='orbit'] .gameLayer,
+  .window[data-game='arena'] .gameLayer,
+  .window[data-game='orbit'] .boardLayer,
+  .window[data-game='arena'] .boardLayer {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .window[data-game='orbit'] .gameLayer,
+  .window[data-game='arena'] .gameLayer {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .window[data-game='orbit'] .boardLayer,
+  .window[data-game='arena'] .boardLayer {
+    overflow: auto;
+  }
 }
 
 @keyframes fadeIn {
