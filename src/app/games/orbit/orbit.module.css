@@ -331,6 +331,25 @@
   }
 }
 
+/* 独立页加高双拇指操作区，聊天小窗仍用默认高度 */
+.root[data-layout='page'] .deck {
+  gap: 0.75rem;
+}
+
+.root[data-layout='page'] .pad {
+  height: 4.75rem;
+}
+
+.root[data-layout='page'] .padTrigger {
+  gap: 0.625rem;
+  font-size: var(--font-size-body-lg);
+}
+
+.root[data-layout='page'] .laneGlyph {
+  width: 2rem;
+  height: 2rem;
+}
+
 @keyframes popIn {
   from {
     opacity: 0;

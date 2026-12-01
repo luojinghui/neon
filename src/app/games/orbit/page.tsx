@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function OrbitGamePage() {
   return (
-    <SoloGameShell title="双轨跃迁" gameId="orbit">
+    <SoloGameShell title="双轨跃迁" gameId="orbit" playfield="square">
       <OrbitGame />
     </SoloGameShell>
   );

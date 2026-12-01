@@ -14,11 +14,14 @@ export function SoloGameShell({
   title,
   gameId,
   wide = false,
+  playfield,
   children
 }: {
   title: string;
   gameId?: RankedGameId;
   wide?: boolean;
+  /** 独立页操作区：square 为正方形大舞台，arena 为横向战场 */
+  playfield?: 'square' | 'arena';
   children: ReactNode;
 }) {
   const [boardOpen, setBoardOpen] = useState(false);
@@ -47,8 +50,18 @@ export function SoloGameShell({
           </div>
         }
       />
-      <main className={`app-content-width ${styles.soloMain}`}>
-        <Card className={wide ? `${styles.soloCard} ${styles.soloCardWide}` : styles.soloCard}>
+      <main className={`app-content-width ${playfield ? styles.soloMainPlayfield : styles.soloMain}`}>
+        <Card
+          className={
+            playfield === 'square'
+              ? `${styles.soloCard} ${styles.soloCardSquare}`
+              : playfield === 'arena'
+                ? `${styles.soloCard} ${styles.soloCardArena}`
+                : wide
+                  ? `${styles.soloCard} ${styles.soloCardWide}`
+                  : styles.soloCard
+          }
+        >
           {children}
         </Card>
       </main>

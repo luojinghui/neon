@@ -102,6 +102,39 @@
   cursor: default;
 }
 
+/* 独立页去掉 70dvh 上限，让 16:10 战场跟着变宽的卡片一起长高 */
+.root[data-layout='page'] .stageWrap {
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+.root[data-layout='page'] .desktopBar {
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.root[data-layout='page'] .skillList {
+  gap: 0.75rem;
+}
+
+.root[data-layout='page'] .skillChip {
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.root[data-layout='page'] .skillKey {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--font-size-body);
+}
+
+.root[data-layout='page'] .skillName {
+  font-size: var(--font-size-body);
+}
+
 /* Desktop bottom skill strip */
 .desktopBar {
   display: flex;
@@ -476,6 +509,28 @@
 
   .upgradeOption {
     padding: 0.75rem;
+  }
+
+  .root[data-layout='page'] .stageWrap {
+    width: 100%;
+    aspect-ratio: auto;
+    height: min(76dvh, 720px);
+    min-height: 460px;
+    max-height: none;
+  }
+
+  .root[data-layout='page'] .touchPadGroup {
+    gap: 0.75rem;
+  }
+
+  .root[data-layout='page'] .touchActionBtn {
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+
+  .root[data-layout='page'] .touchDashBtn {
+    width: 5.5rem;
+    height: 5.5rem;
   }
 }
 

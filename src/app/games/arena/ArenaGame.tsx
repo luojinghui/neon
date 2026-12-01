@@ -77,7 +77,8 @@ const INITIAL_SNAPSHOT: ArenaSnapshot = {
 export function ArenaGame({
   paused = false,
   onShareScore,
-  onStatusChange
+  onStatusChange,
+  mode
 }: EmbeddedGameProps = {}) {
   const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, {
     best: 0,
@@ -553,7 +554,7 @@ export function ArenaGame({
   const item1Meta = ITEM_CATALOG[snap.items[1].id];
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-layout={mode === 'embedded' ? 'embedded' : 'page'}>
       {/* Top HUD */}
       <div className={styles.hud}>
         <div className={styles.hudLeft}>

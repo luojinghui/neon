@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ArenaGamePage() {
   return (
-    <SoloGameShell title="霓虹特工" gameId="arena" wide>
+    <SoloGameShell title="霓虹特工" gameId="arena" playfield="arena">
       <ArenaGame />
     </SoloGameShell>
   );

@@ -67,7 +67,7 @@ function LaneGlyph({ lane }: { lane: Lane }) {
   );
 }
 
-export function OrbitGame({ paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
+export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }: EmbeddedGameProps = {}) {
   const [record, setRecord] = useStoredState<OrbitRecord>(STORAGE_KEY, {
     best: 0,
     best2: 0,
@@ -423,7 +423,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange }: Embe
   const displayBest = Math.max(modeBest, snap.score);
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-layout={mode === 'embedded' ? 'embedded' : 'page'}>
       {/* Compact Icon-Led Top HUD */}
       <div className={styles.hud}>
         <div className={styles.hudStats}>
