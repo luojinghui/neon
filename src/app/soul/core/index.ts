@@ -33,6 +33,7 @@ type CoreMode = 'list' | 'room' | null;
 
 export class SoulChat {
   private readonly transport = new SocketChatTransport();
+  public get topics() { return this.transport.topics; }
   private user: ChatUser | null = null;
   private mode: CoreMode = null;
   private roomId = '';

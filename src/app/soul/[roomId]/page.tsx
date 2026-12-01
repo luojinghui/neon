@@ -107,7 +107,7 @@ function ChatRoomPage() {
       </div>
 
       <RoomAccessModal onBack={() => router.replace(direct ? '/profile' : '/soul')} />
-      {!direct && <RoomInfoModal room={room} open={roomInfoOpen} onClose={() => setRoomInfoOpen(false)} />}
+      {!direct && accessState === 'granted' && <RoomInfoModal room={room} open={roomInfoOpen} onClose={() => setRoomInfoOpen(false)} />}
       <ShareMomentDialog />
     </div>
     </RoomCallProvider>

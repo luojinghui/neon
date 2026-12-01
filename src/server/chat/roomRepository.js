@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { PublicTopics } = require('./publicTopics');
 const { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } = require('crypto');
 const { ImposterError, createImposter, actImposter, peekImposter, publicImposter, summarizeImposter } = require('./imposterGame');
 
@@ -71,11 +72,12 @@ class RoomRepository {
     this.dataFile = options.dataFile || process.env.SOUL_CHAT_DATA_FILE || path.join(process.cwd(), '.data', 'soul-chat.json');
     this.uploadDirectory = options.uploadDirectory || path.join(process.cwd(), 'public', 'uploads', 'soul');
     this.resolveProfile = typeof options.resolveProfile === 'function' ? options.resolveProfile : null;
-    this.rooms = new Map(DEFAULT_ROOMS.map((room) => [room.id, room]));
+    this.rooms = new Map(DEFAULT_ROOMS.map((room) => [room.id, { ...room }]));
     this.messages = new Map(DEFAULT_ROOMS.map((room) => [room.id, DEFAULT_MESSAGES.filter((message) => message.roomId === room.id)]));
     this.roomAccess = new Map();
     this.passwordAccess = new Map();
     this.favorites = new Map();
+    this.publicTopics = new PublicTopics(this);
     this.gameActivity = new Map();
     this.writeQueue = Promise.resolve();
     this.cleanupQueue = Promise.resolve();
@@ -94,6 +96,7 @@ class RoomRepository {
       }
 
       let migrated = false;
+      if (Array.isArray(data.publicTopics)) this.publicTopics.items = data.publicTopics;
       for (const storedRoom of Array.isArray(data.rooms) ? data.rooms : []) {
         if (!storedRoom?.id) continue;
         if (RETIRED_DEFAULT_ROOM_IDS.has(storedRoom.id)) {
@@ -215,6 +218,10 @@ class RoomRepository {
         this.messages.set(message.roomId, roomMessages);
       }
       for (const room of this.rooms.values()) {
+        if (!room.isPrivate && !room.joinedKeys) {
+          room.joinedKeys = [...new Set((this.messages.get(room.id) || []).map(message => message.senderKey)
+            .filter(key => key && key !== 'planetguide'))];
+        }
         const latestMessage = (this.messages.get(room.id) || []).reduce(
           (latest, message) => (!latest || Number(message.timestamp) > Number(latest.timestamp) ? message : latest),
           null
@@ -340,7 +347,7 @@ class RoomRepository {
     return [...this.rooms.values()].find((item) => item.kind !== 'direct' && (item.id.toUpperCase() === normalized || item.code.toUpperCase() === normalized)) || null;
   }
 
-  createRoom(input, user) {
+  createRoom(input, user, { persist = true } = {}) {
     const owner = this.normalizeUser(user);
     const code = this.generateRoomCode();
     const room = {
@@ -360,7 +367,7 @@ class RoomRepository {
 
     this.rooms.set(room.id, room);
     this.messages.set(room.id, []);
-    this.persist();
+    if (persist) this.persist();
     return room;
   }
 
@@ -409,6 +416,7 @@ class RoomRepository {
   }
 
   deleteRoomRecord(room) {
+    this.publicTopics.detachRoom(room.id);
     for (const message of this.messages.get(room.id) || []) this.deleteStoredAttachment(message);
     this.rooms.delete(room.id);
     this.messages.delete(room.id);
@@ -511,7 +519,7 @@ class RoomRepository {
   decideRoomAccess(roomId, requesterId, decision, actor, options = {}) {
     const room = this.requireManagedRoom(roomId, actor, options.isAdmin === true);
     if (!['approved', 'rejected'].includes(decision)) throw new RoomRepositoryError('申请处理操作无效', 'ROOM_ACCESS_DECISION_INVALID');
-    const key = this.accessKey(room.id, requesterId);
+    const key = this.managementAccessKey(room.id, requesterId);
     const current = this.roomAccess.get(key);
     if (!current || current.status !== 'pending') throw new RoomRepositoryError('待处理的申请不存在', 'ROOM_ACCESS_REQUEST_NOT_FOUND');
     const now = new Date().toISOString();
@@ -530,7 +538,7 @@ class RoomRepository {
 
   revokeRoomAccess(roomId, requesterId, actor, options = {}) {
     const room = this.requireManagedRoom(roomId, actor, options.isAdmin === true);
-    const key = this.accessKey(room.id, requesterId);
+    const key = this.managementAccessKey(room.id, requesterId);
     const current = this.roomAccess.get(key);
     if (!current || current.status !== 'approved') throw new RoomRepositoryError('已授权成员不存在', 'ROOM_ACCESS_MEMBER_NOT_FOUND');
     const now = new Date().toISOString();
@@ -1303,11 +1311,13 @@ class RoomRepository {
   }
 
   deleteUserData(profile) {
+    this.publicTopics.deleteUser(profile.publicKey);
     const deletedRooms = [];
     const deletedMessages = [];
     const ownerId = profile?.uuid ? `guest-${profile.uuid}` : '';
     let deletedAccessCount = 0;
     for (const room of [...this.rooms.values()]) {
+      if (room.joinedKeys) room.joinedKeys = room.joinedKeys.filter(key => key !== profile.publicKey);
       if ((ownerId && room.ownerId === ownerId) || (room.kind === 'direct' && room.participantKeys.includes(profile?.publicKey))) {
         deletedRooms.push(this.deleteRoomRecord(room));
         continue;
@@ -1415,13 +1425,25 @@ class RoomRepository {
     if (isAdmin || room.ownerId === user.id) return true;
     if (room.passwordHash && room.passwordSalt) {
       const record = this.passwordAccess.get(this.accessKey(room.id, user.id));
-      return Boolean(record && record.passwordVersion === (room.passwordVersion || 1));
+      return Boolean(record && record.passwordVersion === room.passwordSalt);
     }
     return true;
   }
 
   hasApprovedAccess(roomId, requesterId) {
     return Boolean(requesterId) && this.roomAccess.get(this.accessKey(roomId, requesterId))?.status === 'approved';
+  }
+
+  rememberPublicJoin(room, user) {
+    if (room.isPrivate || room.joinedKeys?.includes(user.publicKey)) return;
+    this.rooms.set(room.id, { ...room, joinedKeys: [...(room.joinedKeys || []), user.publicKey] });
+    this.persist();
+  }
+
+  canHostTopic(room, user) {
+    return Boolean(room && room.kind !== 'direct' && this.canPostToRoom(room, user) &&
+      (room.ownerId === user.id || (room.isPrivate ? this.hasApprovedAccess(room.id, user.id) :
+        room.joinedKeys?.includes(user.publicKey) || this.passwordAccess.has(this.accessKey(room.id, user.id)))));
   }
 
   getRoomAccessRecords(roomId) {
@@ -1436,6 +1458,16 @@ class RoomRepository {
 
   accessKey(roomId, requesterId) {
     return `${roomId}:${requesterId}`;
+  }
+
+  managementAccessKey(roomId, reference) {
+    // Older clients send an internal identity. New responses expose only an application ID.
+    const legacy = this.accessKey(roomId, reference);
+    if (this.roomAccess.has(legacy)) return legacy;
+    for (const [key, record] of this.roomAccess) {
+      if (record.roomId === roomId && record.id === reference) return key;
+    }
+    return null;
   }
 
   deleteRoomAccessRecords(roomId) {
@@ -1491,7 +1523,7 @@ class RoomRepository {
     return {
       id: record.id,
       roomId: record.roomId,
-      requesterId: record.requesterId,
+      requesterId: record.id,
       requesterUserId: record.requesterUserId,
       requesterName: record.requesterName,
       requesterAvatarUrl: record.requesterAvatarUrl || '',
@@ -1668,6 +1700,7 @@ class RoomRepository {
     const snapshot = JSON.stringify(
       {
         version: CHAT_DATA_VERSION,
+        publicTopics: this.publicTopics.items,
         rooms: this.sortRooms([...this.rooms.values()]),
         messages: [...this.messages.values()].flat(),
         roomAccess: [...this.roomAccess.values()],

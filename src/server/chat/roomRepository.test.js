@@ -308,7 +308,9 @@ test('approved room access survives repository reloads', async () => {
 
     reloaded = new RoomRepository({ dataFile: fixture.repository.dataFile, uploadDirectory: fixture.uploadDirectory });
     assert.equal(reloaded.verifyRoomAccess(room.id, '', { user: fixture.visitor }).id, room.id);
-    assert.equal(reloaded.getRoomAccessManagement(room.id, fixture.owner).members[0].requesterId, fixture.visitor.id);
+    const member = reloaded.getRoomAccessManagement(room.id, fixture.owner).members[0];
+    assert.equal(member.requesterId, member.id);
+    assert.notEqual(member.requesterId, fixture.visitor.id);
   } finally {
     if (reloaded) await reloaded.writeQueue;
     await cleanupFixture(fixture);

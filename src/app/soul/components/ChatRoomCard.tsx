@@ -75,7 +75,7 @@ export function ChatRoomCard({ room, onClick, onEdit, onDelete }: Props) {
 
       <div className={styles.cardContent}>
         <div className={styles.heading}><h3 className={styles.title}>{room.name}</h3></div>
-        <p className={styles.description}>{room.description || '留一个位置，聊聊生活里的小事。'}</p>
+        {room.description && <p className={styles.description}>{room.description}</p>}
         <div className={styles.footer}>
           <span className={styles.roomCode}>
             <Icon name={room.isPrivate ? 'lock' : 'globe'} />

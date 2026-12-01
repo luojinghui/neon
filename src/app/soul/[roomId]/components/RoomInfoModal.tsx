@@ -3,6 +3,8 @@
 import { Input } from '@/components/ui/input';
 
 import { Button } from '@/components/ui/button';
+import Link from 'next/link';
+import { buttonClassName } from '@/components/ui/button-styles';
 import {
   CheckOutlined,
   CloseOutlined,
@@ -225,10 +227,10 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">{room.isPrivate ? <LockOutlined /> : <GlobalOutlined />}</div>
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-base font-semibold text-foreground">{room.name}</h2>
-              <button type="button" onClick={() => void copyRoomId()} title="复制 ID" className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-foreground-muted hover:text-primary">
+              <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} title="复制 ID" className="mt-0.5">
                 {room.code} · {room.isPrivate ? '私密' : room.hasPassword ? '公开 · 需密码' : '公开'}
                 {idCopied ? <CheckOutlined /> : <CopyOutlined />}
-              </button>
+              </Button>
             </div>
           </header>
 
@@ -239,6 +241,7 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
               <>
                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary">{room.description || '暂无简介'}</p>
                 <p className="mt-2 text-xs text-foreground-muted">创建人 {room.owner.name} · {formatCreatedAt(room.createdAt)}</p>
+                <Link href={`/soul?planet=${encodeURIComponent(room.id)}`} className={buttonClassName({ variant: 'outline', size: 'sm', className: 'mt-3' })}>查看公开话题</Link>
                 <RoomNoticeSection room={room} />
               </>
             )}
