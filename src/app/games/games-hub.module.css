@@ -450,6 +450,31 @@
   max-width: min(58rem, calc(100vw - 2rem));
 }
 
+/* 双轨 / 特工独立页：舞台尽量吃满视口，卡片随舞台一起变大 */
+.soloMainPlayfield {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding-top: calc(var(--app-topbar-height) + 0.75rem);
+  padding-bottom: 0.75rem;
+}
+
+/* 顶栏与底栏之外的垂直占用，用来给正方形舞台留出高度 */
+.soloCardSquare {
+  width: min(100%, 60rem, calc(100dvh - 14.5rem));
+  max-width: min(100%, 60rem, calc(100dvh - 14.5rem));
+}
+
+/* 横向战场至少保持原 58rem，更高的屏幕再继续放大到内容区宽度。
+   15.75rem 预留给顶栏、内边距和底部技能条，避免舞台把页面撑出滚动条。 */
+.soloCardArena {
+  width: min(100%, max(58rem, calc((100dvh - 15.75rem) * 1.6 + 2rem)));
+  max-width: none;
+}
+
 @media (max-width: 960px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -462,9 +487,16 @@
     gap: 1rem;
   }
 
-  .soloMain {
+  .soloMain,
+  .soloMainPlayfield {
     padding-top: calc(var(--app-topbar-height) + 0.75rem);
-    padding-bottom: 1.5rem;
+    padding-bottom: 1rem;
+  }
+
+  .soloCardSquare,
+  .soloCardArena {
+    width: 100%;
+    max-width: none;
   }
 }
 
