@@ -1,120 +1,95 @@
 .main {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
+  padding-top: var(--app-page-top);
+  padding-bottom: 2.5rem;
 }
 
-.intro {
+.libraryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-bottom: 1.25rem;
+}
+
+.heading {
   margin: 0;
+  font-size: var(--font-size-display);
+  line-height: var(--line-height-display);
+  font-weight: var(--font-weight-semibold);
+}
+
+.count {
+  font-size: var(--font-size-caption);
   color: hsl(var(--foreground-secondary));
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1rem;
 }
 
-.sectionHeading {
-  margin: 0.75rem 0 0;
+.gameCard {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: clamp(5rem, 8vw, 7.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .875rem;
+  padding: .625rem;
+}
+
+.gameCard > .coverStage {
+  aspect-ratio: 1.2;
+  border-radius: var(--radius-md);
+}
+
+.gameCard[data-featured] {
+  grid-column: span 3;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.gameCard[data-featured] > .coverStage {
+  aspect-ratio: 2.7;
+  border-radius: 0;
+}
+
+.gameCard[data-featured] img { object-position: center 30%; }
+
+.partyHint {
+  margin: 0 0 1rem;
   color: hsl(var(--foreground-secondary));
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  font-weight: var(--font-weight-medium);
 }
 
 .partyGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.875rem;
+  gap: .75rem;
 }
 
 .partyCard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  width: 100%;
-  padding: 0.875rem 1rem;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: hsl(var(--surface));
-  color: hsl(var(--foreground));
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
-  text-align: left;
-  transition: transform 180ms ease, background-color 180ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .partyCard:hover {
-    transform: translateY(-2px);
-    background: hsl(var(--surface-hover));
-  }
-}
-
-.partyCard:active {
-  transform: scale(0.99);
-}
-
-.partyCard:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
-}
-
-.partyLeft {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
+  min-height: 4.25rem;
+  gap: .75rem;
 }
 
 .partyEmoji {
-  font-size: var(--font-size-title);
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.partyTitle {
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-heading);
 }
 
 .partyArrow {
-  color: hsl(var(--foreground-muted));
-  flex-shrink: 0;
-}
-
-@media (max-width: 900px) {
-  .partyGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.gameCard {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  height: 100%;
-}
-
-/* Pointer spotlight following the cursor, matching the homepage satellites */
-.gameCard::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 30%), hsl(var(--game-tone) / 0.14), transparent 70%);
-  transition: opacity 220ms ease;
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .coverStage {
@@ -280,19 +255,20 @@
 .blocksMiniBlock[data-tone='5'] { --b-tone: var(--mini-b5); }
 .blocksMiniBlock[data-tone='6'] { --b-tone: var(--mini-b6); }
 
-.cardBody {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.375rem;
-  padding: 0.875rem 1rem 1rem;
+.gameCard .meowMiniBoard,
+.gameCard .blocksMiniBoard {
+  width: 80%;
+  height: auto;
+  aspect-ratio: 1;
 }
 
-.cardHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.cardBody {
+  min-width: 0;
+  padding-inline-end: .25rem;
+}
+
+.gameCard[data-featured] .cardBody {
+  padding: .875rem 1rem 1rem;
 }
 
 .cardTitle {
@@ -303,22 +279,18 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.cardBadge {
-  flex-shrink: 0;
-  padding: 0.125rem 0.5rem;
-  border-radius: 9999px;
-  background: hsl(var(--game-soft));
-  color: hsl(var(--game-tone));
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  font-weight: var(--font-weight-medium);
+.details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .375rem;
+  margin-top: .25rem;
 }
 
-.cardMeta {
-  display: flex;
+.gameCard[data-featured] .details {
+  flex-flow: row wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
 }
 
 .cardTagline {
@@ -328,24 +300,25 @@
   line-height: var(--line-height-body);
 }
 
-.cardArrow {
-  flex-shrink: 0;
-  color: hsl(var(--foreground-muted));
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), color 180ms ease;
+.cardBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  color: hsl(var(--foreground-secondary));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.cardBadge::before {
+  content: '';
+  flex: none;
+  width: .375rem;
+  height: .375rem;
+  border-radius: 50%;
+  background: hsl(var(--game-tone));
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .gameCard:hover::after,
-  .gameCard:focus-visible::after {
-    opacity: 1;
-  }
-
-  .gameCard:hover .cardArrow,
-  .gameCard:focus-visible .cardArrow {
-    color: hsl(var(--game-tone));
-    transform: translateX(4px);
-  }
-
   /* Pool: cue pulls back, cue ball glides forward, rack gently fans */
   .gameCard:hover .coverSvg,
   .gameCard:focus-visible .coverSvg {
@@ -476,16 +449,22 @@
 }
 
 @media (max-width: 960px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .grid, .partyGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gameCard, .gameCard[data-featured] { grid-column: span 1; }
 }
 
 @media (max-width: 640px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-  }
+  .main { padding-top: calc(var(--app-topbar-height) + .75rem); }
+  .libraryHeader { margin-bottom: .875rem; }
+  .heading { font-size: var(--font-size-heading); line-height: var(--line-height-heading); }
+  .grid, .partyGrid { gap: .625rem; }
+  .gameCard { grid-column: 1 / -1; grid-template-columns: 4.75rem minmax(0, 1fr); gap: .75rem; }
+  .gameCard[data-featured] > .coverStage { aspect-ratio: 1.7; }
+  .gameCard[data-featured] .cardBody { padding: .625rem .75rem .75rem; }
+  .gameCard[data-featured] .details { flex-direction: column; align-items: flex-start; }
+  .partyCard { gap: .5rem; }
+  .partyArrow { display: none; }
+  .partyEmoji { width: 2rem; height: 2rem; font-size: var(--font-size-title); }
 
   .soloMain,
   .soloMainPlayfield {
@@ -501,7 +480,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gameCard::after,
   .coverSvg,
   .poolCue,
   .poolCueBall,
@@ -519,8 +497,7 @@
   .stickCoin,
   .stickHeart,
   .orbitRunner,
-  .orbitCrystal,
-  .cardArrow {
+  .orbitCrystal {
     transition: none;
   }
 }

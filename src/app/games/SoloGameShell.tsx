@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
@@ -25,12 +26,13 @@ export function SoloGameShell({
   children: ReactNode;
 }) {
   const [boardOpen, setBoardOpen] = useState(false);
+  const pathname = usePathname();
 
   return (
     <div className="app-page flex w-full flex-col bg-background text-foreground">
       <TopBar
         middle={title}
-        backHref="/games"
+        backHref={`/games?from=${encodeURIComponent(pathname.split('/').pop() || '')}`}
         backLabel="星游"
         right={
           <div className="flex items-center gap-1.5">

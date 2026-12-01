@@ -452,7 +452,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
         <TopBar
           className={styles.topBar}
           middle="星桥"
-          backHref="/games"
+          backHref="/games?from=stick"
           backLabel="星游"
           right={
             <div className={styles.topControls}>

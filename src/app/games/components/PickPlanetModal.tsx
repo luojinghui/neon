@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/icon';
+import { Menu } from '@/components/ui/menu';
 import { Modal } from '@/components/ui/modal';
 import type { PartyGameMeta } from '../catalog';
 import { fetchShareableRooms } from '../client';
@@ -11,10 +12,12 @@ import styles from './game-overlays.module.css';
 
 export function PickPlanetModal({
   game,
-  onClose
+  onClose,
+  onEnterRoom
 }: {
   game: PartyGameMeta | null;
   onClose: () => void;
+  onEnterRoom: (game: PartyGameMeta) => void;
 }) {
   const router = useRouter();
   const [rooms, setRooms] = useState<ShareableRoom[]>([]);
@@ -49,33 +52,27 @@ export function PickPlanetModal({
       destroyOnHidden
       width={360}
     >
-      <div className={styles.roomList} role="list" aria-label="选择星球">
+      <div className={styles.roomList} aria-busy={loading}>
         {loading ? (
           <div className={styles.emptyState}>
-            <Icon name="loading" />
+            <Icon name="loading" label="正在加载星球" />
           </div>
         ) : rooms.length === 0 ? (
           <div className={styles.emptyState}>暂无可进入的星球</div>
         ) : (
           rooms.map((room) => (
-            <button
+            <Menu.Item
               key={room.id}
-              type="button"
-              className={styles.roomItem}
+              label={room.name}
+              icon={<Icon name="team" />}
+              trailing={<Icon name="right" size="sm" />}
               onClick={() => {
                 if (!game) return;
+                onEnterRoom(game);
                 onClose();
                 router.push(`/soul/${room.id}?game=${game.id}`);
               }}
-            >
-              <span className={styles.roomAvatar} aria-hidden="true">
-                <Icon name="team" size="sm" />
-              </span>
-              <span className={styles.roomMeta}>
-                <span className={styles.roomName}>{room.name}</span>
-              </span>
-              <Icon name="right" size="sm" />
-            </button>
+            />
           ))
         )}
       </div>
