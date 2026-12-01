@@ -484,7 +484,8 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
         </div>
       </div>
 
-      {/* 1:1 Polar Star-Orbit Stage */}
+      {/* 1:1 星环舞台。手机上由外层槽位把正方形撑到剩余视口 */}
+      <div className={styles.stageSlot}>
       <div ref={stageRef} className={styles.stageWrap}>
         <canvas
           ref={canvasRef}
@@ -581,6 +582,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
             </div>
           </div>
         ) : null}
+      </div>
       </div>
 
       {/* Dual-Thumb Tactile Control Deck (zero-latency pointerdown + multi-touch) */}

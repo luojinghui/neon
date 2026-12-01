@@ -511,11 +511,28 @@
     padding: 0.75rem;
   }
 
-  .root[data-layout='page'] .stageWrap {
+  .root[data-layout='page'],
+  .root[data-layout='embedded'] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .root[data-layout='page'] .hud,
+  .root[data-layout='embedded'] .hud {
+    flex-shrink: 0;
+  }
+
+  /* 战场占满顶栏和状态条之外的屏幕，不再停在一张矮卡片里 */
+  .root[data-layout='page'] .stageWrap,
+  .root[data-layout='embedded'] .stageWrap {
+    flex: 1 1 auto;
     width: 100%;
+    height: auto;
+    min-height: min(28rem, 62dvh);
     aspect-ratio: auto;
-    height: min(76dvh, 720px);
-    min-height: 460px;
     max-height: none;
   }
 
@@ -531,6 +548,33 @@
   .root[data-layout='page'] .touchDashBtn {
     width: 5.5rem;
     height: 5.5rem;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 641px) {
+  .root[data-layout='page'],
+  .root[data-layout='embedded'] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .root[data-layout='page'] .hud,
+  .root[data-layout='embedded'] .hud,
+  .root[data-layout='page'] .desktopBar {
+    flex-shrink: 0;
+  }
+
+  .root[data-layout='page'] .stageWrap,
+  .root[data-layout='embedded'] .stageWrap {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: auto;
   }
 }
 

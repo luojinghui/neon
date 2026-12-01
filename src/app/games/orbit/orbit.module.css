@@ -350,6 +350,58 @@
   height: 2rem;
 }
 
+/* 默认不产生盒子，避免影响桌面和旧布局 */
+.stageSlot {
+  display: contents;
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .root[data-layout='page'],
+  .root[data-layout='embedded'] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .root[data-layout='page'] .hud,
+  .root[data-layout='embedded'] .hud,
+  .root[data-layout='page'] .deck,
+  .root[data-layout='embedded'] .deck {
+    flex-shrink: 0;
+  }
+
+  /* 槽位铺满状态条和操作键之间的区域，正方形取其中较短的一边 */
+  .root[data-layout='page'] .stageSlot,
+  .root[data-layout='embedded'] .stageSlot {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    height: 0;
+    min-height: 0;
+    min-width: 0;
+    container-type: size;
+    border-radius: var(--radius-lg);
+    background: hsl(var(--surface-inset));
+    overflow: hidden;
+  }
+
+  .root[data-layout='page'] .stageWrap,
+  .root[data-layout='embedded'] .stageWrap {
+    width: min(100cqw, 100cqh);
+    height: min(100cqw, 100cqh);
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    box-shadow: none;
+  }
+}
+
 @keyframes popIn {
   from {
     opacity: 0;
