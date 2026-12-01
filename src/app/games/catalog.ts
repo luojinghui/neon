@@ -1,6 +1,7 @@
 import type { VoyageId } from './voyage/Art';
+import { driveIds, drives, isDriveId, type DriveId } from './drives/collection';
 
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | VoyageId;
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | VoyageId | DriveId;
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -72,7 +73,11 @@ export const GAMES_CATALOG: GameMeta[] = [
     tone: 'primary',
     layout: 'wide',
     ranked: true
-  }
+  },
+  ...driveIds.map((id): GameMeta => ({
+    id, title: drives[id].title, tagline: drives[id].tagline, href: `/games/${id}`,
+    tone: drives[id].tone, layout: 'wide', ranked: false
+  }))
 ];
 
 export interface PartyGameMeta {
@@ -174,5 +179,6 @@ export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
   if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
   if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作肉鸽';
+  if (isDriveId(id)) return drives[id].genre;
   return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';
 }

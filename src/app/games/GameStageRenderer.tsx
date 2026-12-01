@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { Icon } from '@/components/ui/icon';
 import type { GameId } from './catalog';
 import type { EmbeddedGameProps } from './types';
+import { isDriveId } from './drives/collection';
 
 function GameLoading() {
   return (
@@ -12,6 +13,8 @@ function GameLoading() {
     </div>
   );
 }
+
+const DrivingGame = dynamic(() => import('./drives/DrivingGame'), { ssr: false, loading: GameLoading });
 
 const MeowGame = dynamic(() => import('@/app/soul/games/meow/MeowGame').then((m) => m.MeowGame), {
   ssr: false,
@@ -69,6 +72,6 @@ export function GameStageRenderer({
     case 'pool':
       return <PoolGame {...props} />;
     default:
-      return null;
+      return isDriveId(gameId) ? <DrivingGame key={gameId} id={gameId} {...props} /> : null;
   }
 }

@@ -2,6 +2,8 @@
 
 import type { GameId } from './catalog';
 import { Poster } from './voyage/Art';
+import Image from 'next/image';
+import { isDriveId } from './drives/collection';
 import styles from './games-hub.module.css';
 
 /**
@@ -17,6 +19,11 @@ export function GameCover({ id }: { id: GameId }) {
   if (id === 'stick') return <StickCover />;
   if (id === 'orbit') return <OrbitCover />;
   if (id === 'arena') return <ArenaCover />;
+  if (isDriveId(id)) return (
+    <div className={styles.coverStage} aria-hidden="true">
+      <Image src={`/drive-art/${id}-cover.webp`} alt="" fill unoptimized style={{ objectFit: 'cover' }} />
+    </div>
+  );
   return <BlocksCover />;
 }
 
