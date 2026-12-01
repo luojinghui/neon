@@ -19,11 +19,14 @@ export function GameCover({ id }: { id: GameId }) {
   if (id === 'stick') return <StickCover />;
   if (id === 'orbit') return <OrbitCover />;
   if (id === 'arena') return <ArenaCover />;
-  if (isDriveId(id)) return (
-    <div className={styles.coverStage} aria-hidden="true">
-      <Image src={`/drive-art/${id}-cover.webp`} alt="" fill unoptimized style={{ objectFit: 'cover' }} />
-    </div>
-  );
+  if (id === 'downhill' || id === 'toy-club' || isDriveId(id)) {
+    const cover = isDriveId(id) ? `/drive-art/${id}-cover.webp` : `/game-covers/${id}.webp`;
+    return (
+      <div className={styles.coverStage} aria-hidden="true">
+        <Image src={cover} alt="" fill unoptimized className="object-cover" />
+      </div>
+    );
+  }
   return <BlocksCover />;
 }
 

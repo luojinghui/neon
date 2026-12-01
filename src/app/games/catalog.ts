@@ -1,7 +1,7 @@
 import type { VoyageId } from './voyage/Art';
 import { driveIds, drives, isDriveId, type DriveId } from './drives/collection';
 
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | VoyageId | DriveId;
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | VoyageId | DriveId | 'downhill' | 'toy-club';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -16,6 +16,24 @@ export interface GameMeta {
 }
 
 export const GAMES_CATALOG: GameMeta[] = [
+  {
+    id: 'downhill',
+    title: '山顶放学啦',
+    tagline: '压低身子，沿山坡飞向冰棍摊',
+    href: '/games/downhill',
+    tone: 'warning',
+    layout: 'wide',
+    ranked: false
+  },
+  {
+    id: 'toy-club',
+    title: '玩具车俱乐部',
+    tagline: '在书桌上搭赛道，开着遥控车去试圈',
+    href: '/games/toy-club',
+    tone: 'info',
+    layout: 'wide',
+    ranked: false
+  },
   { id: 'harbor', title: '星港挪挪船', tagline: '每日航图，依次放行', href: '/games/harbor', tone: 'info', layout: 'wide', ranked: false },
   { id: 'radio', title: '默契电台', tagline: '盲选三次，一起揭晓', href: '/games/radio', tone: 'accent', layout: 'wide', ranked: false },
   { id: 'repair', title: '月背维修局', tagline: '对照信号，接通月背', href: '/games/repair', tone: 'success', layout: 'wide', ranked: false },
@@ -170,6 +188,8 @@ export function readLocalGameSummary(): LocalGameSummary {
 }
 
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
+  if (id === 'downhill') return '下坡竞速';
+  if (id === 'toy-club') return '自搭赛道';
   if (id === 'harbor') return '每日益智';
   if (id === 'radio') return '双人盲选';
   if (id === 'repair') return '双人协作';
