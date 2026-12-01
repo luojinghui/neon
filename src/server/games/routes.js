@@ -3,6 +3,7 @@ const { authenticateCookieHeader } = require('../admin/auth');
 const { profileRepository } = require('../user/profileRepository');
 const { RoomRepositoryError } = require('../chat/roomRepository');
 const { GameScoreError, RANKED_GAMES } = require('./scoreRepository');
+const { DuetRepository } = require('./duets');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -56,6 +57,19 @@ function createGameRouter({
 }) {
   const router = express.Router();
   router.use(express.json({ limit: '32kb' }));
+
+  const duets = new DuetRepository();
+  const duetRoute = handler => async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const user = resolveRequestUser(req);
+      if (!user) return res.status(401).json({ error: '请刷新页面恢复身份' });
+      return res.json(await handler(req, user.id));
+    } catch (error) { return sendError(res, error); }
+  };
+  router.post('/duets/:game', duetRoute((req, user) => duets.create(req.params.game, user)));
+  router.get('/duets/:game/:id', duetRoute((req, user) => duets.get(req.params.game, req.params.id, user)));
+  router.post('/duets/:game/:id', duetRoute((req, user) => duets.act(req.params.game, req.params.id, user, req.body || {})));
 
   router.get('/rooms', async (req, res) => {
     try {

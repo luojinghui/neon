@@ -39,7 +39,7 @@ export function GameMiniWindow({
 
   const meta = getGameMeta(gameId);
   const ranked = isRankedGame(gameId);
-  const paddedBody = gameId === 'meow' || gameId === 'blocks' || gameId === 'orbit' || gameId === 'arena';
+  const paddedBody = gameId !== 'pool' && gameId !== 'stick';
 
   useEffect(() => {
     setMounted(true);
