@@ -26,7 +26,7 @@ class PublicTopics {
 
   requireTopic(id) {
     const topic = this.items.find(item => item.id === id);
-    if (!topic) throw new Error('话题不存在');
+    if (!topic) throw Object.assign(new Error('话题不存在'), { code: 'TOPIC_NOT_FOUND' });
     return topic;
   }
 

@@ -41,7 +41,6 @@ export class SoulChat {
   private inviteToken = '';
   private sessionId = 0;
   private cachePrepared = false;
-  private listOwner = '';
   private roomsRequest = 0;
   private unsubscribers: Array<() => void> = [];
   private pokeTimer = 0;
@@ -54,11 +53,10 @@ export class SoulChat {
     this.roomId = '';
     const store = useSoulStore.getState();
     const owner = getOrCreateIdentity().uuid;
-    if (owner !== this.listOwner) {
-      useSoulStore.setState({ rooms: [], roomsState: 'idle', roomsError: '' });
-      this.listOwner = owner;
+    if (owner !== store.listOwner) {
       const cached = readRoomListCache(owner);
-      if (cached) store.setRooms(cached);
+      if (cached) store.setRooms(cached, owner);
+      else useSoulStore.setState({ listOwner: owner, rooms: [], roomsState: 'loading', roomsError: '' });
     }
     if (useSoulStore.getState().roomsState !== 'ready') store.setRoomsState('loading');
     store.setConnectionState('connecting');
@@ -137,11 +135,9 @@ export class SoulChat {
     try {
       const rooms = await this.transport.listRooms();
       if (session !== this.sessionId || request !== this.roomsRequest) return;
-      if (this.user) {
-        writeRoomListCache(this.user.uuid, rooms);
-        this.listOwner = this.user.uuid;
-      }
-      store.setRooms(rooms);
+      if (!this.user) return;
+      store.setRooms(rooms, this.user.uuid);
+      writeRoomListCache(this.user.uuid, rooms);
     } catch (error) {
       if (session === this.sessionId && request === this.roomsRequest && this.mode === 'list') store.setRoomsState(hasCache ? 'ready' : 'error', this.getErrorMessage(error));
     }

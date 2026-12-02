@@ -4,6 +4,7 @@ import type { ChatMessage, ChatRoom, ConnectionState, MomentShareResult, RoomAcc
 type RoomsState = 'idle' | 'loading' | 'ready' | 'error';
 
 interface SoulStore {
+  listOwner: string;
   rooms: ChatRoom[];
   roomsState: RoomsState;
   roomsError: string;
@@ -28,7 +29,7 @@ interface SoulStore {
   shareSelectedIds: string[];
   momentShare: MomentShareResult | null;
 
-  setRooms: (rooms: ChatRoom[]) => void;
+  setRooms: (rooms: ChatRoom[], owner: string) => void;
   setRoomsState: (state: RoomsState, error?: string) => void;
   setRoom: (room: ChatRoom | null) => void;
   membersVersion: number;
@@ -70,6 +71,7 @@ function mergeById(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage
 }
 
 const initialState = {
+  listOwner: '',
   rooms: [] as ChatRoom[],
   roomsState: 'idle' as RoomsState,
   roomsError: '',
@@ -99,7 +101,7 @@ const initialState = {
 
 export const useSoulStore = create<SoulStore>((set) => ({
   ...initialState,
-  setRooms: (rooms) => set({ rooms, roomsState: 'ready', roomsError: '' }),
+  setRooms: (rooms, listOwner) => set({ listOwner, rooms, roomsState: 'ready', roomsError: '' }),
   setRoomsState: (roomsState, roomsError = '') => set({ roomsState, roomsError }),
   bumpMembersVersion: () => set((state) => ({ membersVersion: state.membersVersion + 1 })),
   setJumpToMessageId: (jumpToMessageId) => set({ jumpToMessageId }),
@@ -151,5 +153,5 @@ export const useSoulStore = create<SoulStore>((set) => ({
       shareSelectedIds: [],
       momentShare: null
     }),
-  reset: () => set((state) => ({ ...initialState, rooms: state.rooms, roomsState: state.roomsState === 'ready' ? 'ready' : 'idle' }))
+  reset: () => set((state) => ({ ...initialState, listOwner: state.listOwner, rooms: state.rooms, roomsState: state.roomsState === 'ready' ? 'ready' : 'idle' }))
 }));

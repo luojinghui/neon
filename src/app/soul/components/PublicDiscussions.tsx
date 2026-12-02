@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { buttonClassName } from '@/components/ui/button-styles';
 import { Card } from '@/components/ui/card';
@@ -24,13 +24,12 @@ export function TopicStatus({ error, retry }: { error: string; retry: () => void
   </div>;
 }
 
-export function TopicFeed({ roomId }: { roomId: string }) {
-  const load = useCallback(() => soulChat.topics.list(roomId), [roomId]);
-  const { data, error, retry } = useTopicData(load, 'topics:changed');
+export function TopicFeed({ roomId, data, error, retry }: { roomId: string; data?: Topic[]; error: string; retry: () => void }) {
+  const topics = roomId ? data?.filter(topic => topic.room?.id === roomId) : data;
   return <div className="grid gap-3">
-    {(!data || error) && <TopicStatus error={error} retry={retry} />}
-    {data?.length === 0 && <p className="py-8 text-body text-foreground-secondary">还没有公开话题。</p>}
-    {data?.map(topic => <Card key={topic.id} href={topicHref(topic.id)} bodyClassName="grid gap-2" aria-label={topic.title}>
+    {(!topics || error) && <TopicStatus error={error} retry={retry} />}
+    {topics?.length === 0 && <p className="py-8 text-body text-foreground-secondary">还没有公开话题。</p>}
+    {topics?.map(topic => <Card key={topic.id} href={topicHref(topic.id)} bodyClassName="grid gap-2" aria-label={topic.title}>
       <p className="text-caption text-foreground-muted">{topic.room?.label || topic.authorName || '个人话题'}</p>
       <h2 className="break-words text-title font-semibold text-foreground [overflow-wrap:anywhere]">{topic.title}</h2>
       <p className="line-clamp-2 break-words text-body text-foreground-secondary [overflow-wrap:anywhere]">{topic.body}</p>
@@ -43,8 +42,7 @@ export function TopicFeed({ roomId }: { roomId: string }) {
 }
 
 export function TopicDiscussion({ id, next }: { id: string; next: (topic: Topic) => void }) {
-  const load = useCallback(() => soulChat.topics.detail(id), [id]);
-  const { data: topic, error, retry, connected } = useTopicData(load, 'topics:changed', id);
+  const { data: topic, error, retry, connected } = useTopicData('discussion', id);
   const [parent, setParent] = useState<TopicReply | null>(null);
   const [body, setBody] = useState('');
   const [saving, setSaving] = useState(false);

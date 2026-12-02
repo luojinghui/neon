@@ -397,6 +397,7 @@ const onSocket = (socket, io) => {
         : repository.updateRoom(payload?.roomId, payload || {}, user);
       broadcastRoomUpdated(io, room);
       broadcastRoomsChanged(io);
+      io.emit('topics:changed');
       return presentRoom(room, user, isSuperAdmin(socket));
     });
   });
@@ -408,6 +409,8 @@ const onSocket = (socket, io) => {
       io.to(room.id).emit('room:deleted', { roomId: room.id });
       removeDeletedRoomMembers(room.id, io);
       broadcastRoomsChanged(io);
+      io.emit('topics:changed');
+      io.emit('topics:inbox-changed');
       return { roomId: room.id };
     });
   });
@@ -727,6 +730,7 @@ function adminUpdateRoom(roomId, input, io) {
   const room = repository.updateRoomAsAdmin(roomId, input);
   broadcastRoomUpdated(io, room);
   broadcastRoomsChanged(io);
+  io.emit('topics:changed');
   return { ...repository.getAdminRooms().find((item) => item.id === room.id), onlineCount: roomMembers.get(room.id)?.size || 0 };
 }
 
@@ -735,6 +739,8 @@ function adminDeleteRoom(roomId, io) {
   io.to(room.id).emit('room:deleted', { roomId: room.id });
   removeDeletedRoomMembers(room.id, io);
   broadcastRoomsChanged(io);
+  io.emit('topics:changed');
+  io.emit('topics:inbox-changed');
   return room;
 }
 
@@ -742,6 +748,8 @@ function adminDeleteUserData(profile, io) {
   const deletedUserId = profile?.uuid ? `guest-${profile.uuid}` : '';
   const result = repository.deleteUserData(profile);
   io.emit('social:changed');
+  io.emit('topics:changed');
+  io.emit('topics:inbox-changed');
   for (const room of result.deletedRooms) {
     io.to(room.id).emit('room:deleted', { roomId: room.id });
     removeDeletedRoomMembers(room.id, io);

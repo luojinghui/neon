@@ -33,7 +33,8 @@ function SoulPage() {
   const [showInbox, setShowInbox] = useState(false);
   const [noticeError, setNoticeError] = useState('');
   const [opening, setOpening] = useState('');
-  const inbox = useTopicData(soulChat.topics.inbox, 'topics:inbox-changed');
+  const feed = useTopicData('feed');
+  const inbox = useTopicData('inbox');
   const count = inbox.data?.length || 0;
   useEffect(() => {
     void soulChat.initList();
@@ -63,7 +64,10 @@ function SoulPage() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <Tabs id="soul-tabs" aria-label="星球导航" activeKey={tab}
             items={[{ key: 'browse', label: '逛逛', href: '/soul' }, { key: 'mine', label: '我的星球', href: '/soul?view=mine' }]}
-            onNavigate={(href, event) => { event.preventDefault(); router.push(href); }} />
+            onNavigate={(href, event) => {
+              event.preventDefault();
+              if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== href) window.history.pushState(null, '', href);
+            }} />
           {!mine && !topicId && <Button variant="primary" icon={<Icon name="plus" />} disabled={!inbox.connected} onClick={() => setComposer({ origin: roomId })}>发起话题</Button>}
         </div>
         <div role="region" aria-labelledby={`soul-tabs-tab-${tab}`}>
@@ -72,7 +76,7 @@ function SoulPage() {
               <h1 className="text-title font-semibold">{roomId ? `${room?.name || '星球'}的公开话题` : '公开话题'}</h1>
               {roomId && <Link href="/soul" className={buttonClassName({ variant: 'ghost', size: 'sm' })}>查看全部</Link>}
             </div>
-            <TopicFeed roomId={roomId} />
+            <TopicFeed roomId={roomId} {...feed} />
           </>}
         </div>
       </div>
