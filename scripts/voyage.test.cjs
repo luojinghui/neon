@@ -8,21 +8,6 @@ const engine = {};
 const source = readFileSync(path.join(__dirname, '../src/app/games/voyage/solo-engine.ts'), 'utf8');
 new Function('exports', ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(engine);
 
-test('daily fleets are repeatable, nontrivial and solvable without hints', () => {
-  for (let seed = 20261201; seed < 20261566; seed++) {
-    let ships = engine.fleetFor(seed);
-    assert.deepEqual(ships, engine.fleetFor(seed));
-    assert.equal(ships.length, 19);
-    assert.equal(new Set(ships.map(ship => ship.cell)).size, ships.length);
-    assert.ok(ships.some(ship => !engine.canLaunch(ship, ships)));
-    while (ships.length) {
-      const free = ships.find(ship => engine.canLaunch(ship, ships));
-      assert.ok(free);
-      ships = ships.filter(ship => ship !== free);
-    }
-  }
-});
-
 test('the lighthouse can survive five waves; placement and charging obey build phase', () => {
   let state = engine.beaconStart();
   assert.equal(engine.nextWave(state), state);

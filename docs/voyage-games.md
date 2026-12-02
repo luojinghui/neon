@@ -1,14 +1,9 @@
-# 星游 · 四间游戏台
+# 星游 · 守住最后一盏灯
 
-四款游戏在 `/games` 和星球聊天室的星游小窗中使用同一套交互。飞船、收音机、仪表和灯塔都是随主题绘制的 SVG，不请求外部图片或字体。
+游戏可从 `/games/beacon` 和星球聊天室的星游小窗进入。灯塔场景使用随主题绘制的 SVG，不请求外部图片或字体。
 
 | 入口 | 玩法 |
 | --- | --- |
-| `/games/harbor` | 北京时间每日一张可解的 5×5 航图；按船头放行 19 艘船。领航灯提示一条畅通航线，分享链接锁定同图。 |
-| `/games/radio` | 双人分别回答三道题，可异步完成；只有两个人都完成时才返回双方答案。 |
-| `/games/repair` | 一人发信号、接端口，一人对照译码表、回传建议。修好三个模块即通关，三次错接会熔断。 |
 | `/games/beacon` | 在四个灯座建造、升级脉冲、霜环和棱镜灯；每两点能量可建造或升级一次。五波之间获得补给，切到后台或最小化小窗会暂停推进。 |
 
-双人频道由项目的 Express 自定义服务提供。邀请有效期 48 小时，仅两个席位可读写。使用同一浏览器和身份，可刷新或稍后重访恢复进度。频道文件 `game-duets.json` 与 `SOUL_CHAT_DATA_FILE` 同目录（本地默认 `.data/`），沿用星球部署的持久化挂载；也可用 `GAME_DUETS_DATA_FILE` 指定路径。
-
-规则回归：`pnpm test:voyage`。启动自定义服务后，设置 `VOYAGE_QA_URL`（默认 `http://127.0.0.1:3146`）、`PLAYWRIGHT_MODULE_PATH` 和可选的 `CHROMIUM_EXECUTABLE_PATH`，执行 `pnpm test:voyage:browser`。浏览器回归创建真实的测试频道，请指向本地服务和隔离的数据文件。
+规则回归：`pnpm test:voyage`。启动自定义服务后，设置 `VOYAGE_QA_URL`（默认 `http://127.0.0.1:3146`）、`PLAYWRIGHT_MODULE_PATH` 和可选的 `CHROMIUM_EXECUTABLE_PATH`，执行 `pnpm test:voyage:browser`。浏览器回归会创建临时测试星球，请指向本地服务和隔离的数据文件。

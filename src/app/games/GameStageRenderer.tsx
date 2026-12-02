@@ -46,9 +46,7 @@ const PoolGame = dynamic(() => import('./pool/PoolGame').then((m) => m.PoolGame)
   loading: GameLoading
 });
 
-const Harbor = dynamic(() => import('./voyage/Harbor'), { ssr: false, loading: GameLoading });
 const Beacon = dynamic(() => import('./voyage/Beacon'), { ssr: false, loading: GameLoading });
-const Duet = dynamic(() => import('./voyage/Duet'), { ssr: false, loading: GameLoading });
 const Downhill = dynamic(() => import('./downhill/DownhillGame'), { ssr: false, loading: GameLoading });
 const ToyClub = dynamic(() => import('./toy-club/ToyClubGame'), { ssr: false, loading: GameLoading });
 
@@ -59,10 +57,7 @@ export function GameStageRenderer({
   switch (gameId) {
     case 'downhill': return <Downhill {...props} />;
     case 'toy-club': return <ToyClub {...props} />;
-    case 'harbor': return <Harbor {...props}/>;
     case 'beacon': return <Beacon {...props}/>;
-    case 'radio':
-    case 'repair': return <Duet key={gameId} game={gameId} {...props}/>;
     case 'meow':
       return <MeowGame {...props} />;
     case 'blocks':

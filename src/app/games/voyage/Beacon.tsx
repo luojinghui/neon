@@ -66,7 +66,7 @@ export default function Beacon({ paused, onStatusChange }: EmbeddedGameProps) {
     return () => cancelAnimationFrame(frame);
   }, [running, hold, paused, hidden]);
   useEffect(() => { onStatusChange?.(`第 ${state.wave || 1} 波 · 灯火 ${state.light}`); }, [onStatusChange, state.wave, state.light]);
-  return <Console game="beacon" station="灯塔值守"
+  return <Console station="灯塔值守"
     meter={<div className={styles.meter}><span>灯火 {state.light} / 5 · 电量 {state.charge}</span><Steps current={state.wave} total={5}/></div>}
     display={<div ref={map} className={styles.island}>
       <svg viewBox={`0 0 400 ${250 * depth}`} preserveAspectRatio="none" className={styles.poster} aria-label="灯塔防线" role="img">

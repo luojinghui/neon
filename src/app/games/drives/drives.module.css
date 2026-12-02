@@ -18,29 +18,18 @@
 .toolbar, .actions, .record { display: flex; align-items: center; gap: .5rem; }
 .toolbar { flex: none; justify-content: space-between; padding: .2rem .65rem; background: hsl(var(--surface)); }
 .actions { flex-wrap: wrap; }
-.record, .metrics dt, .manifest { font-size: var(--font-size-caption); line-height: var(--line-height-caption); color: hsl(var(--foreground-secondary)); }
+.record, .metrics dt { font-size: var(--font-size-caption); line-height: var(--line-height-caption); color: hsl(var(--foreground-secondary)); }
 .metrics { flex: none; display: flex; margin: 0; padding: .4rem .75rem; gap: .4rem; }
 .metrics div { min-width: 0; flex: 1; }
 .metrics dd { margin: .12rem 0 0; font-size: var(--font-size-body); line-height: var(--line-height-body); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
 .session { overflow: auto; }
 .play { display: flex; flex-direction: column; height: 100%; min-width: 0; }
-.play:has(fieldset) { justify-content: safe center; gap: .75rem; padding: 1rem; overflow-y: auto; }
-.options { margin: 0; padding: 0; border: 0; min-width: 0; }
-.options legend { margin-bottom: .4rem; font-weight: var(--font-weight-semibold); }
 .field { position: relative; flex: 1; min-height: 0; }
-.stage, .pedal, .mapHit { width: 100%; height: 100%; }
+.stage, .pedal { width: 100%; height: 100%; }
 .stage { display: block; overflow: hidden; }
 .pedal { position: absolute; inset: 0; touch-action: none; user-select: none; }
-.stage .stationLabel { transform: scaleX(var(--station-scale, 1)); }
-.stage[data-turned] .stationLabel { transform: rotate(90deg) scaleX(var(--station-scale)); }
 .message { text-align: center; padding: .5rem .75rem; }
-.roverControls { display: flex; justify-content: center; padding-bottom: .5rem; }
-.manifest { padding: .4rem .75rem; }
-.manifest summary { cursor: pointer; font-weight: var(--font-weight-semibold); }
-.manifest summary:focus-visible { outline: 2px solid hsl(var(--ring)); }
 .pause { display: grid; align-content: center; justify-items: center; gap: .8rem; }
-.busMove { transition: transform .4s ease-in-out; }
-@media (prefers-reduced-motion: reduce) { .busMove { transition: none; } }
 @media (max-width: 640px), (pointer: coarse) and (max-height: 640px) {
   .cabinet { border-radius: 0; }
   .ticket { position: relative; display: flex; align-items: end; }
@@ -54,5 +43,4 @@
   .toolbar { position: absolute; right: .45rem; top: .25rem; z-index: 1; padding: 0; }
   .toolbar .location { display: none; }
   .play > .metrics { padding-right: 3.25rem; background: hsl(var(--surface)); }
-  .play:has(fieldset) { padding-top: 3.25rem; }
 }

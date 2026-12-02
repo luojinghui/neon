@@ -1,7 +1,6 @@
-import type { VoyageId } from './voyage/Art';
 import { driveIds, drives, isDriveId, type DriveId } from './drives/collection';
 
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | VoyageId | DriveId | 'downhill' | 'toy-club';
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | 'beacon' | DriveId | 'downhill' | 'toy-club';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -34,9 +33,6 @@ export const GAMES_CATALOG: GameMeta[] = [
     layout: 'wide',
     ranked: false
   },
-  { id: 'harbor', title: '星港挪挪船', tagline: '每日航图，依次放行', href: '/games/harbor', tone: 'info', layout: 'wide', ranked: false },
-  { id: 'radio', title: '默契电台', tagline: '盲选三次，一起揭晓', href: '/games/radio', tone: 'accent', layout: 'wide', ranked: false },
-  { id: 'repair', title: '月背维修局', tagline: '对照信号，接通月背', href: '/games/repair', tone: 'success', layout: 'wide', ranked: false },
   { id: 'beacon', title: '守住最后一盏灯', tagline: '点亮光阵，驱散五波雾灵', href: '/games/beacon', tone: 'warning', layout: 'wide', ranked: false },
   {
     id: 'pool',
@@ -190,9 +186,6 @@ export function readLocalGameSummary(): LocalGameSummary {
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
   if (id === 'downhill') return '下坡竞速';
   if (id === 'toy-club') return '自搭赛道';
-  if (id === 'harbor') return '每日益智';
-  if (id === 'radio') return '双人盲选';
-  if (id === 'repair') return '双人协作';
   if (id === 'beacon') return '策略塔防';
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';

@@ -8,12 +8,9 @@ import type { EmbeddedGameProps } from '../types';
 import { drives, type DriveId } from './collection';
 import { Metrics, type Receipt } from './Cabinet';
 import { Sling } from './Sling';
-import { Rally } from './Rally';
-import { Rover } from './Rover';
-import { NightBus } from './NightBus';
 import styles from './drives.module.css';
 
-const games = { sling: Sling, rally: Rally, rover: Rover, nightbus: NightBus };
+const games = { sling: Sling };
 function readBest(id: DriveId) {
   try { return Math.max(0, Number(localStorage.getItem('neon:drives:' + id)) || 0); } catch { return 0; }
 }

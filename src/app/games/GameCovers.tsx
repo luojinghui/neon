@@ -11,8 +11,8 @@ import styles from './games-hub.module.css';
  * 球台绿呢、谜题色块与彩色方块属于游戏内容数据，外层容器与 UI 仍跟随主题变量。
  */
 export function GameCover({ id }: { id: GameId }) {
-  if (id === 'harbor' || id === 'radio' || id === 'repair' || id === 'beacon') {
-    return <div className={styles.coverStage} aria-hidden="true"><Poster game={id}/></div>;
+  if (id === 'beacon') {
+    return <div className={styles.coverStage} aria-hidden="true"><Poster/></div>;
   }
   if (id === 'pool') return <PoolCover />;
   if (id === 'meow') return <MeowCover />;

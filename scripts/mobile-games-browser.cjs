@@ -11,43 +11,28 @@ async function check() {
     page.setDefaultNavigationTimeout(120000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const games = ['sling', 'rally', 'rover', 'nightbus', 'downhill', 'toy-club', 'orbit', 'arena', 'beacon', 'harbor', 'repair', 'radio', 'blocks', 'meow', 'pool', 'stick'];
+    const games = ['sling', 'downhill', 'toy-club', 'orbit', 'arena', 'beacon', 'blocks', 'meow', 'pool', 'stick'];
     for (const id of games) {
       for (const landscape of [false, true]) {
         await page.setViewportSize(landscape ? { width: 752, height: 375 } : { width: 375, height: 667 });
         await page.emulateMedia({ colorScheme: landscape ? 'light' : 'dark' });
         await page.goto(origin + '/games/' + id, { waitUntil: 'domcontentloaded' });
         const start = { downhill: '出发', 'toy-club': '开始比赛', orbit: '开始', arena: '开始行动', pool: '开始对局',
-          sling: '开始游戏', rally: '开始游戏', rover: '开始游戏', nightbus: '开始游戏' }[id];
+          sling: '开始游戏' }[id];
         if (id === 'arena' || id === 'orbit') await page.locator('canvas[width]').waitFor();
         if (start) await button(page, start).tap();
         else if (id === 'stick') await page.locator('canvas').waitFor();
         else if (id === 'blocks' || id === 'meow') await page.getByRole('grid').waitFor();
         else await page.locator('[data-console="' + id + '"]').waitFor();
         if (id === 'pool') await page.locator('canvas').first().waitFor();
-        if (id === 'rally') await button(page, '接单发车').tap();
-        if (id === 'sling' || id === 'rally') {
-          const pedal = button(page, id === 'sling' ? '按住赛道挂索，松开出弯' : '按住赛道加速，松开减速');
+        if (id === 'sling') {
+          const pedal = button(page, '按住赛道挂索，松开出弯');
           await pedal.tap();
           await pedal.focus();
           await page.keyboard.down('Space');
           await page.waitForFunction(() => !!document.querySelector('button[data-ui-surface][aria-pressed="true"]'));
           await page.keyboard.up('Space');
           await page.waitForFunction(() => !!document.querySelector('button[data-ui-surface][aria-pressed="false"]'));
-        } else if (id === 'rover') {
-          const area = button(page, '轻点车旁、滑动地毯或用方向键开车');
-          const box = await area.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
-          const turned = await page.locator('svg[data-turned]').count();
-          await page.mouse.move(x, y);
-          await page.mouse.down();
-          await page.mouse.move(x + (turned ? 0 : 40), y - (turned ? 40 : 0));
-          await page.mouse.up();
-          await button(page, '撤一步').tap();
-          assert.ok(await button(page, '撤一步').isDisabled());
-        } else if (id === 'nightbus') {
-          await button(page, '接上灯笼水母').tap();
-          await button(page, '驶向蘑菇集市').tap();
-          await button(page, '接上蒲公英怪').waitFor();
         } else if (id === 'downhill' || id === 'toy-club') {
           await page.locator('canvas').tap();
           await button(page, '暂停').tap();
