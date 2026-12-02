@@ -60,22 +60,20 @@ function SoulPage() {
       </div>} />
     <main className="app-scroll-main w-full flex-1 overflow-y-auto overflow-x-hidden pb-10 pt-[var(--app-page-top)]">
       <div className="app-content-width">
-        <div className={mine ? '' : 'mx-auto max-w-3xl'}>
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <Tabs id="soul-tabs" aria-label="星球导航" activeKey={tab}
-              items={[{ key: 'browse', label: '逛逛', href: '/soul' }, { key: 'mine', label: '我的星球', href: '/soul?view=mine' }]}
-              onNavigate={(href, event) => { event.preventDefault(); router.push(href); }} />
-            {!mine && !topicId && <Button variant="primary" icon={<Icon name="plus" />} disabled={!inbox.connected} onClick={() => setComposer({ origin: roomId })}>发起话题</Button>}
-          </div>
-          <div role="region" aria-labelledby={`soul-tabs-tab-${tab}`}>
-            {mine ? <MyPlanets /> : topicId ? <TopicDiscussion key={topicId} id={topicId} next={previous => setComposer({ previous, origin: previous.room?.id })} /> : <>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h1 className="text-title font-semibold">{roomId ? `${room?.name || '星球'}的公开话题` : '公开话题'}</h1>
-                {roomId && <Link href="/soul" className={buttonClassName({ variant: 'ghost', size: 'sm' })}>查看全部</Link>}
-              </div>
-              <TopicFeed roomId={roomId} />
-            </>}
-          </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <Tabs id="soul-tabs" aria-label="星球导航" activeKey={tab}
+            items={[{ key: 'browse', label: '逛逛', href: '/soul' }, { key: 'mine', label: '我的星球', href: '/soul?view=mine' }]}
+            onNavigate={(href, event) => { event.preventDefault(); router.push(href); }} />
+          {!mine && !topicId && <Button variant="primary" icon={<Icon name="plus" />} disabled={!inbox.connected} onClick={() => setComposer({ origin: roomId })}>发起话题</Button>}
+        </div>
+        <div role="region" aria-labelledby={`soul-tabs-tab-${tab}`}>
+          {mine ? <MyPlanets /> : topicId ? <TopicDiscussion key={topicId} id={topicId} next={previous => setComposer({ previous, origin: previous.room?.id })} /> : <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-title font-semibold">{roomId ? `${room?.name || '星球'}的公开话题` : '公开话题'}</h1>
+              {roomId && <Link href="/soul" className={buttonClassName({ variant: 'ghost', size: 'sm' })}>查看全部</Link>}
+            </div>
+            <TopicFeed roomId={roomId} />
+          </>}
         </div>
       </div>
     </main>
