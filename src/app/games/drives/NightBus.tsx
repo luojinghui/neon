@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Message, Metrics, Stage, type SessionProps } from './Cabinet';
 import { board, busOutcome, connections, links, newBus, passengers, stations, travel } from './bus-engine';
 import { ink, Pine } from './Scenery';
@@ -27,10 +26,12 @@ export function NightBus({ paused, finish }: SessionProps) {
     finish({ won, title: won ? '末班车抵达' : '灯油见底了', detail: `本班途经 ${s.trips} 段山路，送达 ${count} 位乘客，剩余 ${s.fuel} 格灯油。${won ? '森林里的灯一盏盏亮了起来。' : '下次可以载着水母走隧道，省下绕路的灯油。'}`, score: count * 300 + s.fuel * 100 });
   }, [s, status, finish]);
   const station = stations[s.stop], aboard = s.tickets.filter(t => t === 'aboard').length;
+  const routes = connections(s);
+  const waiting = passengers.findIndex((p, i) => p.from === s.stop && s.tickets[i] === 'waiting');
   return <div className={styles.play}>
     <Metrics items={[[station.name, '当前车站'], ['车上乘客', aboard + ' / 2'], ['剩余灯油', s.fuel + ' 格'], ['已送达', s.tickets.filter(t => t === 'delivered').length + ' / 3']]}/>
-    <Stage label={`月桂森林路线图。当前${station.name}。虚线是需要乘客能力的近路。`}>
-      <rect width="480" height="240" fill="#173642"/>
+    <div className={styles.field} ref={firstAction}><Stage interactive label={`月桂森林路线图。当前${station.name}。虚线是需要乘客能力的近路。`}>
+      <rect x="-640" y="-640" width="1760" height="1520" fill="#173642"/>
       <circle cx="417" cy="30" r="14" fill={ink.cream}/><circle cx="422" cy="25" r="14" fill="#173642"/>
       {Array.from({length: 36}, (_,i) => <circle key={i} cx={(i*61+13)%480} cy={(i*37+7)%160} r={i%4===0?1.4:.8} fill={ink.sand} opacity=".75"/>)}
       <path d="m0 74 44-28 34 15 56-40 54 29 46-30 44 26 35-14 51 23 37-13 79 24v174H0Z" fill="#284951"/>
@@ -43,33 +44,36 @@ export function NightBus({ paused, finish }: SessionProps) {
           <path d={`M${a.x} ${a.y}L${b.x} ${b.y}`} stroke={lit ? ink.sand : ink.sea} strokeWidth={lit ? 3.5 : 2} strokeDasharray={l.requires !== undefined ? '5 4' : undefined}/></g>;
       })}
       {stations.map((st,i) => <g key={st.name} transform={`translate(${st.x} ${st.y})`}>
-        <circle r={i === s.stop ? 10 : 6} fill={i === s.stop ? ink.ochre : ink.foam} stroke={ink.deep} strokeWidth="3"/>
+        <g className={styles.stationLabel}><circle r={i === s.stop ? 10 : 6} fill={i === s.stop ? ink.ochre : ink.foam} stroke={ink.deep} strokeWidth="3"/>
         <text y="22" textAnchor="middle" fontSize="12" fill={ink.white} stroke={ink.deep} strokeWidth="3" paintOrder="stroke">{st.name}</text>
         {passengers.map((p, j) => p.from === i && s.tickets[j] === 'waiting' ? <Spirit key={p.name} id={j} x={15} y={-11}/> : null)}
+        </g>
       </g>)}
       <g className={styles.busMove} style={{ transform: `translate(${station.x}px, ${station.y-9}px)` }}>
         <rect x="-13" y="-10" width="26" height="13" rx="4" fill={ink.teal} stroke={ink.cream} strokeWidth="1.5"/>
         {[-9,-3,3].map(x => <rect key={x} x={x} y="-7" width="4" height="5" fill={ink.sand}/>)}
         <circle cx="-8" cy="3" r="3" fill={ink.deep}/><circle cx="8" cy="3" r="3" fill={ink.deep}/>
       </g>
-    </Stage>
-    <Message>{s.note}</Message>
-    <div className={styles.dispatch} ref={firstAction}>
-      <div className={styles.choice}><h3 className={styles.listTitle}>乘客车票</h3>
-        {passengers.map((p,i) => {
-          const here = s.tickets[i] === 'waiting' && p.from === s.stop;
-          return <div key={p.name} className={styles.choice}>
-            {here ? <Button size="sm" align="start" disabled={paused || aboard >= 2} onClick={() => set(prev => board(prev,i))}>接上{p.name} · 前往{stations[p.to].name}</Button>
-              : <span>{p.name} · {s.tickets[i] === 'delivered' ? '已送达' : s.tickets[i] === 'aboard' ? '车上 → ' + stations[p.to].name : stations[p.from].name + '候车'}</span>}
-            <small>{p.ability}</small>
-          </div>;
-        })}
-      </div>
-      <div className={styles.choice}><h3 className={styles.listTitle}>驶向下一站</h3>
-        {connections(s).map(l => <Button key={l.dest} size="sm" align="start" disabled={paused || !!l.reason}
-          icon={<Icon name={l.reason ? 'lock' : 'arrow-right'}/>} onClick={() => set(prev => travel(prev, l.dest))}>
-          {stations[l.dest].name} · {l.reason || l.cost + ' 格灯油'}</Button>)}
-      </div>
-    </div>
+      {stations.map((st, i) => {
+        const road = routes.find(link => link.dest === i);
+        const pickup = i === s.stop && waiting >= 0;
+        if (!road && !pickup) return null;
+        const disabled = paused || (pickup ? aboard >= 2 : !!road?.reason);
+        const label = pickup ? '接上' + passengers[waiting].name : '驶向' + st.name;
+        return <g key={i} transform={`translate(${st.x} ${st.y})`}><g className={styles.stationLabel}>
+          <circle r="14" fill="none" stroke={ink.sand} strokeDasharray={disabled ? '2 4' : undefined} opacity={disabled ? .5 : 1}/>
+          <text y="36" textAnchor="middle" fontSize="11" fill={ink.cream} stroke={ink.deep} strokeWidth="3" paintOrder="stroke">
+            {pickup ? '接乘客' : road?.reason || road?.cost + ' 格油'}</text>
+          <foreignObject x="-28" y="-23" width="56" height="60">
+            <Button data-ui-surface variant="ghost" className={styles.mapHit} aria-label={label}
+              disabled={disabled} onClick={() => set(prev => pickup ? board(prev, waiting) : travel(prev, i))}/>
+          </foreignObject>
+        </g></g>;
+      })}
+    </Stage></div>
+    <Message>{s.note} {waiting >= 0 ? passengers[waiting].name + '要去' + stations[passengers[waiting].to].name : '轻点亮起的车站前往'}</Message>
+    <details className={styles.manifest}><summary>乘客车票 · {aboard} / 2</summary>
+      {passengers.map((p, i) => <p key={p.name}>{p.name} · {s.tickets[i] === 'delivered' ? '已送达' : s.tickets[i] === 'aboard' ? '车上' : stations[p.from].name} → {stations[p.to].name} · {p.ability}</p>)}
+    </details>
   </div>;
 }

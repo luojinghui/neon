@@ -188,13 +188,13 @@ export function SuspendedGameDock({
   const meta = getGameMeta(gameId);
   return (
     <div className={styles.dock} role="region" aria-label={`已暂停的星游 ${meta.title}`}>
-      <button type="button" className={styles.dockMain} onClick={onRestore}>
+      <Button variant="ghost" data-ui-surface className={styles.dockMain} onClick={onRestore}>
         <span className={styles.coverThumb} aria-hidden="true">
           <GameCover id={gameId} />
         </span>
         <span className={styles.dockTitle}>{meta.title}</span>
         {status ? <span className={styles.dockStatus}>{status}</span> : null}
-      </button>
+      </Button>
       <div className={styles.dockActions}>
         <Button size="sm" variant="primary" onClick={onRestore}>
           恢复

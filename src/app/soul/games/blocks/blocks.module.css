@@ -151,7 +151,7 @@
 .traySlot:nth-child(3) .trayPiece { animation-delay: 120ms; }
 .trayPiece:active { cursor: grabbing; }
 .trayPiece:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.trayPiece[aria-pressed='true'] { background: hsl(var(--primary-soft)); transform: translateY(-2px); }
+.traySlot:has([aria-pressed='true']) { background: hsl(var(--primary-soft)); }
 .trayPiece[data-dragging] { opacity: .2; }
 .trayPiece[data-stuck] { opacity: .35; filter: grayscale(.6); }
 

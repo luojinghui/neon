@@ -415,6 +415,10 @@
 }
 
 .soloCard {
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-card);
   width: 100%;
   max-width: 28.5rem;
 }
@@ -466,71 +470,16 @@
   .partyArrow { display: none; }
   .partyEmoji { width: 2rem; height: 2rem; font-size: var(--font-size-title); }
 
-  .soloMain {
+  .soloMain,
+  .soloMainPlayfield {
     padding-top: calc(var(--app-topbar-height) + 0.75rem);
     padding-bottom: 1rem;
   }
 
-  /* 手机上不再使用“按视口高度缩小的小卡片”，舞台铺满顶栏以下的屏幕 */
-  :global(.app-content-width).soloMainPlayfield {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    height: var(--app-content-height);
-    min-height: 0;
-    padding-top: var(--app-topbar-height);
-    padding-bottom: max(0.5rem, var(--app-safe-bottom));
-    padding-inline: 0;
-  }
-
   .soloCardSquare,
   .soloCardArena {
     width: 100%;
     max-width: none;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .soloCardSquare > :global(div),
-  .soloCardArena > :global(div) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-    padding: 0.5rem;
-  }
-}
-
-/* 横过来的手机宽度超过 640，仍按短屏幕铺满，避免缩成一百多像素的小窗 */
-@media (max-height: 500px) and (min-width: 641px) {
-  :global(.app-content-width).soloMainPlayfield {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    height: var(--app-content-height);
-    min-height: 0;
-    padding-top: var(--app-topbar-height);
-    padding-bottom: max(0.5rem, var(--app-safe-bottom));
-    padding-inline: 0;
-  }
-
-  .soloCardSquare,
-  .soloCardArena {
-    width: 100%;
-    max-width: none;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .soloCardSquare > :global(div),
-  .soloCardArena > :global(div) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-    padding: 0.5rem;
   }
 }
 
@@ -554,5 +503,22 @@
   .orbitRunner,
   .orbitCrystal {
     transition: none;
+  }
+}
+
+/* Both game hosts expose the usable stage height after their own navigation. */
+@media (max-width: 640px), (pointer: coarse) and (max-height: 640px) {
+  .soloMain, .soloMainPlayfield {
+    --game-height: calc(var(--app-content-height) - var(--app-topbar-height));
+    max-width: none;
+    padding: var(--app-topbar-height) 0 0;
+  }
+  .soloCard, .soloCardSquare, .soloCardWide, .soloCardArena {
+    width: 100%;
+    max-width: none;
+    min-height: var(--game-height);
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 }

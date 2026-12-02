@@ -18,14 +18,25 @@ async function checkWindow(page) {
     assert.ok(created.ok, created.error);
     room = created.data;
     for (const game of games) {
-      await page.goto(`${origin}/soul/${room.id}?game=${game}`);
+      await page.goto(`${origin}/soul/${room.id}?game=${game}`, { waitUntil: 'domcontentloaded' });
       const dialog = page.getByRole('dialog').filter({ has: page.locator(`[data-console="${game}"]`) });
       await dialog.waitFor();
+      const bounds = await dialog.boundingBox();
+      assert.ok(Math.abs(bounds.height - page.viewportSize().height) <= 1, 'room game fills the phone');
       await button(dialog, '最小化游戏').click();
       const dock = page.getByRole('region', { name: /已暂停的星游/ });
       await dock.getByRole('button').first().click();
       await dialog.waitFor();
     }
+    await page.goto(`${origin}/soul/${room.id}?game=draw`, { waitUntil: 'domcontentloaded' });
+    const canvas = page.getByLabel('画板，按住鼠标或用手指绘画');
+    await canvas.waitFor();
+    assert.ok(await button(page, '发起猜画').isDisabled());
+    await button(page, '画笔设置').click();
+    await button(page, '薄荷绿').click();
+    await page.keyboard.press('Escape');
+    await canvas.tap();
+    assert.ok(await button(page, '发起猜画').isEnabled());
   } finally {
     if (room) await socket.timeout(8000).emitWithAck('rooms:delete', { roomId: room.id });
     socket.disconnect();
@@ -42,6 +53,7 @@ async function check() {
     const guest = await mobile.newPage();
     const errors = [];
     for (const page of [host, guest]) {
+      page.setDefaultNavigationTimeout(120000);
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/games');
       for (const game of games) assert.equal(await page.locator(`a[href="/games/${game}"]`).count(), 1);
@@ -74,7 +86,8 @@ async function check() {
     const start = button(host, '迎接第 1 波');
     await start.waitFor();
     assert.equal(await start.isDisabled(), true);
-    await button(host, '点亮灯座 · ϟ 2').click();
+    await button(host, '选择 1 号灯座').click();
+    await button(host, '脉冲').click();
     await start.click();
     await button(host, '暂停').click();
     await host.getByText('值守暂停', { exact: true }).waitFor();
@@ -112,7 +125,7 @@ async function check() {
       await button(host, '连接 ' + port + ' 口').click();
     }
     await guest.getByRole('heading', { name: '月背已复电' }).waitFor();
-    await checkWindow(host);
+    await checkWindow(guest);
     assert.deepEqual(errors, []);
     console.log('Four games verified across light desktop and dark mobile; radio and repair completed across two identities.');
   } finally { await browser.close(); }

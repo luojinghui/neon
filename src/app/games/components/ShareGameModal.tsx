@@ -145,14 +145,13 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
                 const isSelected = selected.includes(room.id);
                 const isCurrent = room.id === defaultRoomId;
                 return (
-                  <button
+                  <Button variant="ghost" align="start"
                     key={room.id}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
-                    data-selected={isSelected || undefined}
                     className={styles.roomItem}
-                    onClick={() => toggle(room.id)}
+                    disabled={sending} onClick={() => toggle(room.id)}
                   >
                     <span className={styles.roomAvatar} aria-hidden="true">
                       {room.avatarUrl ? (
@@ -168,7 +167,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
                     <span className={styles.roomCheck} aria-hidden="true">
                       {isSelected ? <Icon name="check" size={11} /> : null}
                     </span>
-                  </button>
+                  </Button>
                 );
               })
             )}

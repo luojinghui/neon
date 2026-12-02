@@ -155,7 +155,7 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
   const best = progress.best[level];
   const size = puzzle.size;
 
-  return <div className={shared.stage}>
+  return <div className={shared.stage} data-board-game="meow">
     <div className={shared.bar}>
       <div className={styles.levelNav}>
         <Button size="sm" variant="ghost" iconOnly aria-label="上一关" icon={<Icon name="left" />} disabled={level <= 1} onClick={() => goto(level - 1)} />
@@ -171,7 +171,7 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
       <Stat label="最佳" value={best ? formatTime(best) : '—'} />
     </div>
 
-    <div className={styles.frame}>
+    <div className={styles.frame} data-board-frame>
       <div
         className={styles.board}
         style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
@@ -191,7 +191,7 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
             bottom: row === size - 1 || puzzle.regions[row + 1][col] !== region,
             left: col === 0 || puzzle.regions[row][col - 1] !== region
           };
-          return <button
+          return <Button data-ui-surface variant="ghost"
             key={cell}
             type="button"
             role="gridcell"
@@ -211,7 +211,7 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
           >
             {mark === 'cat' && <CatFace className={styles.cat} />}
             {mark === 'cross' && <span className={styles.cross} aria-hidden="true" />}
-          </button>;
+          </Button>;
         }))}
         {won && <div className={shared.result} role="status">
           <div className={shared.resultCard}>

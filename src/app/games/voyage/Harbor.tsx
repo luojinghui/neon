@@ -62,9 +62,9 @@ export default function Harbor({ paused, onStatusChange }: EmbeddedGameProps) {
       setBest(next); try { localStorage.setItem('voyage:harbor', JSON.stringify({ chart: seed, best: next })); } catch {}
     }
   }
-  const chart = seed ? String(seed) : '········';
-  return <Console game="harbor" station="每日航图" meter={<div className={styles.stat}><strong>{target - fleet.length}<small> / {target}</small></strong><span>已离港</span></div>}
-    display={<div className={styles.chart}><div className={styles.mapRail}><span>✧ &nbsp; DOCK {chart.slice(-4)}</span><span>↑ N</span></div>
+
+  return <Console game="harbor" station="每日航图" meter={<span>离港 {target - fleet.length} / {target} · {attempts} 步</span>}
+    display={<div className={styles.chart}>
       <div ref={chartRef} className={styles.board} role="group" aria-label="星港航图">
         {Array.from({ length: GRID * GRID }, (_, cell) => {
           const ship = fleet.find(item => item.cell === cell);
@@ -77,10 +77,10 @@ export default function Harbor({ paused, onStatusChange }: EmbeddedGameProps) {
               aria-label={`${Math.floor(cell / GRID) + 1} 行 ${cell % GRID + 1} 列，向${BEARINGS[ship.bearing]}离港`} onClick={event => launch(ship, event.detail === 0)}/>}
           </div>;
         })}
-      </div><div className={styles.mapRail}><span>◇ {chart}</span><span>5 × 5</span></div></div>}>
-    <h2>{done ? '星港已清空' : '放行航班'}</h2>
+      </div></div>}>
+    {done && <h2>星港已清空</h2>}
     <p role="status">{message}</p>
-    <div className={styles.readouts}><span>操作 <b>{attempts}</b></span><span>最佳 <b>{best || '—'}</b></span></div>
+    {done && <p>本次 {attempts} 步 · 最佳 {best} 步</p>}
     <div className={styles.actions}>
       {!done && <Button disabled={!fleet.length || paused} icon={<Icon name="bulb"/>} onClick={() => {
         const ship = fleet.find(item => canLaunch(item, fleet));
@@ -89,7 +89,7 @@ export default function Harbor({ paused, onStatusChange }: EmbeddedGameProps) {
       <Button ref={restartRef} variant={done ? 'primary' : 'ghost'} disabled={!seed || paused} icon={<Icon name="redo"/>} onClick={() => {
         setFleet(fleetFor(seed)); setAttempts(0); setMark(null); setMessage('航图已复位');
       }}>重开</Button>
+      {url && <ShareLink url={url} label="挑战同一张图" compact={!done}/>}
     </div>
-    {url && <ShareLink url={url} label="挑战同一张图"/>}
   </Console>;
 }

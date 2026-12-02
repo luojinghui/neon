@@ -519,6 +519,22 @@
   .soul-game-modal .ui-modal-body { max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
+/* Drawing and multi-round party games use the phone viewport while the keyboard is open. */
+@media (max-width: 640px), (pointer: coarse) and (max-height: 640px) {
+  .ui-modal-root[data-centered] .ui-modal-wrap:has(.soul-game-board) { padding: 0; }
+  .ui-modal-root[data-centered] .ui-modal-container.soul-game-board {
+    width: 100% !important;
+    max-width: none;
+    height: var(--dialog-viewport-height, 100dvh);
+    max-height: var(--dialog-viewport-height, 100dvh);
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+    padding: max(.75rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) max(.75rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left));
+  }
+  .soul-game-board .ui-modal-body { flex: 1; min-height: 0; max-height: none; }
+}
+
 .docx-preview img {
   max-width: 100%;
   height: auto;

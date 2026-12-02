@@ -55,6 +55,19 @@
   aspect-ratio: 1;
   padding: 0;
   border: 0;
+  isolation: isolate;
+  color: hsl(var(--foreground));
+  cursor: pointer;
+  transition: filter 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cell::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
   background:
     linear-gradient(180deg, hsl(0 0% 100% / .22), transparent 55%),
     hsl(var(--tone));
@@ -64,10 +77,6 @@
     inset calc(var(--er, 0) * -2px) 0 0 hsl(var(--meow-line)),
     inset 0 calc(var(--eb, 0) * -2px) 0 hsl(var(--meow-line)),
     inset calc(var(--el, 0) * 2px) 0 0 hsl(var(--meow-line));
-  color: hsl(var(--foreground));
-  cursor: pointer;
-  transition: filter 160ms ease;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .cell[data-region='1'] { --tone: var(--meow-1); }

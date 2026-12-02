@@ -148,7 +148,7 @@ function IdentityCard({ messageId, game }: { messageId: string; game: ImposterGa
     finally { setLoading(false); }
   };
   return <div className={styles.identity}>
-    <button type="button" className={styles.flip} data-flipped={flipped || undefined} onClick={() => void reveal()} aria-label={flipped ? '盖上身份牌' : '查看我的词'} aria-busy={loading || undefined}>
+    <Button variant="ghost" data-ui-surface className={styles.flip} data-flipped={flipped || undefined} onClick={() => void reveal()} aria-label={flipped ? '盖上身份牌' : '查看我的词'} aria-busy={loading || undefined}>
       <span className={styles.flipInner}>
         <span className={styles.face} data-side="back">
           <span className={styles.faceMark} aria-hidden="true">{loading ? <Icon name="loading" /> : '?'}</span>
@@ -166,7 +166,7 @@ function IdentityCard({ messageId, game }: { messageId: string; game: ImposterGa
           </>}
         </span>
       </span>
-    </button>
+    </Button>
     {error && <p role="alert" className="text-caption text-danger">{error}</p>}
   </div>;
 }
@@ -186,7 +186,8 @@ function PlayerTile({ player, game, self, selectable, selected, onSelect, hostKe
     {imposter && <span className={styles.tileBadge} data-tone="danger">卧底</span>}
   </>;
   const common = { className: styles.tile, 'data-out': !player.alive || undefined, 'data-speaking': speaking || undefined, 'data-selected': selected || undefined };
-  if (selectable) return <button type="button" {...common} aria-pressed={selected} aria-label={`投给 ${player.name}`} onClick={onSelect}>{content}</button>;
+  if (selectable) return <div {...common}>{content}<Button variant="ghost" data-ui-surface className={styles.voteHit}
+    aria-pressed={selected} aria-label={`投给 ${player.name}`} onClick={onSelect}/></div>;
   return <div {...common}>{content}</div>;
 }
 
@@ -231,7 +232,7 @@ export function ImposterPanel({ messageId, onClose }: { messageId: string; onClo
 
   const title = <span className="flex items-center gap-2">🕵️ 卧底词{inPlay && <span className={styles.phase}>第 {game.round} 轮 · {PHASE[game.status]}</span>}</span>;
 
-  return <Modal className="soul-game-modal" title={title} open onCancel={onClose} footer={null} centered destroyOnHidden width={480} draggable={false}>
+  return <Modal className="soul-game-modal soul-game-board" title={title} open onCancel={onClose} footer={null} centered destroyOnHidden width={480} draggable={false}>
     <div className={shared.stage}>
       {game.status === 'lobby' && <>
         <div className={shared.bar}>
@@ -295,14 +296,17 @@ export function ImposterPanel({ messageId, onClose }: { messageId: string; onClo
           <Button type="submit" variant="primary" disabled={disabled || !guess.trim()} loading={pending === 'guess'}>猜</Button>
         </form> : <p className={shared.hint}>{speaker?.name} 正在猜词…</p>)}
 
-        {(isHost || (game.status === 'guess' && game.turn === self)) && <div className="flex flex-wrap justify-end gap-2">
+        {(isHost || (game.status === 'guess' && game.turn === self)) && <details>
+          <summary className="cursor-pointer text-caption text-foreground-secondary">本局操作</summary>
+          <div className="flex flex-wrap gap-2">
           {isHost && game.status === 'clue' && <Button size="sm" variant="ghost" disabled={disabled} loading={pending === 'skip'} onClick={() => void run({ action: 'skip' })}>跳过 {speaker?.name}</Button>}
           {isHost && game.status === 'vote' && <Button size="sm" variant="ghost" disabled={disabled || !game.voted.length} loading={pending === 'tally'} onClick={() => void run({ action: 'tally' })}>提前计票</Button>}
           {game.status === 'guess' && <Button size="sm" variant="ghost" disabled={disabled} loading={pending === 'skip'} onClick={() => void run({ action: 'skip' })}>{game.turn === self ? '放弃' : '跳过猜词'}</Button>}
           {isHost && <Popconfirm title="结束并公布答案？" okText="结束" cancelText="继续玩" onConfirm={() => run({ action: 'finish' })}>
             <Button size="sm" variant="ghost" disabled={disabled}>结束本局</Button>
           </Popconfirm>}
-        </div>}
+          </div>
+        </details>}
       </>}
 
       {game.status === 'completed' && game.reveal && <>

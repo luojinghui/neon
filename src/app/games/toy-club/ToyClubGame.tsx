@@ -25,6 +25,8 @@ import {
   type Point,
   type Race
 } from './race';
+import { Icon } from '@/components/ui/icon';
+import scene from '../components/race-stage.module.css';
 import styles from './toy-club.module.css';
 
 const savedLayout = 'neon:toy-club:layout:v1';
@@ -41,13 +43,6 @@ const bindings: Record<string, keyof Controls> = {
   KeyD: 'right',
   Space: 'drift'
 };
-const pads: { key: keyof Controls; label: string }[] = [
-  { key: 'left', label: '向左' },
-  { key: 'right', label: '向右' },
-  { key: 'brake', label: '刹车' },
-  { key: 'drift', label: '漂移' },
-  { key: 'gas', label: '油门' }
-];
 const readBest = (layout: string) => {
   try {
     const value = Number(localStorage.getItem(recordKey(layout)));
@@ -84,6 +79,8 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
   const heldKeys = useRef(new Set<string>());
   const heldPointers = useRef(new Map<number, keyof Controls>());
   const [pressed, setPressed] = useState<Controls>(emptyControls);
+  const steering = useRef<{ id: number; x: number; direction: 'left' | 'right' | null } | null>(null);
+  const slotMarkers = useRef<Point[]>([]);
   const controls = useRef(emptyControls());
   const wake = useRef<() => void>(() => {});
   const locked = useRef(paused);
@@ -97,11 +94,16 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
     heldPointers.current.forEach((action) => {
       next[action] = true;
     });
+    if (steering.current) {
+      next.gas = true;
+      if (steering.current.direction) next[steering.current.direction] = true;
+    }
     controls.current = next;
     setPressed(next);
   }, []);
 
   const release = useCallback(() => {
+    steering.current = null;
     heldKeys.current.clear();
     heldPointers.current.clear();
     updateInput();
@@ -227,7 +229,9 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
       }
       const { width, height } = viewport;
       if (width && height) {
-        const ratio = width / height;
+        // Turn the tabletop to use the long edge of a portrait phone.
+        const portrait = height > width;
+        const ratio = portrait ? height / width : width / height;
         const overview = r.phase === 'ready' || r.phase === 'finished';
         // Whole table in the workshop, then ease in and follow the car.
         const fullWidth = Math.max(TABLE_WIDTH, TABLE_HEIGHT * ratio);
@@ -249,7 +253,16 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
         center.x = clampCenter(center.x, viewWidth, TABLE_WIDTH);
         center.y = clampCenter(center.y, viewHeight, TABLE_HEIGHT);
         pen.clearRect(0, 0, canvas.width, canvas.height);
-        drawRace(pen, cached, track, r, { x: center.x - viewWidth / 2, y: center.y - viewHeight / 2, width: viewWidth, height: viewHeight }, canvas.width, canvas.height, trail);
+        const view = { x: center.x - viewWidth / 2, y: center.y - viewHeight / 2, width: viewWidth, height: viewHeight };
+        pen.save();
+        if (portrait) { pen.translate(0, canvas.height); pen.rotate(-Math.PI / 2); }
+        drawRace(pen, cached, track, r, view, portrait ? canvas.height : canvas.width, portrait ? canvas.width : canvas.height, trail);
+        pen.restore();
+        if (workshop) slotMarkers.current = track.slots.map(part => {
+          const point = positionAt(track, part.distance, part.lane);
+          const x = (point.x - view.x) / viewWidth, y = (point.y - 36 - view.y) / viewHeight;
+          return portrait ? { x: y * width, y: (1 - x) * height } : { x: x * width, y: y * height };
+        });
       }
       if (r.phase === 'racing' && !locked.current) frame = requestAnimationFrame(draw);
       else last = 0;
@@ -327,7 +340,7 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
     finished = hud.phase === 'finished';
   return (
     <section
-      className={styles.club}
+      className={scene.stage} data-workshop={workshop || undefined}
       aria-label="玩具车俱乐部"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) pause();
@@ -351,29 +364,38 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
         }
       }}
     >
-      <header className={styles.dashboard}>
-        <div>
-          <h2>书桌巡回赛</h2>
-          <p>{racing || waiting ? '第 ' + hud.lap + ' / ' + LAPS + ' 圈 · ' + (hud.leading ? '领跑' : '追赶中') : '遥控双车 · 三圈决胜'}</p>
-        </div>
-        <div className={styles.telemetry}>
-          <div>
-            <span>用时</span>
-            <strong>{hud.time}</strong>
-          </div>
-          <div>
-            <span>本场地最佳</span>
-            <strong>{best !== null ? timeLabel(best) : '—'}</strong>
-          </div>
-        </div>
-      </header>
-
-      <div className={styles.stage}>
-        <canvas ref={board} tabIndex={0} aria-label="书桌赛道，红色七号车由你控制。方向键或 WASD 驾驶，空格漂移，P 暂停。" />
-        {racing && hud.event && <span className={styles.event}>{hud.event}</span>}
+      <canvas ref={board} tabIndex={0} className={workshop ? styles.workbench : undefined}
+        aria-label="书桌赛道，按住加速，左右拖动切线。方向键或 WASD 驾驶，空格漂移，P 暂停。"
+        onContextMenu={e => e.preventDefault()}
+        onPointerDown={e => {
+          if (e.button !== 0 || paused) return;
+          if (workshop) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const index = slotMarkers.current.findIndex(p => Math.hypot(e.clientX - rect.left - p.x, e.clientY - rect.top - p.y) <= 28);
+            if (index >= 0) setSlot(index);
+          } else if (racing && !steering.current) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            steering.current = { id: e.pointerId, x: e.clientX, direction: null };
+            updateInput();
+          }
+        }}
+        onPointerMove={e => {
+          const held = steering.current;
+          if (held?.id !== e.pointerId) return;
+          const dx = e.clientX - held.x;
+          const direction = Math.abs(dx) < 12 ? null : dx < 0 ? 'left' : 'right';
+          if (held.direction !== direction) { held.direction = direction; updateInput(); }
+        }}
+        onLostPointerCapture={e => {
+          if (steering.current?.id === e.pointerId) { steering.current = null; updateInput(); }
+        }}/>
+      {racing && <>
+        <div className={scene.hud}><span className={scene.reading}>{hud.lap} / {LAPS} 圈 · {hud.leading ? '领跑' : '追赶'} · {hud.time}</span>
+          <Button aria-label="暂停" icon={<Icon name="pause"/>} onClick={pause}/></div>
+        {hud.event && <span className={scene.notice}>{hud.event}</span>}
+      </>}
         {waiting && (
-          <div className={styles.overlay}>
-            <div className={styles.result}>
+          <div className={scene.sheet}>
               <h3>比赛暂停</h3>
               <div className={styles.actions}>
                 <Button variant="primary" onClick={() => start(true)} disabled={paused}>
@@ -381,12 +403,10 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
                 </Button>
                 <Button onClick={garage}>返回改装台</Button>
               </div>
-            </div>
           </div>
         )}
         {finished && (
-          <div className={styles.overlay}>
-            <div className={styles.result} role="status">
+          <div className={scene.sheet} role="status">
               <h3>{hud.won ? '率先冲线！' : '三圈完赛'}</h3>
               <strong className={styles.finishTime}>{hud.time}</strong>
               <p>
@@ -399,20 +419,18 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
                 </Button>
                 <Button onClick={garage}>改装赛道</Button>
               </div>
-            </div>
           </div>
         )}
-      </div>
 
-      {(racing || waiting) && (
-        <div className={styles.pads} role="group" aria-label="遥控器">
-          {pads.map(({ key, label }) => (
+      {racing && (
+        <div className={scene.controls} role="group" aria-label="遥控器">
+          {(['brake', 'drift'] as const).map(key => (
             <Button
               key={key}
               data-drive=""
               aria-pressed={pressed[key]}
               disabled={!racing || paused}
-              variant={key === 'gas' ? 'primary' : 'outline'}
+              variant="outline"
               size="lg"
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => {
@@ -447,7 +465,7 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
                 if (heldPointers.current.delete(-1)) updateInput();
               }}
             >
-              {label}
+              {key === 'drift' ? '漂移' : '刹车'}
             </Button>
           ))}
         </div>
@@ -520,36 +538,18 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
             </div>
           </div>
           {message && <p role="status">{message}</p>}
+          <Button variant="primary" disabled={paused} onClick={() => start()}>开始比赛</Button>
         </div>
       )}
 
-      <footer className={styles.footer}>
-        <p>
-          {workshop ? (
-            '三个位置各选一个零件，改装会自动保存。'
-          ) : (
-            <>
-              <span className={styles.keys}>↑ 油门 · ↓ 刹车 · ← → 切线 · 空格漂移</span>
-              <span className={styles.touchHint}>按住油门，左右切线。转向时按住漂移，松开冲刺。</span>
-            </>
-          )}
-        </p>
-        <div className={styles.actions}>
-          {racing ? (
-            <Button onClick={pause}>暂停</Button>
-          ) : (
-            !waiting &&
-            !finished && (
-              <>
-                {!workshop && <Button onClick={garage}>改装赛道</Button>}
-                <Button variant="primary" disabled={paused} onClick={() => start()}>
-                  开始比赛
-                </Button>
-              </>
-            )
-          )}
-        </div>
-      </footer>
+      {!racing && !waiting && !finished && !workshop && <div className={scene.sheet}>
+        <h2>书桌巡回赛</h2>
+        <p><span className={styles.touchHint}>按住赛道加速，左右拖动切线。另一只手按漂移，松开冲刺。</span>
+          <span className={styles.keys}>方向键驾驶，空格漂移，P 暂停。</span></p>
+        {best !== null && <small>本场地最佳 {timeLabel(best)}</small>}
+        <div className={scene.actions}><Button variant="primary" disabled={paused} onClick={() => start()}>开始比赛</Button>
+          <Button onClick={garage}>改装赛道</Button></div>
+      </div>}
     </section>
   );
 }

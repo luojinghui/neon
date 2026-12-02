@@ -1,14 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { GameLeaderboardModal } from './components/GameLeaderboardModal';
-import type { RankedGameId } from './types';
+import type { EmbeddedGameProps, RankedGameId } from './types';
 import styles from './games-hub.module.css';
 
 export function SoloGameShell({
@@ -53,7 +52,7 @@ export function SoloGameShell({
         }
       />
       <main className={`app-content-width ${playfield ? styles.soloMainPlayfield : styles.soloMain}`}>
-        <Card
+        <div
           className={
             playfield === 'square'
               ? `${styles.soloCard} ${styles.soloCardSquare}`
@@ -64,8 +63,8 @@ export function SoloGameShell({
                   : styles.soloCard
           }
         >
-          {children}
-        </Card>
+          {gameId && isValidElement<EmbeddedGameProps>(children) ? cloneElement(children, { paused: boardOpen }) : children}
+        </div>
       </main>
       {gameId ? (
         <GameLeaderboardModal open={boardOpen} gameId={gameId} onClose={() => setBoardOpen(false)} />

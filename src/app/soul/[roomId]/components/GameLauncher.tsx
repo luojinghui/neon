@@ -42,7 +42,7 @@ export function GameChoicePicker({
           variant="ghost"
           key={choice.value}
           type="button"
-          aria-pressed={value === choice.value}
+          aria-label={`出${choice.label}`} aria-pressed={value === choice.value}
           onClick={() => onChange(choice.value)}
           disabled={disabled}
           className="flex min-w-0 flex-col items-center gap-1.5 px-2 py-3 text-sm"
@@ -68,12 +68,12 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
   const disabled = pending || !connected || isSending;
   const wordLength = Array.from(word.trim()).length;
 
-  const submit = async () => {
+  const submit = async (hand?: GameChoice) => {
     if (disabled || pendingRef.current) return;
     let input: GameCreateInput;
     if (kind === 'rps') {
-      if (!choice) { setError('先选一个手势吧。'); return; }
-      input = { kind: 'rps', choice };
+      if (!hand) return;
+      input = { kind: 'rps', choice: hand };
     } else {
       if (wordLength < 2 || wordLength > 12) { setError('谜底需要 2–12 个字。'); return; }
       if (!strokes.length) { setError('先画几笔，再邀请大家来猜吧。'); return; }
@@ -95,7 +95,7 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
 
   return (
     <Modal
-      className="soul-game-modal"
+      className={kind === 'draw' ? 'soul-game-modal soul-game-board' : 'soul-game-modal'}
       title={kind === 'rps' ? '✊ 猜拳' : '🎨 你画我猜'}
       open
       onCancel={onClose}
@@ -109,7 +109,7 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
     >
       <div className="space-y-4 pt-1 text-sm text-foreground">
         {kind === 'rps' ? (
-          <GameChoicePicker value={choice} onChange={setChoice} disabled={disabled} />
+          <GameChoicePicker value={choice} onChange={hand => { setChoice(hand); void submit(hand); }} disabled={disabled} />
         ) : (
           <>
             <div className="space-y-2">
@@ -126,22 +126,7 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
                 placeholder="输入谜底"
                 className="w-full"
               />
-              <div className="flex flex-wrap gap-1.5">
-                {WORDS.map((suggestion) => (
-                  <Button
-                    size="sm"
-                    aria-pressed={word === suggestion}
-                    variant="ghost"
-                    key={suggestion}
-                    type="button"
-                    onClick={() => setWord(suggestion)}
-                    disabled={disabled}
-                    className="px-2.5 py-1 text-xs"
-                  >
-                    {suggestion}
-                  </Button>
-                ))}
-              </div>
+              <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setWord(WORDS[(WORDS.indexOf(word) + 1) % WORDS.length])}>换个谜底</Button>
             </div>
             <DrawingCanvas strokes={strokes} onChange={setStrokes} disabled={disabled} />
           </>
@@ -152,20 +137,19 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
             {!connected ? '连接已断开' : error}
           </p>
         )}
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" type="button" disabled={pending} onClick={onClose}>取消</Button>
+        {kind === 'draw' && <div className="flex justify-end gap-2">
           <Button
             variant="primary"
             type="button"
             loading={pending}
             icon={<Icon name="arrow-right" />}
             onClick={() => void submit()}
-            disabled={disabled || (kind === 'rps' ? !choice : !strokes.length || wordLength < 2)}
+            disabled={disabled || !strokes.length || wordLength < 2}
             className={primaryButtonClass}
           >
-            {kind === 'rps' ? '出拳' : '发起'}
+            发起猜画
           </Button>
-        </div>
+        </div>}
       </div>
     </Modal>
   );
@@ -227,7 +211,7 @@ export function GameLauncher() {
   const arcadeGrid = (
     <div className={styles.gameGrid} role="group" aria-label="星游">
       {GAMES_CATALOG.map((game) => (
-        <button
+        <Button variant="outline"
           key={game.id}
           type="button"
           className={styles.gameTile}
@@ -237,7 +221,7 @@ export function GameLauncher() {
             <GameCover id={game.id} />
           </span>
           <span className={styles.gameTileTitle}>{game.title}</span>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -245,7 +229,7 @@ export function GameLauncher() {
   const partyGrid = (
     <div className={styles.gameGrid} role="group" aria-label="一起玩">
       {PARTY_GAMES_CATALOG.map((game) => (
-        <button
+        <Button variant="outline"
           key={game.id}
           type="button"
           className={styles.partyTile}
@@ -256,7 +240,7 @@ export function GameLauncher() {
             {game.id === 'dice' && pending ? <Icon name="loading" /> : game.emoji}
           </span>
           <span className={styles.partyName}>{game.title}</span>
-        </button>
+        </Button>
       ))}
     </div>
   );

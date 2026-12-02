@@ -183,7 +183,7 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
 
   const anyFits = game.pieces.some((piece) => piece && fitsAnywhere(game.board, piece));
 
-  return <div className={shared.stage}>
+  return <div className={shared.stage} data-board-game="blocks">
     <div className={shared.bar}>
       <div className={shared.stats}>
         <Stat label="得分" value={game.score} highlight />
@@ -196,13 +196,13 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
     </div>
     <RulesPanel open={rulesOpen} rules={RULES} />
 
-    <div className={styles.frame}>
+    <div className={styles.frame} data-board-frame>
       <div ref={boardRef} className={styles.board} role="grid" aria-label="8×8 棋盘" onPointerLeave={() => setHover(null)}>
         {game.board.map((line, row) => line.map((tone, col) => {
           const cell = row * SIZE + col;
           const ghostTone = preview.cells.has(cell) ? activePiece?.tone : undefined;
           const clearTone = clearing[cell];
-          return <button
+          return <Button data-ui-surface variant="ghost"
             key={cell}
             type="button"
             role="gridcell"
@@ -217,7 +217,7 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
             {tone > 0 && <span className={styles.block} data-tone={tone} data-clear={preview.clears.has(cell) || undefined} />}
             {!tone && ghostTone && <span className={styles.block} data-tone={ghostTone} data-ghost data-clear={preview.clears.has(cell) || undefined} />}
             {clearTone && <span className={styles.block} data-tone={clearTone} data-vanish />}
-          </button>;
+          </Button>;
         }))}
         {feedback && <div key={feedback.id} className={styles.feedback} aria-live="polite">
           <span className={styles.gain}>{feedback.text}</span>
@@ -240,7 +240,7 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
 
     <div className={styles.tray} role="group" aria-label="候选方块">
       {game.pieces.map((piece, index) => <div key={piece?.key || `empty-${index}`} className={styles.traySlot}>
-        {piece && <button
+        {piece && <Button data-ui-surface variant="ghost"
           type="button"
           className={styles.trayPiece}
           aria-label={`方块 ${index + 1}，${piece.cells.length} 格${selected === index ? '，已选中' : ''}`}
@@ -255,7 +255,7 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
           onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected((current) => (current === index ? null : index)); } }}
         >
           <PieceView piece={piece} cell={Math.max(shapeSize(piece).rows, shapeSize(piece).cols) >= 5 ? 19 : 24} />
-        </button>}
+        </Button>}
       </div>)}
     </div>
     <div className={styles.trayActions}>

@@ -8,6 +8,7 @@ import type { EmbeddedGameProps } from '../types';
 import { draw } from './paint';
 import { encodeRun, readChallenge } from './ghost';
 import { advance, clearControls, FINISH, formatTime, makeRace, releaseJump, SCALE, section, STEP, type GhostSample, type Race } from './race';
+import scene from '../components/race-stage.module.css';
 import styles from './downhill.module.css';
 
 const RECORD_KEY = 'neon:downhill-best-v1';
@@ -244,18 +245,18 @@ export default function DownhillGame({ paused = false, onStatusChange }: Embedde
     else release(event.code);
   }
 
-  function pointerDown(e: PointerEvent<HTMLButtonElement>, action: Input) {
+  function pointerDown(e: PointerEvent<HTMLElement>, action: Input) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     press('pointer-' + e.pointerId, action);
   }
 
-  function control(action: Input, label: string, key: string) {
+  function control(action: 'left' | 'right', label: string, key: string) {
     return (
       <Button
         size="lg"
-        variant={action === 'duck' ? 'primary' : 'outline'}
+        variant="outline"
         disabled={!active}
         data-control={action}
         onPointerDown={(e) => pointerDown(e, action)}
@@ -292,7 +293,7 @@ export default function DownhillGame({ paused = false, onStatusChange }: Embedde
   const summary = finished ? (targetTime !== null ? ghostResult : view.ahead ? '你先到了冰棍摊！' : '抵达冰棍摊！') : view.phase === 'paused' ? '骑行暂停' : view.cue;
   return (
     <section
-      className={styles.game}
+      className={scene.stage}
       ref={root}
       aria-label="山顶放学啦"
       onKeyDown={(e) => keyboard(e, true)}
@@ -301,91 +302,40 @@ export default function DownhillGame({ paused = false, onStatusChange }: Embedde
         if (!root.current?.contains(e.relatedTarget as Node | null)) pause();
       }}
     >
-      <div className={styles.instrument}>
-        <div className={styles.itinerary}>
-          <span className={styles.location}>
-            <Icon name="environment" size="sm" />
-            {view.phase === 'ready' ? '山顶小学 → 冰棍摊' : view.place}
-          </span>
-          <progress className={styles.progress} aria-label="赛程进度" value={view.progress} max={1} />
-        </div>
-        <div className={styles.gauge}>
-          <strong>{active || view.phase === 'paused' ? view.speed : 0}</strong>
-          <span>km/h</span>
-        </div>
-        <div className={styles.timer}>
-          <Icon name="history" size="sm" />
-          <strong>{formatTime(view.time)}</strong>
-        </div>
-      </div>
-      {targetTime !== null && (
-        <p className={styles.target}>
-          <Icon name="team" size="sm" />
-          好友影子挑战 · 目标 {formatTime(targetTime)}
-        </p>
-      )}
-      <div className={styles.scene}>
-        <canvas ref={canvas} tabIndex={0} aria-label="山坡赛道，橘色头盔的滑板车是你" aria-describedby={helpId}>
-          山顶小学通往冰棍摊的滑板车赛道。
-        </canvas>
-        {summary && (
-          <div className={styles.notice} role="status" key={summary}>
-            {summary}
+      <canvas ref={canvas} tabIndex={0} aria-label="山坡赛道，按住压身，松开起跳" aria-describedby={active ? undefined : helpId}
+        onPointerDown={e => { if (active) pointerDown(e, 'duck'); }}
+        onPointerUp={e => release('pointer-' + e.pointerId)}
+        onPointerCancel={e => release('pointer-' + e.pointerId, true)}
+        onLostPointerCapture={e => release('pointer-' + e.pointerId, true)}
+        onContextMenu={e => e.preventDefault()}/>
+      {active ? <>
+        <div className={scene.hud}>
+          <div className={scene.reading}>{view.place} · {view.speed} km/h
+            <progress className={styles.progress} aria-label="赛程进度" value={view.progress} max={1}/>
           </div>
-        )}
-      </div>
-      <div className={styles.dashboard}>
-        <div className={styles.description}>
-          <strong>{finished ? formatTime(view.time) + (newBest ? ' · 个人新纪录' : ' · 完赛') : targetTime !== null ? '追上好友的影子' : '抢在黄头盔同学前到达'}</strong>
-          <p id={helpId}>
-            {finished ? (
-              '屋顶捷径 ' + view.routes + ' 次 · 顺滑落地 ' + view.landings + ' 次'
-            ) : (
-              <>
-                <span className={styles.keyboardTip}>按住空格或 ↓ 压身，松开起跳。空中用 ← → 调姿。</span>
-                <span className={styles.touchTip}>按住「压身 / 起跳」，松开飞跃。用左侧两键调整车头。</span>
-                在黄色路牌处起跳能抄屋顶捷径。
-              </>
-            )}
-          </p>
+          <div className={scene.group}><span className={scene.reading}>{formatTime(view.time)}</span>
+            <Button aria-label="暂停" icon={<Icon name="pause"/>} onClick={pause}/></div>
         </div>
-        {active ? (
-          <Button onClick={pause} icon={<Icon name="pause" />}>
-            暂停
-          </Button>
-        ) : (
-          <Button variant="primary" disabled={paused} onClick={start} icon={<Icon name={finished ? 'redo' : 'caret-right-filled'} />}>
+        {summary && <div className={scene.notice} role="status">{summary}</div>}
+        <div className={scene.controls} role="group" aria-label="空中调姿">
+          {control('left', '抬车头', '←')}{control('right', '压车头', '→')}
+        </div>
+      </> : <div className={scene.sheet}>
+        <h2>{finished ? summary : view.phase === 'paused' ? '骑行暂停' : '山顶小学 → 冰棍摊'}</h2>
+        <p id={helpId}>{finished ? formatTime(view.time) + (newBest ? ' · 个人新纪录' : ' · 完赛') :
+          <><span className={styles.keyboardTip}>空格压身，松开起跳，← → 调姿。</span><span className={styles.touchTip}>按住山坡压身，松开起跳。空中轻按两侧调姿。</span></>}</p>
+        {finished && <small>屋顶捷径 {view.routes} 次 · 顺滑落地 {view.landings} 次</small>}
+        {targetTime !== null && <small>好友影子 · {formatTime(targetTime)}</small>}
+        {best !== null && !finished && <small>个人纪录 {formatTime(best)}</small>}
+        <div className={scene.actions}>
+          <Button variant="primary" disabled={paused} onClick={start} icon={<Icon name={finished ? 'redo' : 'caret-right-filled'}/>}>
             {finished ? '再跑一趟' : view.phase === 'paused' ? '继续骑行' : '出发'}
           </Button>
-        )}
-      </div>
-      {finished && (
-        <div className={styles.share}>
-          <Button onClick={shareRun} icon={<Icon name="link" size="sm" />}>
-            复制挑战链接
-          </Button>
-          {shareUrl && (
-            <>
-              <span role="status">{copied ? '已复制，发给朋友就能和你的影子比赛。' : '选中下方链接，复制给朋友。'}</span>
-              <TextInput aria-label="好友挑战链接" readOnly value={shareUrl} onFocus={(e) => e.currentTarget.select()} />
-            </>
-          )}
+          {finished && <Button onClick={shareRun} icon={<Icon name="link"/>}>复制挑战链接</Button>}
         </div>
-      )}
-      <div className={styles.controls} role="group" aria-label="骑行操作">
-        {control('left', '抬车头', '←')}
-        {control('right', '压车头', '→')}
-        {control('duck', '压身 / 起跳', '空格')}
-      </div>
-      <div className={styles.footer}>
-        <span>
-          <Icon name="trophy" size="sm" />
-          个人纪录 {best === null ? '—' : formatTime(best)}
-        </span>
-        <span>
-          {view.distance} / {Math.floor(FINISH / SCALE)} m
-        </span>
-      </div>
+        {finished && shareUrl && (copied ? <small role="status">已复制挑战链接</small> :
+          <TextInput aria-label="好友挑战链接" readOnly value={shareUrl} onFocus={e => e.currentTarget.select()}/>)}
+      </div>}
     </section>
   );
 }

@@ -97,3 +97,29 @@
 @media (prefers-reduced-motion: reduce) {
   .rules, .result, .resultCard { animation: none; }
 }
+
+@media (max-width: 640px), (pointer: coarse) and (max-height: 640px) {
+  .stage {
+    width: min(100%, 30rem);
+    min-height: var(--game-height, auto);
+    margin-inline: auto;
+    justify-content: center;
+    padding: .5rem;
+    gap: .5rem;
+  }
+  .stats { flex-wrap: wrap; }
+  .stat { flex-direction: row; align-items: baseline; gap: .35rem; padding: .25rem .5rem; }
+}
+
+@media (orientation: landscape) and (max-height: 640px) and (pointer: coarse) {
+  .stage[data-board-game] {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, min(48%, calc(var(--game-height) - 1rem))) minmax(0, 25rem);
+    grid-auto-rows: max-content;
+    align-content: safe center;
+    column-gap: 1rem;
+  }
+  .stage[data-board-game] > * { grid-column: 2; }
+  .stage[data-board-game] > [data-board-frame] { grid-column: 1; grid-row: 1 / span 8; align-self: center; }
+}

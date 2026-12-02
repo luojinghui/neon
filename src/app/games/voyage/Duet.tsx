@@ -59,7 +59,7 @@ export default function Duet({ game, paused, onStatusChange }: EmbeddedGameProps
   return <Console game={game} station={game === 'radio' ? '双人盲选' : '双人协作'}
     meter={<div className={styles.meter}><span>{session ? session.seat ? '频道 B' : '频道 A' : '双人联机'}</span><Steps current={step} total={3}/></div>}
     display={repair ? <Scope session={repair}/> : <div className={styles.receiver}>
-      <Poster game={game} dial={Math.min(6, step * 2 + 1)}/>
+      {(!session || !radio) && <Poster game={game} backdrop={false} dial={Math.min(6, step * 2 + 1)}/>}
       <div className={styles.frequency}><span>{game === 'radio' ? `FM　${(87.6 + step * 3.4).toFixed(1)}` : 'LUNA　03'}</span>
         <div className={styles.wave} aria-hidden="true">{Array.from({ length: 27 }, (_, index) => <i key={index} style={{ height: `${20 + Math.abs(Math.sin(index * 0.87 + step) * Math.cos(index / 9)) * 80}%` }}/>)}</div></div>
     </div>}>
@@ -78,7 +78,7 @@ export default function Duet({ game, paused, onStatusChange }: EmbeddedGameProps
       {repair && (repair.done ? <><h2>{repair.lives ? '月背已复电' : '保险丝已熔断'}</h2><p>修复模块 {repair.round} / 3</p></>
         : !repair.paired ? <><h2>等待译码员</h2><p>把频道发给搭档，分头上岗。</p></>
         : repair.seat === 0 ? <>
-          <div className={styles.line}><h2>连接端口</h2><span className={styles.chip}>保险丝 × {repair.lives}</span></div>
+          <h2>连接端口</h2>
           <Button disabled={disabled || repair.sent} icon={<Icon name="send"/>} onClick={() => action('signal')}>{repair.sent ? '信号已发出' : '发送面板信号'}</Button>
           <p role="status">{repair.reply === null ? '等待搭档回传端口' : `搭档建议接入 ${ports[repair.reply]} 口`}</p>
           <div className={styles.ports}>{ports.map((port, index) => <Button key={port} icon={<Jack index={index}/>} disabled={disabled} aria-label={`连接 ${port} 口`} onClick={() => action('connect', index)}>{port}</Button>)}</div>

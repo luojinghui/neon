@@ -25,14 +25,15 @@ function MountainRun({ cargo, road, paused, finish }: SessionProps & { cargo: Ca
   const message = s.feedbackTime > 0 ? s.feedback : s.speed > limit + 5 ? '前方颠簸，松油门护住后备箱' : cargo === 'camera' ? '靠近相机标牌时，加速到 66 以上' : '观察前方坡形，平缓路段可以加速';
   return <div className={styles.play}>
     <Metrics items={[[orders[cargo].name, Math.round(s.integrity) + '%'], ['车速', Math.round(s.speed)], [cargo === 'camera' ? '取景' : '用时', cargo === 'camera' ? s.photos + ' / 2' : s.time.toFixed(1) + ' s'], ['剩余路程', Math.ceil(length - s.position) + ' m']]}/>
-    <Stage label={`${roads[road].name}，剩余 ${Math.ceil(length - s.position)} 米`}>
-      <rect width="480" height="240" fill="#edc49f"/><circle cx="377" cy="53" r="32" fill="#ffe9b3"/>
+    <div className={styles.field}>
+    <Stage rotate={false} label={`${roads[road].name}，剩余 ${Math.ceil(length - s.position)} 米`}>
+      <rect x="-500" y="-700" width="1480" height="1100" fill="#edc49f"/><circle cx="377" cy="53" r="32" fill="#ffe9b3"/>
       <path d="m0 91 52-27 37 14 48-47 29 17 21-7 45 39 42-29 19 12 56-43 46 33 19-7 66 31v80H0Z" fill="#96979d"/>
       <path d="m96 78 41-47 29 17-14-3-12 5-6-8-17 24Zm220-31 33-27 25 18-20-5-7 3-5-4Z" fill={ink.cream}/>
       <path d="m0 130 68-32 38 13 61-33 46 25 41-13 48 21 75-41 50 28 53-15v77H0Z" fill="#688c87"/>
       <path d="M0 145q76-39 145-13t134-1 123-6 78-9v79H0Z" fill={ink.leaf}/>
       {Array.from({length: 17}, (_,i) => <Pine key={i} x={i*34 - (s.position*.32 % 34)} y={147 + (i%3)*3} scale={.55 + (i%4)*.14}/>)}
-      <polygon points={`-8,245 ${line} 488,245`} fill={ink.rock}/>
+      <polygon points={`-8,800 ${line} 488,800`} fill={ink.rock}/>
       <polyline points={line} fill="none" stroke={ink.sand} strokeWidth="11"/><polyline points={line} fill="none" stroke={ink.navy} strokeWidth="6"/>
       {Array.from({length: 8}, (_, i) => {
         const world = (Math.floor(offset / 75) + i) * 75, x = world - offset, y = yAt(world);
@@ -45,9 +46,9 @@ function MountainRun({ cargo, road, paused, finish }: SessionProps & { cargo: Ca
       })}
       <Wagon x={carX} y={yAt(s.position) - 4} cargo={cargo} angle={angle}/>
     </Stage>
+      <Pedal label="按住赛道加速，松开减速" pressed={s.throttle} paused={paused} change={v => { s.throttle = v; }} />
+    </div>
     <Message>{message}</Message>
-    <div className={styles.controlRow}><Pedal label="油门" pressed={s.throttle} paused={paused} change={v => { s.throttle = v; }} />
-      <span className={styles.hint}>按住空格或按钮加速，松开减速</span></div>
   </div>;
 }
 export function Rally(props: SessionProps) {

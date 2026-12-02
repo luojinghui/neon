@@ -8,7 +8,6 @@ import { moveRover, newRoom, rooms, roomWidth, type Direction, type RoverState }
 import { ink, TopCar } from './Scenery';
 import styles from './drives.module.css';
 
-const pad: [Direction, string, string][] = [['up','↑','向上'], ['left','←','向左'], ['down','↓','向下'], ['right','→','向右']];
 const keys: Record<string, Direction> = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
 const rotations = { up: -90, down: 90, left: 180, right: 0 };
 function RoomTile({ tile, bridged }: { tile: string; bridged: boolean }) {
@@ -26,14 +25,19 @@ export function Rover({ paused, finish }: SessionProps) {
   const [trail, setTrail] = useState<RoverState[]>(() => [newRoom()]);
   const s = trail[trail.length - 1], room = rooms[s.index];
   const padFocus = useRef<HTMLButtonElement>(null);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
   const nextFocus = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!paused) (s.cleared ? nextFocus : padFocus).current?.focus({ preventScroll: true });
   }, [paused, s.cleared, s.index]);
   const move = (dir: Direction) => {
     if (paused) return;
+    // The top-down room turns counterclockwise on a portrait display.
+    const turned = !!padFocus.current?.parentElement?.querySelector('svg[data-turned]');
+    const screenToRoom: Record<Direction, Direction> = { up: 'right', down: 'left', left: 'up', right: 'down' };
+    const heading = turned ? screenToRoom[dir] : dir;
     setTrail(prev => {
-      const current = prev[prev.length - 1], next = moveRover(current, dir);
+      const current = prev[prev.length - 1], next = moveRover(current, heading);
       return next === current ? prev : [...prev, next];
     });
   };
@@ -50,9 +54,9 @@ export function Rover({ paused, finish }: SessionProps) {
   };
   return <div className={styles.play} onKeyDown={keyboard}>
     <Metrics items={[[room.name, `房间 ${s.index + 1} / 3`], ['行驶步数', s.previousSteps + s.steps], ['找回网球', s.index + Number(s.cleared)]]}/>
-    <Stage label={`${room.name}，遥控车在第 ${Math.floor(s.car / roomWidth) + 1} 行、第 ${s.car % roomWidth + 1} 列。`}>
-      <rect width="480" height="240" fill={ink.ochre}/>
-      {Array.from({length: 12}, (_,i) => <g key={i}><path d={`M0 ${i*22}h480 m-80 0v22m-150-22v22m-160-22v22`} fill="none" stroke={ink.rock} opacity=".45"/><path d={`M${(i*43)%300} ${i*22+9}q34-3 72 0`} stroke={ink.sand} fill="none"/></g>)}
+    <div className={styles.field}><Stage room label={`${room.name}，遥控车在第 ${Math.floor(s.car / roomWidth) + 1} 行、第 ${s.car % roomWidth + 1} 列。`}>
+      <rect x="-640" y="-640" width="1760" height="1520" fill={ink.ochre}/>
+      {Array.from({length: 12}, (_,i) => <g key={i}><path d={`M-240 ${i*22}h960 m-80 0v22m-150-22v22m-160-22v22`} fill="none" stroke={ink.rock} opacity=".45"/><path d={`M${(i*43)%300} ${i*22+9}q34-3 72 0`} stroke={ink.sand} fill="none"/></g>)}
       <rect x="38" y="14" width="404" height="212" rx="7" fill={ink.rock} opacity=".5"/>
       <rect x="40" y="10" width="400" height="211" rx="6" fill={ink.teal}/><rect x="45" y="15" width="390" height="201" rx="4" fill={ink.sand} stroke={ink.foam} strokeWidth="2" strokeDasharray="4 3"/>
       {room.map.map((row, y) => Array.from(row, (tile,x) => {
@@ -63,12 +67,32 @@ export function Rover({ paused, finish }: SessionProps) {
           {s.slipper === idx && <g transform="rotate(-15)"><path d="M-16-3q0-7 8-7H8q11 0 10 9T6 10H-8q-11 0-8-13Z" fill={ink.teal} stroke={ink.navy} strokeWidth="1.4"/><path d="M0-9q-5 9 0 18l12-1q9-9 0-16Z" fill={ink.glass}/><path d="M3-7q-3 7 0 14" stroke={ink.cream} fill="none"/></g>}
         </g>;
       }))}
-      <TopCar x={64 + s.car % roomWidth * 44} y={37 + Math.floor(s.car / roomWidth) * 39} angle={rotations[s.heading]} paint={ink.coral}/>
+      <g data-rover><TopCar x={64 + s.car % roomWidth * 44} y={37 + Math.floor(s.car / roomWidth) * 39} angle={rotations[s.heading]} paint={ink.coral}/></g>
     </Stage>
-    <Message>{s.cleared ? '找到网球了！' : s.message || (s.index === 1 ? '开上银色扫地机，搭车穿过家具。' : '把蓝拖鞋推入深色缺口，开到黄色网球旁。')}</Message>
+      <Button ref={padFocus} aria-label="轻点车旁、滑动地毯或用方向键开车" variant="ghost" data-ui-surface className={styles.pedal}
+        disabled={paused || s.cleared} onPointerDown={e => {
+          if (e.button !== 0 || !e.isPrimary) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        }} onPointerUp={e => {
+          const start = swipe.current;
+          if (!start || e.pointerId !== start.id) return;
+          swipe.current = null;
+          let dx = e.clientX - start.x, dy = e.clientY - start.y;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) {
+            const car = e.currentTarget.parentElement?.querySelector('[data-rover]')?.getBoundingClientRect();
+            if (!car) return;
+            dx = e.clientX - (car.left + car.width / 2);
+            dy = e.clientY - (car.top + car.height / 2);
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+          }
+          const horizontal = dx < 0 ? 'left' : 'right';
+          const vertical = dy < 0 ? 'up' : 'down';
+          move(Math.abs(dx) > Math.abs(dy) ? horizontal : vertical);
+        }} onLostPointerCapture={() => { swipe.current = null; }} />
+    </div>
+    <Message>{s.cleared ? '找到网球了！' : s.message || (s.index === 1 ? '开上银色扫地机，搭车穿过家具。' : '滑动地毯推拖鞋过沟，开到网球处。')}</Message>
     <div className={styles.roverControls}>
-      <div className={styles.dpad} aria-label="遥控方向">{pad.map(([dir, glyph, label], i) =>
-        <Button key={dir} ref={i === 0 ? padFocus : undefined} aria-label={label} disabled={paused || s.cleared} onClick={() => move(dir)}>{glyph}</Button>)}</div>
       <div className={styles.actions}>{s.cleared ? <Button ref={nextFocus} variant="primary" onClick={next}>{s.index === rooms.length - 1 ? '完成远征' : '进入下一间'}</Button> : <>
         <Button size="sm" icon={<Icon name="undo"/>} disabled={trail.length === 1 || paused} onClick={() => {
           setTrail(t => t.slice(0, -1)); padFocus.current?.focus();
@@ -77,6 +101,6 @@ export function Rover({ paused, finish }: SessionProps) {
           setTrail([newRoom(s.index, s.previousSteps)]); padFocus.current?.focus();
         }}>重置房间</Button></>}</div>
     </div>
-    <p className={styles.hint}>方向键或 WASD 驾驶，也可以轻点遥控方向。</p>
+
   </div>;
 }

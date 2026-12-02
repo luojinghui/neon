@@ -142,7 +142,7 @@ export function ArenaGame({
 
   // Detect mobile portrait vs desktop landscape
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 640px)');
+    const mq = window.matchMedia('(max-width: 640px), (pointer: coarse)');
     const sync = () => setIsMobileLayout(mq.matches);
     sync();
     mq.addEventListener('change', sync);
@@ -264,6 +264,7 @@ export function ArenaGame({
     joystickRef.current.moveX = 0;
     joystickRef.current.moveY = 0;
     engine.start();
+    canvasRef.current?.focus({ preventScroll: true });
     syncSnapshot();
   }, [syncSnapshot]);
 
@@ -291,7 +292,9 @@ export function ArenaGame({
   // Keyboard bindings (desktop)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (pausedRef.current) return;
       const target = e.target as HTMLElement | null;
+      if (target?.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -634,6 +637,8 @@ export function ArenaGame({
           onPointerDown={onCanvasPointerDown}
           onPointerMove={onCanvasPointerMove}
           onPointerUp={onCanvasPointerUp}
+          tabIndex={0} aria-label="霓虹特工战场"
+          onLostPointerCapture={onCanvasPointerUp}
           onPointerCancel={onCanvasPointerUp}
           onPointerLeave={onCanvasPointerLeave}
           onContextMenu={(e) => e.preventDefault()}
@@ -642,68 +647,18 @@ export function ArenaGame({
         {/* Mobile portrait touch controls */}
         {snap.phase === 'playing' ? (
           <div className={styles.touchControls}>
-            <div className={styles.touchHintLeft}>拖动左侧移动</div>
+
             <div className={styles.touchPadGroup}>
-              <button
-                type="button"
-                className={`${styles.touchActionBtn} ${styles.touchItem2} ${
-                  snap.items[1].ratio >= 1 ? styles.touchActionBtnReady : ''
-                }`}
-                aria-label={`释放 ${item1Meta.name}`}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  handleItem(1);
-                }}
-              >
-                {snap.items[1].ratio < 1 ? (
-                  <span
-                    className={styles.touchCooldownMask}
-                    style={{ height: `${Math.round((1 - snap.items[1].ratio) * 100)}%` }}
-                  />
-                ) : null}
-                <Icon name={getItemIcon(snap.items[1].id)} size="sm" />
-                <span className={styles.touchBtnLabel}>{item1Meta.shortName}</span>
-              </button>
-
-              <button
-                type="button"
-                className={`${styles.touchActionBtn} ${styles.touchItem1} ${
-                  snap.items[0].ratio >= 1 ? styles.touchActionBtnReady : ''
-                }`}
-                aria-label={`释放 ${item0Meta.name}`}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  handleItem(0);
-                }}
-              >
-                {snap.items[0].ratio < 1 ? (
-                  <span
-                    className={styles.touchCooldownMask}
-                    style={{ height: `${Math.round((1 - snap.items[0].ratio) * 100)}%` }}
-                  />
-                ) : null}
-                <Icon name={getItemIcon(snap.items[0].id)} size="sm" />
-                <span className={styles.touchBtnLabel}>{item0Meta.shortName}</span>
-              </button>
-
-              <button
-                type="button"
-                className={`${styles.touchActionBtn} ${styles.touchDashBtn}`}
-                aria-label="冲刺闪避"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  handleDash();
-                }}
-              >
-                {snap.dashRatio < 1 ? (
-                  <span
-                    className={styles.touchCooldownMask}
-                    style={{ height: `${Math.round((1 - snap.dashRatio) * 100)}%` }}
-                  />
-                ) : null}
-                <Icon name="rocket" size="md" />
-                <span className={styles.touchBtnLabel}>冲刺</span>
-              </button>
+              {([1, 0] as const).map(slot => {
+                const item = snap.items[slot], meta = ITEM_CATALOG[item.id];
+                return <Button key={slot} className={styles.touchActionBtn}
+                  disabled={item.ratio < 1 || paused} aria-label={`释放 ${meta.name}`}
+                  onClick={() => handleItem(slot)} icon={<Icon name={getItemIcon(item.id)}/>}>
+                  {meta.shortName}
+                </Button>;
+              })}
+              <Button variant="primary" className={styles.touchDashBtn} aria-label="冲刺闪避"
+                disabled={snap.dashRatio < 1 || paused} onClick={handleDash} icon={<Icon name="rocket"/>}>冲刺</Button>
             </div>
           </div>
         ) : null}
@@ -713,27 +668,7 @@ export function ArenaGame({
           <div className={styles.overlay}>
             <div className={styles.overlayCard}>
               <h2 className={styles.overlayTitle}>霓虹特工</h2>
-              <p className={styles.overlayDesc}>
-                走位躲避预警激光与弹幕，善用无敌冲刺与主动道具反杀全场。
-              </p>
-              <div className={styles.controlGuide}>
-                <div className={styles.guideItem}>
-                  <span className={styles.guideTitle}>
-                    {isMobileLayout ? '浮动摇杆' : 'WASD + 鼠标'}
-                  </span>
-                  <span className={styles.guideSub}>
-                    {isMobileLayout ? '拖动屏幕走位，自动锁敌开火' : '控制走位与精准瞄准朝向'}
-                  </span>
-                </div>
-                <div className={styles.guideItem}>
-                  <span className={styles.guideTitle}>
-                    {isMobileLayout ? '右下角按键' : 'Space / Q / E'}
-                  </span>
-                  <span className={styles.guideSub}>
-                    无敌冲刺擦弹 + 弹反波/时间场
-                  </span>
-                </div>
-              </div>
+              <p className={styles.overlayDesc}>{isMobileLayout ? '拖动战场移动，自动瞄准。右下角释放技能。' : 'WASD 移动，鼠标瞄准，空格冲刺，Q / E 释放道具。'}</p>
               <Button variant="primary" size="lg" onClick={handleStart}>
                 开始行动
               </Button>
@@ -775,9 +710,9 @@ export function ArenaGame({
               <h2 className={styles.overlayTitle}>选择一项战术强化</h2>
               <div className={styles.upgradeGrid}>
                 {snap.upgrades.map((up, idx) => (
-                  <button
+                  <Button
                     key={up.id}
-                    type="button"
+                    variant="outline"
                     className={styles.upgradeOption}
                     onClick={() => handleSelectUpgrade(up.id)}
                   >
@@ -786,7 +721,7 @@ export function ArenaGame({
                     </Tag>
                     <span className={styles.upgradeTitle}>{up.title}</span>
                     <span className={styles.upgradeDesc}>{up.description}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -828,11 +763,11 @@ export function ArenaGame({
       </div>
 
       {/* Desktop bottom skill bar */}
-      <div className={styles.desktopBar}>
+      {snap.phase === 'playing' && <div className={styles.desktopBar}>
         <div className={styles.skillList}>
-          <button
-            type="button"
-            className={`${styles.skillChip} ${snap.dashRatio >= 1 ? styles.skillChipReady : ''}`}
+          <Button
+            disabled={snap.dashRatio < 1 || paused}
+            className={styles.skillChip}
             onClick={handleDash}
           >
             <span
@@ -841,11 +776,11 @@ export function ArenaGame({
             />
             <span className={styles.skillKey}>Space</span>
             <span className={styles.skillName}>无敌冲刺</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className={`${styles.skillChip} ${snap.items[0].ratio >= 1 ? styles.skillChipReady : ''}`}
+          <Button
+            disabled={snap.items[0].ratio < 1 || paused}
+            className={styles.skillChip}
             onClick={() => handleItem(0)}
           >
             <span
@@ -857,11 +792,11 @@ export function ArenaGame({
             {snap.items[0].cooldown > 0.05 ? (
               <span className={styles.skillCd}>{snap.items[0].cooldown.toFixed(1)}s</span>
             ) : null}
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className={`${styles.skillChip} ${snap.items[1].ratio >= 1 ? styles.skillChipReady : ''}`}
+          <Button
+            disabled={snap.items[1].ratio < 1 || paused}
+            className={styles.skillChip}
             onClick={() => handleItem(1)}
           >
             <span
@@ -873,13 +808,10 @@ export function ArenaGame({
             {snap.items[1].cooldown > 0.05 ? (
               <span className={styles.skillCd}>{snap.items[1].cooldown.toFixed(1)}s</span>
             ) : null}
-          </button>
+          </Button>
         </div>
 
-        <span className={styles.desktopHint}>
-          WASD 移动 · 鼠标瞄准 · 右键/Q 弹反 · P 暂停
-        </span>
-      </div>
+      </div>}
     </div>
   );
 }

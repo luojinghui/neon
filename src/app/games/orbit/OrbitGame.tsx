@@ -13,7 +13,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react';
-import { OrbitEngine, type Lane, type OrbitSnapshot } from './engine';
+import { OrbitEngine, type OrbitSnapshot } from './engine';
 import { renderOrbitFrame, resolveOrbitPalette, type OrbitPalette } from './renderer';
 import { OrbitAudio } from './sound';
 import styles from './orbit.module.css';
@@ -36,37 +36,6 @@ function vibrate(ms: number) {
   } catch { /* ignore */ }
 }
 
-/** Dynamic 2-ring indicator whose glowing orb slides smoothly between orbits. */
-function LaneGlyph({ lane }: { lane: Lane }) {
-  const rings = [6.2, 11];
-  const clampedLane = Math.min(rings.length - 1, Math.max(0, lane));
-  const dotY = -rings[clampedLane];
-
-  return (
-    <svg viewBox="0 0 28 28" className={styles.laneGlyph} fill="none" aria-hidden="true">
-      {rings.map((r, idx) => (
-        <circle
-          key={r}
-          cx="14"
-          cy="14"
-          r={r}
-          stroke="currentColor"
-          strokeWidth={idx === clampedLane ? 1.8 : 1.05}
-          opacity={idx === clampedLane ? 0.92 : 0.34}
-        />
-      ))}
-      <circle
-        cx="14"
-        cy="14"
-        r="2.6"
-        fill="hsl(var(--primary))"
-        className={styles.laneDot}
-        style={{ transform: `translateY(${dotY}px)` }}
-      />
-    </svg>
-  );
-}
-
 export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }: EmbeddedGameProps = {}) {
   const [record, setRecord] = useStoredState<OrbitRecord>(STORAGE_KEY, {
     best: 0,
@@ -76,9 +45,6 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
   });
   const [soundOn, setSoundOn] = useState(true);
   const [newBest, setNewBest] = useState(false);
-  const [switchPressed, setSwitchPressed] = useState(false);
-  const [dashPressed, setDashPressed] = useState(false);
-  const [dashDenied, setDashDenied] = useState(false);
   const [snap, setSnap] = useState<OrbitSnapshot>({
     phase: 'idle',
     trackCount: 2,
@@ -167,8 +133,6 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
       },
       onDashDenied: () => {
         vibrate(10);
-        setDashDenied(true);
-        window.setTimeout(() => setDashDenied(false), 230);
       },
       onShatter: (combo) => {
         audio.playShatter(combo);
@@ -220,13 +184,15 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
     };
     motionQuery.addEventListener('change', onMotionChange);
 
-    let cssSize = 420;
+    let width = 420, height = 420;
     const syncCanvasSize = () => {
       const rect = stage.getBoundingClientRect();
-      cssSize = Math.max(200, Math.round(rect.width));
+      if (!rect.width || !rect.height) return;
+      width = rect.width;
+      height = rect.height;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(cssSize * dpr);
-      canvas.height = Math.round(cssSize * dpr);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       paletteRef.current = resolveOrbitPalette(stage);
     };
@@ -254,7 +220,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
 
       engine.step(dt);
       const palette = paletteRef.current ?? resolveOrbitPalette(stage);
-      renderOrbitFrame(ctx, cssSize, engine, palette, reducedMotionRef.current);
+      renderOrbitFrame(ctx, width, height, engine, palette, reducedMotionRef.current);
 
       uiSyncAccum += dt;
       if (uiSyncAccum >= 0.06) {
@@ -290,6 +256,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
   const handleStart = useCallback(() => {
     setNewBest(false);
     engineRef.current?.start();
+    canvasRef.current?.focus({ preventScroll: true });
     syncSnapshot();
   }, [syncSnapshot]);
 
@@ -345,6 +312,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
     const onKeyDown = (e: KeyboardEvent) => {
       if (pausedRef.current || e.repeat) return;
       const target = e.target as HTMLElement | null;
+      if (target?.closest('button') && (e.code === 'Enter' || e.code === 'Space')) return;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
       if (e.code === 'Space' || e.code === 'ArrowUp') {
@@ -383,7 +351,8 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
   // Canvas pointer gestures: instant tap = cyclic jump + ripple, swipe > 26px = dash, right-click = dash
   const onCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const unit = rect.width * 0.46;
+    if (!e.isPrimary || pausedRef.current) return;
+    const unit = Math.min(rect.width, rect.height) * 0.46;
     if (unit > 0) {
       const nx = (e.clientX - rect.left - rect.width / 2) / unit;
       const ny = (e.clientY - rect.top - rect.height / 2) / unit;
@@ -395,9 +364,9 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
       handleDash();
       return;
     }
-    if (snap.phase !== 'playing') return;
+    if (snap.phase !== 'playing' || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     pointerStartRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, swiped: false };
-    handleSwitch(1);
   };
 
   const onCanvasPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -412,13 +381,13 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
   };
 
   const onCanvasPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (pointerStartRef.current?.id === e.pointerId) {
+    const start = pointerStartRef.current;
+    if (start?.id === e.pointerId) {
+      if (!start.swiped && e.type === 'pointerup' && !pausedRef.current && engineRef.current?.phase === 'playing') handleSwitch(1);
       pointerStartRef.current = null;
     }
   };
 
-  const dashReady = snap.dashEnergy >= 0.999 && !snap.dashing && snap.phase === 'playing';
-  const dashFill = snap.dashing ? 1 : snap.dashEnergy;
   const modeBest = record.best2 ?? record.best;
   const displayBest = Math.max(modeBest, snap.score);
 
@@ -455,37 +424,15 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
         </div>
 
         <div className={styles.hudActions}>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={soundOn ? '关闭音效' : '开启音效'}
-            aria-pressed={soundOn}
-            icon={<Icon name={soundOn ? 'audio' : 'audio-muted'} />}
-            onClick={() => setSoundOn((v) => !v)}
-          />
-          {snap.phase === 'playing' || snap.phase === 'paused' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={snap.phase === 'paused' ? '继续' : '暂停'}
-              icon={<Icon name={snap.phase === 'paused' ? 'caret-right-filled' : 'pause'} />}
-              onClick={handleTogglePause}
-            />
-          ) : null}
-          {snap.phase !== 'idle' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="重新开始"
-              icon={<Icon name="reload" />}
-              onClick={handleRestart}
-            />
-          ) : null}
+          {snap.phase !== 'playing' && <Button size="sm" variant="ghost"
+            aria-label={soundOn ? '关闭音效' : '开启音效'} aria-pressed={soundOn}
+            icon={<Icon name={soundOn ? 'audio' : 'audio-muted'}/>} onClick={() => setSoundOn(v => !v)}/>}
+          {snap.phase === 'playing' && <Button size="sm" variant="ghost" aria-label="暂停"
+            icon={<Icon name="pause"/>} onClick={handleTogglePause}/>}
         </div>
       </div>
 
-      {/* 1:1 星环舞台。手机上由外层槽位把正方形撑到剩余视口 */}
-      <div className={styles.stageSlot}>
+
       <div ref={stageRef} className={styles.stageWrap}>
         <canvas
           ref={canvasRef}
@@ -494,6 +441,8 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
           onPointerMove={onCanvasPointerMove}
           onPointerUp={onCanvasPointerUp}
           onPointerCancel={onCanvasPointerUp}
+          onLostPointerCapture={onCanvasPointerUp}
+          tabIndex={0} aria-label="双轨跃迁，轻点换轨，滑动冲刺。空格换轨，Shift 冲刺。"
           onContextMenu={(e) => e.preventDefault()}
         />
 
@@ -512,13 +461,13 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
               <div className={styles.visualHints} aria-hidden="true">
                 <span className={styles.hintChip}>
                   <Icon name="swap" size="sm" tone="primary" />
-                  <span>双轨跃迁</span>
+                  <span>轻点换轨</span>
                 </span>
                 <span className={styles.hintDivider} />
                 <span className={styles.hintChip}>
                   <Icon name="thunderbolt-filled" size="sm" tone="danger" />
                   <span className={styles.hintCrystal} />
-                  <span>破障</span>
+                  <span>滑动冲刺</span>
                 </span>
               </div>
             </div>
@@ -536,6 +485,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
             >
               继续
             </Button>
+            <Button onClick={handleRestart} icon={<Icon name="reload"/>}>重新开始</Button>
           </div>
         ) : null}
 
@@ -583,71 +533,10 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
           </div>
         ) : null}
       </div>
-      </div>
 
-      {/* Dual-Thumb Tactile Control Deck (zero-latency pointerdown + multi-touch) */}
-      <div className={styles.deck} role="group" aria-label="星轨控制">
-        <div className={styles.pad} data-pressed={switchPressed || undefined}>
-          <Button
-            variant="ghost"
-            data-ui-surface
-            className={styles.padTrigger}
-            aria-label="循环跳跃轨道"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              setSwitchPressed(true);
-              handleSwitch(1);
-            }}
-            onPointerUp={() => setSwitchPressed(false)}
-            onPointerLeave={() => setSwitchPressed(false)}
-            onPointerCancel={() => setSwitchPressed(false)}
-            onClick={(e) => {
-              if (e.detail === 0) handleSwitch(1);
-            }}
-          >
-            <LaneGlyph lane={snap.lane} />
-            <span>跃轨</span>
-            <kbd className={styles.keyCap}>Space</kbd>
-          </Button>
-        </div>
-
-        <div
-          className={styles.pad}
-          data-pressed={dashPressed || undefined}
-          data-ready={dashReady || undefined}
-          data-dashing={snap.dashing || undefined}
-          data-denied={dashDenied || undefined}
-        >
-          <div
-            className={styles.padFill}
-            style={{ transform: `scaleX(${Math.max(0, Math.min(1, dashFill))})` }}
-            aria-hidden="true"
-          />
-          <Button
-            variant="ghost"
-            data-ui-surface
-            className={styles.padTrigger}
-            aria-label="冲刺破障"
-            disabled={snap.phase !== 'playing'}
-            onPointerDown={(e) => {
-              if (snap.phase !== 'playing') return;
-              e.preventDefault();
-              setDashPressed(true);
-              handleDash();
-            }}
-            onPointerUp={() => setDashPressed(false)}
-            onPointerLeave={() => setDashPressed(false)}
-            onPointerCancel={() => setDashPressed(false)}
-            onClick={(e) => {
-              if (e.detail === 0) handleDash();
-            }}
-          >
-            <Icon name={dashReady || snap.dashing ? 'thunderbolt-filled' : 'thunderbolt'} size="md" />
-            <span>冲刺</span>
-            <kbd className={styles.keyCap}>Shift</kbd>
-          </Button>
-        </div>
-      </div>
+      {snap.phase === 'playing' && <div className={styles.energy}>
+        <Icon name="thunderbolt"/><progress aria-label="冲刺能量" value={snap.dashEnergy} max={1}/>
+      </div>}
     </div>
   );
 }

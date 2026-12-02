@@ -30,6 +30,7 @@
     "test:stick": "node --test src/app/games/stick/engine.test.js",
     "test:racing": "node --test scripts/racing-games.test.cjs",
     "test:voyage": "node --test scripts/voyage.test.cjs src/server/games/duets.test.js",
+    "test:games:mobile": "node scripts/mobile-games-browser.cjs",
     "test:voyage:browser": "node scripts/voyage-browser.cjs",
     "test:ui": "node --test scripts/button.test.cjs scripts/uikit-theme.test.cjs scripts/overlay.test.cjs scripts/tabs.test.cjs",
     "test:ui:browser": "node scripts/appearance-browser.cjs",

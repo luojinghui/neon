@@ -115,16 +115,18 @@ function drawHexagon(ctx: CanvasRenderingContext2D, r: number) {
 
 export function renderOrbitFrame(
   ctx: CanvasRenderingContext2D,
-  size: number,
+  width: number,
+  height: number,
   engine: OrbitEngine,
   palette: OrbitPalette,
   reducedMotion: boolean
 ) {
-  const cx = size / 2;
-  const cy = size / 2;
+  const size = Math.min(width, height);
+  const cx = width / 2;
+  const cy = height / 2;
   const unit = size * 0.46;
 
-  ctx.clearRect(0, 0, size, size);
+  ctx.clearRect(0, 0, width, height);
 
   // Cosmic nebula vignette + theme-tinted core aura
   const feverBoost = Math.min(0.1, Math.max(0, engine.combo - 2) * 0.014);
@@ -134,7 +136,7 @@ export function renderOrbitFrame(
   bgGrad.addColorStop(0.52, hsl(engine.combo >= 4 ? palette.accent : palette.primary, palette.isDark ? 0.06 : 0.04));
   bgGrad.addColorStop(1, 'transparent');
   ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, size, size);
+  ctx.fillRect(0, 0, width, height);
 
   // Brief luminous flash on Dash / Shatter / Shield / Magnet / Comet
   if (!reducedMotion && engine.flashAlpha > 0.01) {
@@ -143,7 +145,7 @@ export function renderOrbitFrame(
     flashGrad.addColorStop(0, hsl(flashCh, engine.flashAlpha * 0.28));
     flashGrad.addColorStop(1, 'transparent');
     ctx.fillStyle = flashGrad;
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, width, height);
   }
 
   ctx.save();

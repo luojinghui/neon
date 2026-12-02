@@ -154,17 +154,19 @@ function house(c: Brush, x: number, y: number, w: number, h: number, roof: strin
   for (let j = 0; j < 3; j++) rect(c, x + w * (0.1 + j * 0.24), y - h * 0.65, w * 0.1, h * 0.29, '#658c88');
 }
 
-function landscape(c: Brush, w: number, pos: number, time: number) {
-  const sky = c.createLinearGradient(0, 0, 0, 325);
+function landscape(c: Brush, w: number, height: number, pos: number, time: number) {
+  const sky = c.createLinearGradient(0, 0, 0, height * .88);
   sky.addColorStop(0, '#87bdd1');
   sky.addColorStop(0.53, '#d7e1cd');
   sky.addColorStop(1, '#f7dbad');
   c.fillStyle = sky;
-  c.fillRect(0, 0, w, 400);
+  c.fillRect(0, 0, w, height);
   const sunX = w * 0.7 - 13 * Math.sin(pos / 2500);
-  ellipse(c, sunX, 72, 39, 39, '#f5e9bd');
-  ellipse(c, sunX, 72, 32, 32, '#fff2c5');
+  ellipse(c, sunX, height * .19, 39, 39, '#f5e9bd');
+  ellipse(c, sunX, height * .19, 32, 32, '#fff2c5');
   clouds(c, w, pos * 0.035);
+  c.save();
+  c.translate(0, (height - 370) * .67);
   for (let layer = 0; layer < 2; layer++) {
     const spacing = layer ? 197 : 253;
     const offset = pos * (layer ? 0.115 : 0.064);
@@ -227,6 +229,7 @@ function landscape(c: Brush, w: number, pos: number, time: number) {
     const y = 55 + j * 4 + Math.sin(time * 2 + j);
     line(c, '#789095', 1.3, bx + j * 13, y, bx + j * 13 + 3.5, y + 1.8, bx + j * 13 + 7, y - 1);
   }
+  c.restore();
 }
 
 function school(c: Brush, x: number, y: number) {
@@ -375,17 +378,19 @@ function drawStreet(c: Brush, x0: number, x1: number, bottom: number) {
 
 export function draw(c: Brush, width: number, height: number, s: Race, ghost: GhostSample[] | null = null) {
   if (width <= 0 || height <= 0) return;
-  const zoom = height / 370;
+  // Keep enough of the next slope visible when the phone is upright.
+  const zoom = Math.min(height / 370, width / 365);
+  const worldHeight = height / zoom;
   const w = width / zoom;
   const anchor = Math.min(w * 0.29, 275);
   const x0 = s.x - anchor;
   const flight = Math.max(0, ground(s.x) - s.y);
-  const y0 = ground(s.x) * 0.64 + ground(s.x + 70) * 0.36 - 269 - flight * 0.31;
+  const y0 = ground(s.x) * 0.64 + ground(s.x + 70) * 0.36 - worldHeight * .69 - flight * 0.31;
   c.save();
   c.scale(zoom, zoom);
   c.lineJoin = 'round';
   c.lineCap = 'round';
-  landscape(c, w, s.x, s.elapsed);
+  landscape(c, w, worldHeight, s.x, s.elapsed);
   c.translate(-x0, -y0);
   const x1 = x0 + w + 8;
   if (x0 < 40) school(c, -52, ground(-50) + 7);
@@ -405,7 +410,7 @@ export function draw(c: Brush, width: number, height: number, s: Race, ghost: Gh
     line(c, timber, 3, x, y, x, y - 61);
     poly(c, peach, x + 1, y - 60, x + 27, y - 55, x + 1, y - 47);
   }
-  drawStreet(c, Math.floor(x0 / 8) * 8, x1, y0 + 430);
+  drawStreet(c, Math.floor(x0 / 8) * 8, x1, y0 + worldHeight + 60);
   for (const start of ROOFS) if (start - 160 < x1 && start + ROOF_LENGTH > x0) roof(c, start);
   if (FINISH + 80 > x0 && FINISH - 60 < x1) iceCart(c, FINISH + 19, ground(FINISH + 19));
   for (let k = Math.floor(x0 / 44); k < x1 / 44 + 1; k++) {

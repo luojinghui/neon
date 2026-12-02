@@ -1,6 +1,6 @@
 /* 加载页 */
 .loading {
-  min-height: 100dvh;
+  min-height: var(--app-content-height);
   display: grid;
   place-items: center;
   background: hsl(var(--background));
@@ -29,7 +29,7 @@
 
 .tableScreenEmbedded {
   height: 100% !important;
-  min-height: 520px;
+  min-height: min(520px, var(--game-height, 520px));
 }
 
 .lobbyShell {
@@ -218,7 +218,7 @@
 
 .tableScreen {
   position: relative;
-  height: 100dvh;
+  height: var(--app-content-height);
   width: 100%;
   overflow: hidden;
   display: flex;

@@ -16,28 +16,7 @@
 .error { margin: 0.5rem 0.25rem; color: hsl(var(--danger)); font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
 .gameMenu { min-width: 0; width: 100%; padding: 8px; display: flex; flex-direction: column; gap: 10px; }
 .gameGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.gameTile {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid hsl(var(--border) / 0.65);
-  border-radius: var(--radius-md);
-  background: hsl(var(--surface));
-  color: hsl(var(--foreground));
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .gameTile:hover:not(:disabled) {
-    background: hsl(var(--surface-hover));
-    border-color: hsl(var(--border-hover));
-  }
-}
-.gameTile:active:not(:disabled) { transform: scale(0.98); }
-.gameTile:disabled { opacity: 0.45; cursor: default; }
-.gameTile:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.gameTile { display: flex; flex-direction: column; align-items: stretch; gap: .375rem; min-width: 0; }
 .gameCoverWrap {
   width: 100%;
   aspect-ratio: 16 / 10;
@@ -55,28 +34,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.partyTile {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid hsl(var(--border) / 0.65);
-  border-radius: var(--radius-md);
-  background: hsl(var(--surface));
-  color: hsl(var(--foreground));
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .partyTile:hover:not(:disabled) {
-    background: hsl(var(--surface-hover));
-    border-color: hsl(var(--border-hover));
-  }
-}
-.partyTile:active:not(:disabled) { transform: scale(0.98); }
-.partyTile:disabled { opacity: 0.45; cursor: default; }
-.partyTile:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.partyTile { width: 100%; justify-content: flex-start; gap: .5rem; }
 .partyEmoji { font-size: var(--font-size-title); line-height: 1; flex-shrink: 0; }
 .partyName {
   font-size: var(--font-size-body);

@@ -47,26 +47,24 @@ export default function DrivingGame({ id, paused: suspended = false, onStatusCha
     setReceipt(result); setPhase('end');
   }, [id]);
   const playing = phase === 'play' || phase === 'pause';
-  return <section aria-label={spec.title} className={styles.cabinet}>
+  return <section aria-label={spec.title} className={styles.cabinet} data-game={id}>
     {playing ? <>
       <header className={styles.toolbar}>
-        <div className={styles.location}><Icon name="environment" tone="primary" />{spec.location}<span>{spec.english}</span></div>
-        <Button size="sm" variant="ghost" icon={<Icon name="pause" />} disabled={phase === 'pause'} onClick={() => setPhase('pause')}>暂停</Button>
+        <div className={styles.location}>{spec.location}</div>
+        <Button aria-label="暂停" variant="ghost" icon={<Icon name="pause" />} disabled={phase === 'pause'} onClick={() => setPhase('pause')}/>
       </header>
-      <div hidden={phase === 'pause'}><Game key={attempt} paused={suspended || phase === 'pause'} finish={finish} /></div>
+      <div className={styles.session} hidden={phase === 'pause'}><Game key={attempt} paused={suspended || phase === 'pause'} finish={finish} /></div>
       {phase === 'pause' && <div className={styles.pause}>
-        <Icon name="pause" size={28} tone="primary" /><h2>中途停靠</h2><p>当前行程已保留。</p>
+        <Icon name="pause" size={28} tone="primary" /><h2>中途停靠</h2>
         <div className={styles.actions}><Button ref={action} variant="primary" onClick={() => setPhase('play')}>继续行程</Button>
           <Button onClick={() => setPhase('intro')}>返回出发点</Button></div>
       </div>}
     </> : <div className={styles.ticket}>
       <div className={styles.art}><Image src={`/drive-art/${id}.webp`} alt="" fill unoptimized priority style={{ objectFit: 'cover' }} /></div>
       <div className={styles.brief}>
-        <div className={styles.location}><Icon name="environment" tone="primary" />{spec.location}<span>／ {spec.genre}</span></div>
-        <div><span className={styles.english} lang="en">{spec.english}</span>
-          <h1>{receipt ? receipt.title : spec.title}</h1></div>
+        <h1>{receipt ? receipt.title : spec.title}</h1>
         <p>{receipt ? receipt.detail : spec.briefing}</p>
-        <Metrics items={receipt ? [['本局得分', receipt.score], ['个人最佳', best || '—']] : [['驾驶方式', spec.control], ['本趟目标', spec.goal]]} />
+        {receipt && <Metrics items={[['本局得分', receipt.score], ['个人最佳', best || '—']]} />}
         <div className={styles.actions}>
           <Button size="lg" ref={action} variant="primary" icon={<Icon name={receipt ? 'redo' : 'caret-right-filled'} />} onClick={start}>
             {receipt ? '再玩一局' : '开始游戏'}</Button>

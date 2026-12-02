@@ -170,11 +170,10 @@ export function GameMessage({ message }: { message: ChatMessage }) {
       {finished && game.winnerName && <span className="block text-center text-xs text-foreground-muted">{game.winnerName} 猜中了</span>}
     </Button>}
 
-    <Modal className="soul-game-modal" title={title} open={open} onCancel={() => setOpen(false)} footer={null} centered destroyOnHidden width={game.kind === 'draw' ? 480 : 360}>
+    <Modal className={game.kind === 'draw' ? 'soul-game-modal soul-game-board' : 'soul-game-modal'} title={title} open={open} onCancel={() => setOpen(false)} footer={null} centered destroyOnHidden width={game.kind === 'draw' ? 480 : 360}>
       <div className="space-y-4 pt-2 text-foreground">
         {game.kind === 'rps' && (finished ? <RpsResult message={message} /> : game.status === 'cancelled' ? <p className="text-sm text-foreground-muted">邀请已取消</p> : message.isLocal ? <p className="py-6 text-center text-sm text-foreground-muted">等待对方出拳</p> : <>
-          <GameChoicePicker value={choice} onChange={setChoice} disabled={disabled} />
-          <Button variant="primary" type="button" className={`${primaryClass} w-full`} disabled={disabled || !choice} onClick={() => { if (choice) void act({ action: 'join', choice }); }}>{pending && <LoadingOutlined />}出拳</Button>
+          <GameChoicePicker value={choice} onChange={hand => { setChoice(hand); void act({ action: 'join', choice: hand }); }} disabled={disabled} />
         </>)}
         {game.kind === 'draw' && <>
           <DrawingCanvas strokes={game.strokes} readOnly />

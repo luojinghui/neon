@@ -10,7 +10,7 @@
 
 .embedded {
   height: 100%;
-  min-height: 480px;
+  min-height: min(480px, var(--game-height, 480px));
 }
 
 .embeddedControls {

@@ -1,7 +1,8 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { ClearOutlined, UndoOutlined } from '@ant-design/icons';
+import { Icon } from '@/components/ui/icon';
+import { Popover } from '@/components/ui/popover';
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { DrawingStroke } from '../../core/types';
@@ -136,13 +137,16 @@ export function DrawingCanvas({ strokes, onChange, readOnly = false, disabled = 
     );
   }
 
-  const toolClass = 'inline-flex h-8 items-center justify-center gap-1.5 px-2 text-xs';
   const pointCount = strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
   const capacity = Math.max(strokes.length / MAX_STROKES, pointCount / MAX_POINTS);
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <canvas ref={canvasRef} width={WIDTH * 2} height={HEIGHT * 2} aria-label="画板，按住鼠标或用手指绘画" onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} className={`block aspect-[8/5] w-full touch-none rounded-lg border border-border bg-white ${disabled ? 'cursor-not-allowed' : 'cursor-crosshair'}`} />
+
+      <div className="flex items-center justify-between gap-2">
+        <Popover trigger="click" placement="topLeft" fitViewport content={
+<div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1" aria-label="画笔颜色">
           {COLORS.map((option) => (
             <Button iconOnly size="sm" variant="ghost" key={option.value} type="button" aria-label={option.label} aria-pressed={color === option.value} disabled={disabled} onClick={() => setColor(option.value)} className="flex h-8 w-8 items-center justify-center">
@@ -158,14 +162,14 @@ export function DrawingCanvas({ strokes, onChange, readOnly = false, disabled = 
           ))}
         </div>
       </div>
-
-      <canvas ref={canvasRef} width={WIDTH * 2} height={HEIGHT * 2} aria-label="画板，按住鼠标或用手指绘画" onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} className={`block aspect-[8/5] w-full touch-none rounded-lg border border-border bg-white ${disabled ? 'cursor-not-allowed' : 'cursor-crosshair'}`} />
-
-      <div className="flex items-center justify-between gap-2">
-        <span className={`text-xs ${capacity >= 0.8 ? 'text-warning' : 'text-foreground-muted'}`}>{capacity >= 0.8 ? `画纸已用 ${Math.round(capacity * 100)}%` : strokes.length ? `${strokes.length} / ${MAX_STROKES} 笔` : '用鼠标或手指画下你的谜底'}</span>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button variant="ghost" type="button" disabled={disabled || !strokes.length} className={toolClass} onClick={() => { onChange?.(strokes.slice(0, -1)); setNotice(''); }}><UndoOutlined />撤销</Button>
-          <Button variant="ghost" type="button" disabled={disabled || !strokes.length} className={toolClass} onClick={() => { onChange?.([]); setNotice(''); }}><ClearOutlined />清空</Button>
+        }>
+          <Button size="sm" aria-label="画笔设置" disabled={disabled}
+            icon={<span className="h-4 w-4 rounded-full" style={{ backgroundColor: color }}/>}>画笔 · {width}</Button>
+        </Popover>
+        {capacity >= .8 && <span className="text-caption text-warning">画纸已用 {Math.round(capacity * 100)}%</span>}
+        <div className="flex gap-1">
+          <Button size="sm" variant="ghost" aria-label="撤销上一笔" icon={<Icon name="undo"/>} disabled={disabled || !strokes.length} onClick={() => { onChange?.(strokes.slice(0, -1)); setNotice(''); }}/>
+          <Button size="sm" variant="ghost" aria-label="清空画板" icon={<Icon name="clear"/>} disabled={disabled || !strokes.length} onClick={() => { onChange?.([]); setNotice(''); }}/>
         </div>
       </div>
       {notice && <p className="text-xs text-foreground-muted" role="status">{notice}</p>}

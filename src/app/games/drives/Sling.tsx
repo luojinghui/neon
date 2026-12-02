@@ -29,8 +29,9 @@ export function Sling({ paused, finish }: SessionProps) {
   const status = s.phase === 'verdict' ? s.verdict : aligned ? '对准旗门，松手！' : s.phase === 'arc' ? '看车头，朝旗门松手' : s.phase === 'flight' ? '脱钩滑行' : s.held ? '已备索，保持按住' : '入弯前按住牵引索';
   return <div className={styles.play}>
     <Metrics items={[[bend.name, `弯道 ${s.index + 1} / 5`], ['剩余救援', s.rescues], ['贴线过弯', s.clean]]} />
+    <div className={styles.field}>
     <Stage label={`${bend.name}。车辆${status}`}>
-      <rect width="480" height="240" fill={ink.sea}/>
+      <rect x="-640" y="-640" width="1760" height="1520" fill={ink.sea}/>
       <g transform={s.index % 2 ? 'translate(0 216) scale(1 -.96)' : 'translate(0 20) scale(1 .96)'}>
         <path d="M0-80h480v167l-58 17-33-4-53 28-50 4-42 32-49 12-46 24-41-4-48 18-60-6Z" fill={ink.foam}/>
         <path d="M0-80h480v159l-61 19-33-5-54 28-50 4-40 30-48 12-46 24-43-3-48 20-57-7Z" fill={ink.rock}/>
@@ -65,8 +66,8 @@ export function Sling({ paused, finish }: SessionProps) {
         <TopCar x={s.x} y={s.y} angle={-s.angle * 180 / Math.PI}/>
       </g>
     </Stage>
+      <Pedal label="按住赛道挂索，松开出弯" paused={paused} pressed={s.held} change={v => slingInput(s, v)} />
+    </div>
     <Message>{status}</Message>
-    <div className={styles.controlRow}><Pedal label="牵引索" paused={paused} pressed={s.held} change={v => slingInput(s, v)} />
-      <span className={styles.hint}>按住空格或按钮挂索，松开出弯</span></div>
   </div>;
 }

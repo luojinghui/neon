@@ -72,12 +72,12 @@ export function Lighthouse() {
   </g>;
 }
 
-export function Sky({ game }: { game: VoyageId }) {
+export function Sky({ game, backdrop = true }: { game: VoyageId; backdrop?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const tone = { harbor: 'info', radio: 'accent', repair: 'success', beacon: 'info' }[game];
   return <>
     <defs><linearGradient id={uid} x2=".85" y2="1" gradientUnits="objectBoundingBox"><stop stopColor={paint(tone + '-soft')}/><stop offset="1" stopColor={paint(tone)} stopOpacity=".58"/></linearGradient></defs>
-    <rect width="320" height="192" fill={`url(#${uid})`}/>
+    {backdrop && <rect width="320" height="192" fill={`url(#${uid})`}/>}
     <circle cx={game === 'beacon' ? 253 : 213} cy="60" r="49" fill={milk} opacity=".32"/>
     <g fill={paint(tone)} opacity=".29">{Array.from({ length: 32 }, (_, index) => <circle key={index} cx={10 + index * 67 % 305} cy={8 + index * 41 % 174} r={index % 4 ? .65 : 1.3}/>)}</g>
     <g fill="none" stroke={paint(tone)} opacity=".32"><ellipse cx="154" cy="105" rx="146" ry="52" transform="rotate(-18 154 105)" strokeDasharray="3 5"/><circle cx="213" cy="60" r="59"/></g>
@@ -86,9 +86,9 @@ export function Sky({ game }: { game: VoyageId }) {
   </>;
 }
 
-export function Poster({ game, dial = 1 }: { game: VoyageId; dial?: number }) {
+export function Poster({ game, dial = 1, backdrop = true }: { game: VoyageId; dial?: number; backdrop?: boolean }) {
   return <svg viewBox="0 0 320 192" className={styles.poster} aria-hidden="true">
-    <Sky game={game}/>
+    <Sky game={game} backdrop={backdrop}/>
     {game === 'harbor' && <>
       <g fill="none" stroke={paint('info')} strokeWidth="2" opacity=".7"><path d="M38 160q38-29 71-38m-56 40 45-22" strokeDasharray="15 5"/></g>
       <g transform="translate(127 1) rotate(38 39 90) scale(2.6)"><ShipArt tone="accent"/></g>
