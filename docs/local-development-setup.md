@@ -20,7 +20,7 @@
 | [ ] | 浏览器 | 使用支持 WebSocket、Canvas、WebAssembly、媒体采集等能力的浏览器，例如当前版本 Chrome/Edge；相机和录音还需要对应硬件。 |
 | [ ] | 本地目录权限 | 能创建、写入、重命名项目下的 `.next/`、`.data/`、`upload/` 和 `public/uploads/` 文件。 |
 
-Node 24 来自 CI 配置；锁文件中的 PDF.js 要求 Node `>=22.13.0 || >=24`，不能只按 Next 自身的最低 Node 版本安装。Next、React、TypeScript、Express、Mongoose、Socket.IO、MediaPipe 等均由 pnpm 安装，无需分别全局安装。
+CI 使用 Node.js 24。项目在 `package.json` 中声明的 Node 版本范围为 `^22.13.0 || >=24`，覆盖构建和 lint 的依赖要求。Next、React、TypeScript、Express、Mongoose、Socket.IO、MediaPipe 等均由 pnpm 安装，无需分别全局安装。
 
 安装依赖，在项目根目录执行：
 
@@ -292,7 +292,7 @@ pnpm build
 
 | 旧说明 | 当前代码 |
 | --- | --- |
-| Next 15.2.6 | 以 `package.json` 锁定的 15.5 补丁版本为准 |
+| Next 15.2.6 | 使用 `package.json` 锁定的 Next.js 版本和默认 Turbopack 构建 |
 | 用 `PORT` 改端口 | 读取 `APP_PORT` |
 | Socket.IO 固定 `cors: true` | 仅在 `ALLOWED_ORIGINS` 非空时配置 |
 | `pnpm dev` 自动启用 polling watcher | 当前脚本及配置没有这项设置 |

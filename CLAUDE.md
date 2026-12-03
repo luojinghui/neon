@@ -5,12 +5,12 @@
 ## 技术栈
 
 - **运行时**：Node.js（Next.js + 自定义 Express Server）
-- **Web 框架**：Next.js `15.2.6`（App Router 位于 `src/app/`）
-- **UI**：React `19.0.0`、Ant Design（`antd`）、Tailwind CSS
+- **Web 框架**：Next.js `16.5.0`（App Router 位于 `src/app/`，默认使用 Turbopack 构建）
+- **UI**：React `19.3.1`、项目 UIKit、Tailwind CSS
 - **状态管理**：Zustand
 - **实时能力**：Socket.IO（服务端路径 `/im`）
 - **包管理**：pnpm（以 `pnpm-lock.yaml` 为准）
-- **Lint/格式化**：`next lint`，Prettier 配置见 `prettier.config.js`
+- **Lint/格式化**：`pnpm lint`，Prettier 配置见 `prettier.config.js`
 
 ## 项目结构（概览）
 

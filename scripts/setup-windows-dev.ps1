@@ -209,10 +209,13 @@ try {
     $NpmExe = (Get-Command npm.cmd -ErrorAction Stop).Source
     $nodeVersion = & $NodeExe --version
     if ($LASTEXITCODE -ne 0) { throw 'Unable to execute node.exe.' }
-    $nodeParts = $nodeVersion.TrimStart('v').Split('.')
+    $version = [version]'0.0'
+    $supportedNode = [version]::TryParse($nodeVersion.TrimStart('v'), [ref]$version) -and (
+        $version.Major -ge 24 -or ($version.Major -eq 22 -and $version.Minor -ge 13)
+    )
     $nodeArch = & $NodeExe -p process.arch
-    if ($LASTEXITCODE -ne 0 -or [int]$nodeParts[0] -lt 20 -or ([int]$nodeParts[0] -eq 20 -and [int]$nodeParts[1] -lt 9) -or $nodeArch -ne 'x64') {
-        throw 'Use x64 Node.js >=20.9; Node.js 24 is recommended.'
+    if ($LASTEXITCODE -ne 0 -or -not $supportedNode -or $nodeArch -ne 'x64') {
+        throw 'Use x64 Node.js 22.13+ on the 22.x line, or Node.js 24 and later. CI uses Node.js 24.'
     }
     foreach ($directory in @($StateRoot, $LogRoot, $DownloadRoot, $DbRoot)) {
         New-Item -ItemType Directory -Path $directory -Force | Out-Null

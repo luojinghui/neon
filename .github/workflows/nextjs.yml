@@ -49,8 +49,9 @@ jobs:
           corepack enable
           corepack prepare pnpm@10.30.2 --activate
           pnpm install --frozen-lockfile
-          node --test scripts/deployment-data-backup.test.cjs
+          node --test scripts/deployment-data-backup.test.cjs scripts/postcss-hover.test.cjs
           pnpm audit --prod --audit-level high
+          pnpm lint
           NODE_OPTIONS='--max-old-space-size=1024' pnpm build
 
       - name: Package production release
@@ -66,6 +67,15 @@ jobs:
 
           cd "${release_dir}"
           pnpm install --prod --frozen-lockfile --ignore-scripts
+          # Turbopack links external packages into .next/node_modules. Verify they survive relocation.
+          if [[ -d "${GITHUB_WORKSPACE}/.next/node_modules" ]]; then
+            while IFS= read -r -d '' link; do
+              if [[ ! -L "$link" || "$(readlink "$link")" == /* || "$(realpath -e "$link")" != "${release_dir}/node_modules/"* ]]; then
+                echo "Invalid external package link in release: $link" >&2
+                exit 1
+              fi
+            done < <(cd "$GITHUB_WORKSPACE" && find .next/node_modules -type l -print0)
+          fi
           tar -czf "${GITHUB_WORKSPACE}/neon-release.tar.gz" .
 
       - name: Transfer and activate release

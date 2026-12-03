@@ -1,7 +1,18 @@
 const { HOVER_MEDIA, hasHover, splitSelectors } = require('../src/styles/hover-policy');
+const dependencies = [__filename, require.resolve('../src/styles/hover-policy')];
+
 module.exports = () => ({
   postcssPlugin: 'neon-pointer-hover',
-  OnceExit(root, { postcss }) {
+  OnceExit(root, { postcss, result }) {
+    for (const file of dependencies) {
+      result.messages.push({
+        type: 'dependency',
+        plugin: 'neon-pointer-hover',
+        file,
+        parent: result.opts.from,
+      });
+    }
+
     const rules = [];
     root.walkRules(rule => { if (hasHover(rule.selector)) rules.push(rule); });
     for (const rule of rules) {

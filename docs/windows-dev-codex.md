@@ -29,7 +29,7 @@
 
 **Codex 执行步骤**
 
-1. 确认终端是原生 Windows 的 64 位 PowerShell，工作目录为仓库根目录，三个文件均存在。不要在 WSL/Linux 中运行 Windows 安装脚本。检查 `node --version`：需要 x64 Node.js `>=20.9`，项目优先使用 `24.x`；版本不足时先报告缺少的运行条件。
+1. 确认终端是原生 Windows 的 64 位 PowerShell，工作目录为仓库根目录，三个文件均存在。不要在 WSL/Linux 中运行 Windows 安装脚本。检查 `node --version`，需要 x64 Node.js `^22.13.0 || >=24`，项目优先使用 `24.x`。版本不足时先报告缺少的运行条件。
 
 2. 在仓库根目录执行：
 
