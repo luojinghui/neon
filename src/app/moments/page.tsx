@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { PlanetIllustration } from '@/components/ui/planet-illustration';
-import { Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
@@ -88,6 +88,19 @@ export default function MomentsPage() {
   }, [itemKey, items.length]);
   const load = () => refreshMomentFeed();
   const loadMore = () => refreshMomentFeed(true);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const canAutoLoad = hasMore && !loading && !loadingMore && !error && items.length > 0;
+  // 滚动接近底部时自动加载下一页；rootMargin 提前 480px 触发，避免看到加载停顿。
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const scroller = scrollRef.current;
+    if (!canAutoLoad || !sentinel || !scroller || !restoredScroll.current && readMomentListPlace()) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void refreshMomentFeed(true);
+    }, { root: scroller, rootMargin: '0px 0px 480px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [canAutoLoad, items.length]);
   return (
     <div className="moments-screen app-screen flex w-full flex-col overflow-hidden bg-background">
       <TopBar
@@ -151,7 +164,13 @@ export default function MomentsPage() {
             )}
 
             {items.length > 0 && hasMore && (
-              <Button variant="outline" type="button" className="moment-load-more" onClick={() => void loadMore()} disabled={loading || loadingMore}>{loadingMore ? <Icon name="loading" /> : <Icon name="arrow-down" />}{loadingMore ? '加载中…' : '查看更多'}</Button>
+              <div ref={sentinelRef} className="moment-load-more" role="status" aria-live="polite">
+                {error ? (
+                  <Button variant="outline" type="button" onClick={() => void loadMore()}><Icon name="refresh" />加载失败，点击重试</Button>
+                ) : (
+                  <span className="moment-feed-end">{loadingMore ? <Icon name="loading" /> : null}{loadingMore ? '加载中…' : ' '}</span>
+                )}
+              </div>
             )}
             {items.length > 0 && !hasMore && !loading && !error && <p className="moment-feed-end">星河到底了</p>}
             {error && items.length > 0 && <p className="moment-inline-error mt-4" role="alert">{error}</p>}

@@ -74,8 +74,10 @@
 
 .moments-screen .moment-load-more {
   width: fit-content;
+  min-height: 2.5rem;
   margin: 2rem auto 0;
 }
+.moments-screen .moment-load-more .moment-feed-end { display: inline-flex; align-items: center; gap: 0.375rem; margin-top: 0; }
 .moment-feed-end { margin-top: 2rem; color: var(--moment-muted); font-size: var(--font-size-caption); line-height: var(--line-height-caption); text-align: center; }
 .moments-screen .moment-empty-state { min-height: 19rem; border: 0; border-radius: 0; padding: 2rem 1rem; background: transparent; }
 .moments-screen .moment-empty-state > .moment-empty-icon { margin-bottom: 1.25rem; color: var(--moment-muted); font-size: 2rem; }
