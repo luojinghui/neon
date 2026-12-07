@@ -270,8 +270,8 @@ export default function Home() {
               <defs>
                 <linearGradient id="orbit-fade-a" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stopColor="hsl(var(--active-tone))" stopOpacity="0.09" />
-                  <stop offset="45%" stopColor="hsl(var(--active-tone))" stopOpacity="0.5" />
-                  <stop offset="100%" stopColor="hsl(var(--active-tone))" stopOpacity="0.12" />
+                  <stop offset="45%" stopColor="hsl(var(--active-tone))" stopOpacity="0.4" />
+                  <stop offset="100%" stopColor="hsl(var(--active-tone))" stopOpacity="0.1" />
                 </linearGradient>
                 <linearGradient id="orbit-fade-b" x1="100%" y1="0%" x2="0%" y2="100%">
                   <stop offset="0%" stopColor="hsl(var(--border-hover))" stopOpacity="0.16" />
@@ -289,13 +289,13 @@ export default function Home() {
               </defs>
 
               <g className={styles.orbitGroupMain} transform="rotate(-11 500 300)">
-                <use href="#orbit-path-main" stroke="url(#orbit-fade-a)" strokeWidth="1.25" />
-                <circle r="3.5" fill="hsl(var(--active-tone))" className={styles.orbiter}>
+                <use href="#orbit-path-main" stroke="url(#orbit-fade-a)" strokeWidth="1" />
+                <circle r="2.6" fill="hsl(var(--active-tone))" className={styles.orbiter}>
                   <animateMotion dur="26s" repeatCount="indefinite">
                     <mpath href="#orbit-path-main" />
                   </animateMotion>
                 </circle>
-                <circle r="2.2" fill="hsl(var(--active-tone))" opacity="0.55" className={styles.orbiter}>
+                <circle r="1.8" fill="hsl(var(--active-tone))" opacity="0.5" className={styles.orbiter}>
                   <animateMotion dur="26s" begin="-13s" repeatCount="indefinite">
                     <mpath href="#orbit-path-main" />
                   </animateMotion>
@@ -306,11 +306,11 @@ export default function Home() {
                 <use
                   href="#orbit-path-cross"
                   stroke="url(#orbit-fade-b)"
-                  strokeWidth="1.15"
-                  strokeDasharray="5 8"
+                  strokeWidth="1"
+                  strokeDasharray="2 9"
                   strokeLinecap="round"
                 />
-                <circle r="2.8" fill="hsl(var(--accent))" opacity="0.7" className={styles.orbiter}>
+                <circle r="2.2" fill="hsl(var(--accent))" opacity="0.65" className={styles.orbiter}>
                   <animateMotion dur="34s" repeatCount="indefinite">
                     <mpath href="#orbit-path-cross" />
                   </animateMotion>
@@ -323,8 +323,8 @@ export default function Home() {
                   cy="285"
                   rx="196"
                   ry="98"
-                  stroke="hsl(var(--active-tone) / 0.36)"
-                  strokeWidth="1.2"
+                  stroke="hsl(var(--active-tone) / 0.28)"
+                  strokeWidth="1"
                   strokeDasharray="240 160 110 200"
                   strokeLinecap="round"
                 />
@@ -339,8 +339,23 @@ export default function Home() {
             >
               {focused && tether ? (
                 <g key={focused.id} style={{ '--tether-tone': `var(--${focused.tone})` } as CSSProperties}>
-                  <path d={tether.d} pathLength={100} className={styles.tether} data-active="" fill="none" strokeWidth="1.75" strokeLinecap="round" />
-                  <circle cx={tether.anchor.x} cy={tether.anchor.y} r="3.5" className={styles.anchorDot} />
+                  <defs>
+                    <linearGradient
+                      id="tether-fade"
+                      gradientUnits="userSpaceOnUse"
+                      x1={tether.start.x}
+                      y1={tether.start.y}
+                      x2={tether.anchor.x}
+                      y2={tether.anchor.y}
+                    >
+                      <stop offset="0%" stopColor="hsl(var(--tether-tone))" stopOpacity="0" />
+                      <stop offset="55%" stopColor="hsl(var(--tether-tone))" stopOpacity="0.45" />
+                      <stop offset="100%" stopColor="hsl(var(--tether-tone))" stopOpacity="0.85" />
+                    </linearGradient>
+                  </defs>
+                  <path d={tether.d} pathLength={100} className={styles.tether} data-active="" fill="none" stroke="url(#tether-fade)" strokeWidth="1" strokeLinecap="round" />
+                  <circle cx={tether.anchor.x} cy={tether.anchor.y} r="6" className={styles.anchorHalo} />
+                  <circle cx={tether.anchor.x} cy={tether.anchor.y} r="2.25" className={styles.anchorDot} />
                 </g>
               ) : null}
             </svg>

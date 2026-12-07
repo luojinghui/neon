@@ -12,6 +12,7 @@ export interface OrbitPoint {
 
 export interface OrbitTether {
   d: string;
+  start: OrbitPoint;
   anchor: OrbitPoint;
 }
 
@@ -51,13 +52,14 @@ export function buildTether(planet: OrbitPoint, card: OrbitBox, planetGap = 46):
   const dx = edge.x - start.x;
   const dy = edge.y - start.y;
   const length = Math.hypot(dx, dy) || 1;
-  const bend = Math.min(28, length * 0.16);
+  const bend = Math.min(18, length * 0.1);
   const control = {
     x: round((start.x + edge.x) / 2 + (-dy / length) * bend),
     y: round((start.y + edge.y) / 2 + (dx / length) * bend)
   };
   return {
     anchor: edge,
+    start: { x: round(start.x), y: round(start.y) },
     d: `M ${round(start.x)} ${round(start.y)} Q ${control.x} ${control.y} ${edge.x} ${edge.y}`
   };
 }

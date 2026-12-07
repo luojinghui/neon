@@ -70,18 +70,17 @@
   animation: breatheArc 16s ease-in-out infinite alternate;
 }
 
-/* Smooth draw-in tether from center planet to focused satellite */
+/* 细线引力弧：渐隐出发、落点收实，避免和中心文案抢视觉 */
 .tether {
   fill: none;
   opacity: 0;
-  stroke: hsl(var(--tether-tone) / 0.82);
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
-  transition: opacity 280ms ease, stroke-dashoffset 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 280ms ease, stroke-dashoffset 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :global(.dark) .tether {
-  stroke: hsl(var(--tether-tone) / 0.5);
+  opacity: 0;
 }
 
 .tether[data-active] {
@@ -89,9 +88,25 @@
   stroke-dashoffset: 0;
 }
 
+:global(.dark) .tether[data-active] {
+  opacity: 0.8;
+}
+
 .anchorDot {
   fill: hsl(var(--tether-tone));
-  transition: opacity 280ms ease;
+  animation: anchorIn 360ms 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anchorHalo {
+  fill: hsl(var(--tether-tone) / 0.14);
+  animation: anchorIn 360ms 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes anchorIn {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 /* Center gravity planet */
@@ -235,7 +250,7 @@ a.centerBubble:focus-visible {
 
 @media (hover: hover) and (pointer: fine) {
   .stage[data-has-focus] .slot:not([data-focused]) {
-    opacity: 0.72;
+    opacity: 0.6;
   }
 }
 
@@ -258,7 +273,7 @@ a.centerBubble:focus-visible {
 }
 
 .satellite[data-focused] {
-  box-shadow: 0 0 0 1px hsl(var(--node-color) / 0.35), var(--shadow-md);
+  box-shadow: 0 0 0 1px hsl(var(--node-color) / 0.3), var(--shadow-md);
 }
 
 /* Pointer spotlight following the cursor */
@@ -451,7 +466,9 @@ a.centerBubble:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .orbitGroupInner,
   .planetPop,
-  .centerText {
+  .centerText,
+  .anchorDot,
+  .anchorHalo {
     animation: none;
   }
   .orbiter {
@@ -460,7 +477,6 @@ a.centerBubble:focus-visible {
   .glow,
   .orbitSvg,
   .tether,
-  .anchorDot,
   .slot,
   .planetButton[data-ui-button],
   .centerBubble,
