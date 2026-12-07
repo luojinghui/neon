@@ -1,6 +1,4 @@
-import { driveIds, drives, isDriveId, type DriveId } from './drives/collection';
-
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | 'beacon' | DriveId | 'downhill' | 'toy-club';
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | 'toy-club';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -16,15 +14,6 @@ export interface GameMeta {
 
 export const GAMES_CATALOG: GameMeta[] = [
   {
-    id: 'downhill',
-    title: '山顶放学啦',
-    tagline: '压低身子，沿山坡飞向冰棍摊',
-    href: '/games/downhill',
-    tone: 'warning',
-    layout: 'wide',
-    ranked: false
-  },
-  {
     id: 'toy-club',
     title: '玩具车俱乐部',
     tagline: '在书桌上搭赛道，开着遥控车去试圈',
@@ -33,7 +22,6 @@ export const GAMES_CATALOG: GameMeta[] = [
     layout: 'wide',
     ranked: false
   },
-  { id: 'beacon', title: '守住最后一盏灯', tagline: '点亮光阵，驱散五波雾灵', href: '/games/beacon', tone: 'warning', layout: 'wide', ranked: false },
   {
     id: 'pool',
     title: '中式八球',
@@ -87,11 +75,7 @@ export const GAMES_CATALOG: GameMeta[] = [
     tone: 'primary',
     layout: 'wide',
     ranked: true
-  },
-  ...driveIds.map((id): GameMeta => ({
-    id, title: drives[id].title, tagline: drives[id].tagline, href: `/games/${id}`,
-    tone: drives[id].tone, layout: 'wide', ranked: false
-  }))
+  }
 ];
 
 export interface PartyGameMeta {
@@ -184,14 +168,11 @@ export function readLocalGameSummary(): LocalGameSummary {
 }
 
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
-  if (id === 'downhill') return '下坡竞速';
   if (id === 'toy-club') return '自搭赛道';
-  if (id === 'beacon') return '策略塔防';
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
   if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
   if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作肉鸽';
-  if (isDriveId(id)) return drives[id].genre;
   return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';
 }

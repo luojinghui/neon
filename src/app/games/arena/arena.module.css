@@ -293,3 +293,11 @@
   .statPill { padding-inline: .35rem; }
   .upgradeGrid { grid-template-columns: 1fr; }
 }
+
+.overlayHint { margin: 0; color: hsl(var(--foreground-muted)); font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
+.touchActionBtn, .touchDashBtn { position: relative; overflow: hidden; min-width: 64px; touch-action: manipulation; }
+.touchLabel { position: relative; z-index: 1; }
+.touchActionBtn[data-ready], .skillChip[data-ready] { box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.45); }
+.hpHeart[data-danger] { animation: hp-pulse 0.9s ease-in-out infinite; }
+@keyframes hp-pulse { 50% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .hpHeart[data-danger] { animation: none; } }

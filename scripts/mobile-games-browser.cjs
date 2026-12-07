@@ -11,42 +11,27 @@ async function check() {
     page.setDefaultNavigationTimeout(120000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const games = ['sling', 'downhill', 'toy-club', 'orbit', 'arena', 'beacon', 'blocks', 'meow', 'pool', 'stick'];
+    const games = ['toy-club', 'orbit', 'arena', 'blocks', 'meow', 'pool', 'stick'];
     for (const id of games) {
       for (const landscape of [false, true]) {
         await page.setViewportSize(landscape ? { width: 752, height: 375 } : { width: 375, height: 667 });
         await page.emulateMedia({ colorScheme: landscape ? 'light' : 'dark' });
         await page.goto(origin + '/games/' + id, { waitUntil: 'domcontentloaded' });
-        const start = { downhill: '出发', 'toy-club': '开始比赛', orbit: '开始', arena: '开始行动', pool: '开始对局',
-          sling: '开始游戏' }[id];
+        const start = { 'toy-club': '开始比赛', orbit: '开始', arena: '开始行动', pool: '开始对局' }[id];
         if (id === 'arena' || id === 'orbit') await page.locator('canvas[width]').waitFor();
         if (start) await button(page, start).tap();
         else if (id === 'stick') await page.locator('canvas').waitFor();
         else if (id === 'blocks' || id === 'meow') await page.getByRole('grid').waitFor();
         else await page.locator('[data-console="' + id + '"]').waitFor();
         if (id === 'pool') await page.locator('canvas').first().waitFor();
-        if (id === 'sling') {
-          const pedal = button(page, '按住赛道挂索，松开出弯');
-          await pedal.tap();
-          await pedal.focus();
-          await page.keyboard.down('Space');
-          await page.waitForFunction(() => !!document.querySelector('button[data-ui-surface][aria-pressed="true"]'));
-          await page.keyboard.up('Space');
-          await page.waitForFunction(() => !!document.querySelector('button[data-ui-surface][aria-pressed="false"]'));
-        } else if (id === 'downhill' || id === 'toy-club') {
+        if (id === 'toy-club') {
           await page.locator('canvas').tap();
           await button(page, '暂停').tap();
-          await button(page, id === 'downhill' ? '继续骑行' : '继续比赛').tap();
+          await button(page, '继续比赛').tap();
         } else if (id === 'arena') {
           await button(page, '冲刺闪避').tap();
         } else if (id === 'orbit') {
           await page.locator('canvas').tap();
-        } else if (id === 'beacon') {
-          await button(page, '选择 2 号灯座').tap();
-          await button(page, '霜环').tap();
-          await button(page, '迎接第 1 波').tap();
-          await button(page, '暂停').tap();
-          await button(page, '继续').tap();
         }
         if (process.env.GAME_SCREEN_DIR) {
           const path = require('node:path');

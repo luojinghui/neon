@@ -4,7 +4,6 @@ import dynamic from 'next/dynamic';
 import { Icon } from '@/components/ui/icon';
 import type { GameId } from './catalog';
 import type { EmbeddedGameProps } from './types';
-import { isDriveId } from './drives/collection';
 
 function GameLoading() {
   return (
@@ -13,8 +12,6 @@ function GameLoading() {
     </div>
   );
 }
-
-const DrivingGame = dynamic(() => import('./drives/DrivingGame'), { ssr: false, loading: GameLoading });
 
 const MeowGame = dynamic(() => import('@/app/soul/games/meow/MeowGame').then((m) => m.MeowGame), {
   ssr: false,
@@ -46,8 +43,6 @@ const PoolGame = dynamic(() => import('./pool/PoolGame').then((m) => m.PoolGame)
   loading: GameLoading
 });
 
-const Beacon = dynamic(() => import('./voyage/Beacon'), { ssr: false, loading: GameLoading });
-const Downhill = dynamic(() => import('./downhill/DownhillGame'), { ssr: false, loading: GameLoading });
 const ToyClub = dynamic(() => import('./toy-club/ToyClubGame'), { ssr: false, loading: GameLoading });
 
 export function GameStageRenderer({
@@ -55,9 +50,7 @@ export function GameStageRenderer({
   ...props
 }: EmbeddedGameProps & { gameId: GameId }) {
   switch (gameId) {
-    case 'downhill': return <Downhill {...props} />;
     case 'toy-club': return <ToyClub {...props} />;
-    case 'beacon': return <Beacon {...props}/>;
     case 'meow':
       return <MeowGame {...props} />;
     case 'blocks':
@@ -71,6 +64,6 @@ export function GameStageRenderer({
     case 'pool':
       return <PoolGame {...props} />;
     default:
-      return isDriveId(gameId) ? <DrivingGame key={gameId} id={gameId} {...props} /> : null;
+      return null;
   }
 }

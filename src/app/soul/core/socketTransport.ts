@@ -86,12 +86,18 @@ export class SocketChatTransport {
   }
 
   public callTransport(): CallTransport {
-    const socket = this.requireSocket();
+    // 延迟取 socket：页面重挂载或重连时 socket 可能被重建，创建 transport 时不应要求已就绪。
+    const listen = (event: string, listener: (...args: any[]) => void) => {
+      const socket = this.socket;
+      if (!socket) return () => undefined;
+      socket.on(event, listener);
+      return () => { socket.off(event, listener); };
+    };
     return {
       request: async <T>(event: string, payload: unknown) => this.emitWithAck<T>(event, payload),
-      onState: (listener) => { socket.on('call:state', listener); return () => { socket.off('call:state', listener); }; },
-      onSignal: (listener) => { socket.on('call:signal', listener); return () => { socket.off('call:signal', listener); }; },
-      onSharing: (listener) => { socket.on('call:sharing', listener); return () => { socket.off('call:sharing', listener); }; }
+      onState: (listener) => listen('call:state', listener),
+      onSignal: (listener) => listen('call:signal', listener),
+      onSharing: (listener) => listen('call:sharing', listener)
     };
   }
 

@@ -12,29 +12,7 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(compiled.outputText, filename);
 };
 
-const hill = require('../src/app/games/downhill/race.ts');
-const ghost = require('../src/app/games/downhill/ghost.ts');
 const club = require('../src/app/games/toy-club/race.ts');
-
-test('a completed downhill run can be replayed with the original jumps and finish time', () => {
-  const ride = hill.makeRace();
-  ride.phase = 'running';
-  ride.duck = true;
-  for (let i = 0; i < 120 / hill.STEP && ride.phase === 'running'; i++) {
-    if (ride.grounded && ride.charge >= 1) hill.releaseJump(ride);
-    else if (ride.grounded) ride.duck = true;
-    hill.advance(ride, hill.STEP);
-  }
-  assert.equal(ride.phase, 'finished');
-  const fragment = ghost.encodeRun(ride.samples);
-  assert.ok(fragment);
-  const replay = ghost.readChallenge(fragment);
-  assert.ok(replay.some((sample) => sample.height > 10));
-  assert.equal(hill.formatTime(replay.at(-1).time), hill.formatTime(ride.elapsed));
-  assert.equal(ghost.ghostAt(replay, ride.elapsed + 1).x, hill.FINISH);
-  assert.equal(ghost.readChallenge(fragment.slice(0, -1)), null);
-  assert.equal(ghost.readChallenge(fragment.replace(/.$/, '!')), null);
-});
 
 test('shared workbench layouts round-trip including earned parts and change the route', () => {
   const withBend = club.buildTrack('BRR');

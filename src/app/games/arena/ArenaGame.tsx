@@ -85,8 +85,9 @@ export function ArenaGame({
     bestWave: 1,
     games: 0
   });
-  const [soundOn, setSoundOn] = useState(true);
-  const [autoFireDesktop, setAutoFireDesktop] = useState(true);
+  const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true, autoFire: true });
+  const soundOn = prefs.sound;
+  const autoFireDesktop = prefs.autoFire;
   const [isMobileLayout, setIsMobileLayout] = useState(false);
   const [newBest, setNewBest] = useState(false);
   const [snap, setSnap] = useState<ArenaSnapshot>(INITIAL_SNAPSHOT);
@@ -326,6 +327,17 @@ export function ArenaGame({
         return;
       }
 
+      if ((engine.phase === 'idle' || engine.phase === 'gameover') && (e.code === 'Enter' || e.code === 'Space')) {
+        handleStart();
+        return;
+      }
+
+      if (engine.phase === 'paused' && (e.code === 'Enter' || e.code === 'Space')) {
+        engine.togglePause();
+        syncSnapshot();
+        return;
+      }
+
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (engine.phase === 'playing' || engine.phase === 'paused') {
           engine.togglePause();
@@ -364,7 +376,29 @@ export function ArenaGame({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleDash, handleItem, handleSelectUpgrade, syncSnapshot]);
+  }, [handleDash, handleItem, handleSelectUpgrade, handleStart, syncSnapshot]);
+
+  // 切走标签页或窗口失焦时自动暂停，避免回来时已被围攻
+  useEffect(() => {
+    const autoPause = () => {
+      const engine = engineRef.current;
+      if (!engine || engine.phase !== 'playing') return;
+      keysRef.current.clear();
+      mouseDownRef.current = false;
+      joystickRef.current.pointerId = null;
+      joystickRef.current.moveX = 0;
+      joystickRef.current.moveY = 0;
+      engine.togglePause();
+      syncSnapshot();
+    };
+    const onVisibility = () => { if (document.hidden) autoPause(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', autoPause);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', autoPause);
+    };
+  }, [syncSnapshot]);
 
   // Main animation loop + responsive DPR canvas + live theme observer
   useEffect(() => {
@@ -508,7 +542,11 @@ export function ArenaGame({
       mouseScreenRef.current = { x, y };
       if (e.button === 2) {
         handleItem(0);
+      } else if (e.button === 1) {
+        e.preventDefault();
+        handleItem(1);
       } else {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
         mouseDownRef.current = true;
       }
     }
@@ -549,8 +587,8 @@ export function ArenaGame({
     }
   };
 
-  const onCanvasPointerLeave = () => {
-    mouseDownRef.current = false;
+  const onCanvasPointerLeave = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) mouseDownRef.current = false;
   };
 
   const item0Meta = ITEM_CATALOG[snap.items[0].id];
@@ -566,6 +604,7 @@ export function ArenaGame({
               <span
                 key={idx}
                 className={idx < snap.hp ? styles.hpHeart : styles.hpHeartEmpty}
+                data-danger={snap.hp === 1 && idx === 0 ? true : undefined}
               >
                 <Icon name={idx < snap.hp ? 'heart-filled' : 'heart'} size="sm" />
               </span>
@@ -595,10 +634,10 @@ export function ArenaGame({
               size="sm"
               variant="ghost"
               aria-pressed={autoFireDesktop}
-              onClick={() => setAutoFireDesktop((v) => !v)}
+              onClick={() => setPrefs((p) => ({ ...p, autoFire: !p.autoFire }))}
               title="切换自动连发"
             >
-              {autoFireDesktop ? '自动射击：开' : '手动左键射击'}
+              {autoFireDesktop ? '自动射击：开' : '自动射击：关（按住左键）'}
             </Button>
           ) : null}
 
@@ -622,7 +661,7 @@ export function ArenaGame({
             variant="ghost"
             iconOnly
             aria-label={soundOn ? '关闭音效' : '开启音效'}
-            onClick={() => setSoundOn((v) => !v)}
+            onClick={() => setPrefs((p) => ({ ...p, sound: !p.sound }))}
           >
             <Icon name={soundOn ? 'audio' : 'audio-muted'} />
           </Button>
@@ -651,14 +690,20 @@ export function ArenaGame({
             <div className={styles.touchPadGroup}>
               {([1, 0] as const).map(slot => {
                 const item = snap.items[slot], meta = ITEM_CATALOG[item.id];
-                return <Button key={slot} className={styles.touchActionBtn}
+                return <Button key={slot} className={styles.touchActionBtn} data-ready={item.ratio >= 1 || undefined}
                   disabled={item.ratio < 1 || paused} aria-label={`释放 ${meta.name}`}
-                  onClick={() => handleItem(slot)} icon={<Icon name={getItemIcon(item.id)}/>}>
-                  {meta.shortName}
+                  onPointerDown={(e) => { if (e.pointerType === 'touch') handleItem(slot); }}
+                  onClick={(e) => { if (e.detail === 0 || (e.nativeEvent as PointerEvent).pointerType !== 'touch') handleItem(slot); }}
+                  icon={<Icon name={getItemIcon(item.id)}/>}>
+                  <span className={styles.skillFill} style={{ transform: `scaleX(${item.ratio})` }} />
+                  <span className={styles.touchLabel}>{meta.shortName}</span>
                 </Button>;
               })}
-              <Button variant="primary" className={styles.touchDashBtn} aria-label="冲刺闪避"
-                disabled={snap.dashRatio < 1 || paused} onClick={handleDash} icon={<Icon name="rocket"/>}>冲刺</Button>
+              <Button variant="primary" className={styles.touchDashBtn} aria-label="冲刺闪避" data-ready={snap.dashRatio >= 1 || undefined}
+                disabled={snap.dashRatio < 1 || paused}
+                onPointerDown={(e) => { if (e.pointerType === 'touch') handleDash(); }}
+                onClick={(e) => { if (e.detail === 0 || (e.nativeEvent as PointerEvent).pointerType !== 'touch') handleDash(); }}
+                icon={<Icon name="rocket"/>}>冲刺</Button>
             </div>
           </div>
         ) : null}
@@ -668,7 +713,8 @@ export function ArenaGame({
           <div className={styles.overlay}>
             <div className={styles.overlayCard}>
               <h2 className={styles.overlayTitle}>霓虹特工</h2>
-              <p className={styles.overlayDesc}>{isMobileLayout ? '拖动战场移动，自动瞄准。右下角释放技能。' : 'WASD 移动，鼠标瞄准，空格冲刺，Q / E 释放道具。'}</p>
+              <p className={styles.overlayDesc}>{isMobileLayout ? '拖动战场移动，自动瞄准并射击。右下角冲刺、释放技能。' : 'WASD 移动，鼠标瞄准，空格冲刺，Q / E（或右键 / 中键）释放道具，P 暂停。'}</p>
+              {isMobileLayout ? null : <p className={styles.overlayHint}>按 Enter 开始</p>}
               <Button variant="primary" size="lg" onClick={handleStart}>
                 开始行动
               </Button>
@@ -734,6 +780,7 @@ export function ArenaGame({
             <div className={styles.overlayCard}>
               {newBest ? <Tag color="warning">新纪录</Tag> : null}
               <h2 className={styles.overlayTitle}>行动结束</h2>
+              {!newBest && record.best > 0 ? <p className={styles.overlayDesc}>最高纪录 {record.best} 分 · 第 {record.bestWave} 波</p> : null}
               <div className={styles.resultStats}>
                 <div className={styles.resultBox}>
                   <span className={styles.resultNum}>{snap.score}</span>
@@ -768,6 +815,7 @@ export function ArenaGame({
           <Button
             disabled={snap.dashRatio < 1 || paused}
             className={styles.skillChip}
+            data-ready={snap.dashRatio >= 1 || undefined}
             onClick={handleDash}
           >
             <span
@@ -781,6 +829,7 @@ export function ArenaGame({
           <Button
             disabled={snap.items[0].ratio < 1 || paused}
             className={styles.skillChip}
+            data-ready={snap.items[0].ratio >= 1 || undefined}
             onClick={() => handleItem(0)}
           >
             <span
@@ -797,6 +846,7 @@ export function ArenaGame({
           <Button
             disabled={snap.items[1].ratio < 1 || paused}
             className={styles.skillChip}
+            data-ready={snap.items[1].ratio >= 1 || undefined}
             onClick={() => handleItem(1)}
           >
             <span

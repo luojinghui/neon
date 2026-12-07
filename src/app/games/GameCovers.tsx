@@ -1,9 +1,7 @@
 'use client';
 
 import type { GameId } from './catalog';
-import { Poster } from './voyage/Art';
 import Image from 'next/image';
-import { isDriveId } from './drives/collection';
 import styles from './games-hub.module.css';
 
 /**
@@ -11,16 +9,13 @@ import styles from './games-hub.module.css';
  * 球台绿呢、谜题色块与彩色方块属于游戏内容数据，外层容器与 UI 仍跟随主题变量。
  */
 export function GameCover({ id }: { id: GameId }) {
-  if (id === 'beacon') {
-    return <div className={styles.coverStage} aria-hidden="true"><Poster/></div>;
-  }
   if (id === 'pool') return <PoolCover />;
   if (id === 'meow') return <MeowCover />;
   if (id === 'stick') return <StickCover />;
   if (id === 'orbit') return <OrbitCover />;
   if (id === 'arena') return <ArenaCover />;
-  if (id === 'downhill' || id === 'toy-club' || isDriveId(id)) {
-    const cover = isDriveId(id) ? `/drive-art/${id}-cover.webp` : `/game-covers/${id}.webp`;
+  if (id === 'toy-club') {
+    const cover = `/game-covers/${id}.webp`;
     return (
       <div className={styles.coverStage} aria-hidden="true">
         <Image src={cover} alt="" fill unoptimized className="object-cover" />

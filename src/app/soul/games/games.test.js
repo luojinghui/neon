@@ -14,7 +14,8 @@ test('meow puzzles are deterministic, grow in size and always have exactly one s
   }
   assert.deepEqual(meow.createPuzzle(9), meow.createPuzzle(9));
   assert.equal(meow.sizeForLevel(1), 5);
-  assert.equal(meow.sizeForLevel(100), 8);
+  assert.equal(meow.sizeForLevel(16), 9);
+  assert.equal(meow.sizeForLevel(100), 9);
 });
 
 test('meow flags touching or duplicated cats and hints fix mistakes before revealing cats', () => {
