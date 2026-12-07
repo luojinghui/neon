@@ -3,7 +3,8 @@
 import { Button } from '@/components/ui/button';
 import '@/styles/index.css';
 import { useEffect, useState } from 'react';
-import { InfoCircleOutlined } from '@ant-design/icons';
+import { InfoCircleOutlined, LeftOutlined } from '@ant-design/icons';
+import { buttonClassName } from '@/components/ui/button-styles';
 import { Badge } from '@/components/ui/display';
 
 import Link from 'next/link';
@@ -57,7 +58,7 @@ function ChatRoomPage() {
   return (
     <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!direct && connected && accessState === 'granted'}>
     <div
-      className="app-screen soul-page soul-room-page flex w-full select-none flex-col"
+      className="soul-page soul-room-page flex h-full min-w-0 flex-1 select-none flex-col"
       data-period={atmosphere.period}
       onContextMenu={(event) => {
         const target = event.target as HTMLElement;
@@ -85,8 +86,16 @@ function ChatRoomPage() {
             <ThemeToggle />
           </div>
         }
-        backHref={direct ? '/profile?section=messages' : '/soul'}
-        backLabel={direct ? '个人中心' : '星球'}
+        leading={
+          <Link
+            href={direct ? '/profile?section=messages' : '/soul'}
+            replace
+            className={buttonClassName({ iconOnly: true, className: direct ? '' : 'lg:hidden' })}
+            aria-label={direct ? '返回个人中心' : '返回星球列表'}
+          >
+            <LeftOutlined className="text-sm" />
+          </Link>
+        }
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

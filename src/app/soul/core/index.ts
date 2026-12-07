@@ -33,7 +33,6 @@ type CoreMode = 'list' | 'room' | null;
 
 export class SoulChat {
   private readonly transport = new SocketChatTransport();
-  public get topics() { return this.transport.topics; }
   private user: ChatUser | null = null;
   private mode: CoreMode = null;
   private roomId = '';
@@ -45,6 +44,15 @@ export class SoulChat {
   private unsubscribers: Array<() => void> = [];
   private pokeTimer = 0;
 
+  private hydrateRoomsFromCache(): void {
+    const store = useSoulStore.getState();
+    const owner = getOrCreateIdentity().uuid;
+    if (owner === store.listOwner) return;
+    const cached = readRoomListCache(owner);
+    if (cached) store.setRooms(cached, owner);
+    else useSoulStore.setState({ listOwner: owner, rooms: [], roomsState: 'loading', roomsError: '' });
+  }
+
   public async initList(): Promise<void> {
     this.prepareBrowserCache();
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
@@ -52,12 +60,7 @@ export class SoulChat {
     this.mode = 'list';
     this.roomId = '';
     const store = useSoulStore.getState();
-    const owner = getOrCreateIdentity().uuid;
-    if (owner !== store.listOwner) {
-      const cached = readRoomListCache(owner);
-      if (cached) store.setRooms(cached, owner);
-      else useSoulStore.setState({ listOwner: owner, rooms: [], roomsState: 'loading', roomsError: '' });
-    }
+    this.hydrateRoomsFromCache();
     if (useSoulStore.getState().roomsState !== 'ready') store.setRoomsState('loading');
     store.setConnectionState('connecting');
 
@@ -85,6 +88,7 @@ export class SoulChat {
     this.roomPassword = '';
     this.inviteToken = inviteToken.trim();
     const store = useSoulStore.getState();
+    this.hydrateRoomsFromCache();
     store.prepareRoom(roomId);
     store.setConnectionState('connecting');
     try {
@@ -95,6 +99,8 @@ export class SoulChat {
       this.bindCommonEvents();
       this.bindRoomEvents();
       store.setConnectionState('connected');
+      // 会话侧栏需要房间列表：进入房间时也静默刷新，失败不影响进房。
+      void this.loadRooms(true);
       await this.joinRoom(roomId);
     } catch (error) {
       if (sessionId !== this.sessionId || this.mode !== 'room' || this.roomId !== roomId) return;
@@ -522,7 +528,7 @@ export class SoulChat {
         if (this.mode === 'room') void this.rejoinRoom();
       }),
       this.transport.onRoomsChanged(() => {
-        if (this.mode === 'list') void this.loadRooms(true);
+        if (this.mode) void this.loadRooms(true);
       }),
       this.transport.onPoked((event) => this.handlePoke(event))
     );

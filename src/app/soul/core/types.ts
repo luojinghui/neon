@@ -82,7 +82,6 @@ export interface ChatRoom {
   hasPassword: boolean;
   isOwner: boolean;
   isCreator: boolean;
-  canHostTopic?: boolean;
   membership: RoomMembership;
   owner: { userId: string; name: string; avatarUrl: string };
   pendingRequestCount: number;

@@ -241,7 +241,6 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
               <>
                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary">{room.description || '暂无简介'}</p>
                 <p className="mt-2 text-xs text-foreground-muted">创建人 {room.owner.name} · {formatCreatedAt(room.createdAt)}</p>
-                <Link href={`/soul?planet=${encodeURIComponent(room.id)}`} className={buttonClassName({ variant: 'outline', size: 'sm', className: 'mt-3' })}>查看公开话题</Link>
                 <RoomNoticeSection room={room} />
               </>
             )}

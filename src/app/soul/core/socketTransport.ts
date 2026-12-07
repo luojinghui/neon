@@ -1,5 +1,4 @@
 import { io, type Socket } from 'socket.io-client';
-import { topicClient } from './topics';
 import { subscribeAdminSessionChanges } from '../../admin/sessionEvents';
 import type { CallTransport } from '@/modules/webrtc/types';
 import type {
@@ -38,7 +37,6 @@ export class SocketChatError extends Error {
 }
 
 export class SocketChatTransport {
-  public readonly topics = topicClient(this);
   private socket: Socket | null = null;
   private unsubscribeAdminSession: Unsubscribe | null = null;
 
@@ -257,12 +255,6 @@ export class SocketChatTransport {
     const socket = this.requireSocket();
     socket.on('rooms:changed', listener);
     return () => socket.off('rooms:changed', listener);
-  }
-
-  public onTopicChange(event: 'topics:changed' | 'topics:inbox-changed', listener: (id?: string) => void): Unsubscribe {
-    const socket = this.requireSocket();
-    socket.on(event, listener);
-    return () => socket.off(event, listener);
   }
 
   public onRoomUpdated(listener: (room: ChatRoom) => void): Unsubscribe {

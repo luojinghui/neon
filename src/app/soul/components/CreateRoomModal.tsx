@@ -18,10 +18,9 @@ type Props = {
   room?: ChatRoom | null;
   onClose: () => void;
   onSaved: (room: ChatRoom) => void;
-  topicId?: string;
 };
 
-export function CreateRoomModal({ open, room, onClose, onSaved, topicId }: Props) {
+export function CreateRoomModal({ open, room, onClose, onSaved }: Props) {
   const isEditing = Boolean(room);
   const formId = useId();
   const [name, setName] = useState('');
@@ -55,8 +54,7 @@ export function CreateRoomModal({ open, room, onClose, onSaved, topicId }: Props
       password
     };
     try {
-      const savedRoom = topicId ? await soulChat.topics.createPlanet(topicId, input) :
-        room ? await soulChat.updateRoom({ ...input, roomId: room.id }) : await soulChat.createRoom(input);
+      const savedRoom = room ? await soulChat.updateRoom({ ...input, roomId: room.id }) : await soulChat.createRoom(input);
       onClose();
       onSaved(savedRoom);
     } catch (error) {
@@ -67,7 +65,7 @@ export function CreateRoomModal({ open, room, onClose, onSaved, topicId }: Props
   };
 
   return (
-    <Modal title={topicId ? '为话题创建星球' : isEditing ? '编辑星球' : '创建星球'} open={open} onCancel={() => { if (!isSaving) onClose(); }} footer={
+    <Modal title={isEditing ? '编辑星球' : '创建星球'} open={open} onCancel={() => { if (!isSaving) onClose(); }} footer={
       <div className="flex justify-end gap-2">
         <Button variant="ghost" type="button" onClick={onClose} disabled={isSaving}>
           取消
@@ -78,12 +76,11 @@ export function CreateRoomModal({ open, room, onClose, onSaved, topicId }: Props
           loading={isSaving}
           disabled={isSaving || !name.trim() || (!isPrivate && passwordEnabled && (password ? !/^[A-Za-z0-9]{2,4}$/.test(password) : !room?.hasPassword))}
         >
-          {isSaving ? '保存中...' : topicId ? '创建并邀请参与者' : isEditing ? '保存修改' : '创建星球'}
+          {isSaving ? '保存中...' : isEditing ? '保存修改' : '创建星球'}
         </Button>
       </div>
     } centered destroyOnHidden width={480}>
       <form id={formId} className="space-y-4 pt-2" onSubmit={handleSubmit} autoComplete="off">
-        {topicId && <p className="text-body text-foreground-secondary">已回复的人会收到邀请，可自行决定是否加入。</p>}
         <div>
           <div id="room-name-label" className="mb-1.5 block text-body font-medium text-foreground">
             星球名
