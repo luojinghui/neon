@@ -2,7 +2,18 @@
 
 import { poolAudio } from './audio';
 import { ballColor, clothTheme, cueStyle, type ClothTheme } from './cues';
-import { BALL_RADIUS, HALF_LENGTH, HALF_WIDTH, type Ball, type Simulation, type SoundEvent } from './physics';
+import {
+  BALL_RADIUS,
+  CORNER_GAP,
+  CORNER_MOUTH,
+  HALF_LENGTH,
+  HALF_WIDTH,
+  SIDE_GAP,
+  SIDE_MOUTH,
+  type Ball,
+  type Simulation,
+  type SoundEvent
+} from './physics';
 import { canPlace, KITCHEN_LINE, type GameState } from './rules';
 
 const R = BALL_RADIUS;
@@ -12,18 +23,24 @@ const FRAME_W = CUSHION_W + RAIL_W; // 0.18m around playing surface
 const OUTER_HALF_L = HALF_LENGTH + FRAME_W;
 const OUTER_HALF_W = HALF_WIDTH + FRAME_W;
 
-const CORNER_POCKET_R = 0.07;
-const SIDE_POCKET_R = 0.062;
-const CORNER_JAW_GAP = 0.094;
-const SIDE_JAW_GAP = 0.056;
+// Pocket geometry derived from the Chinese 8-ball mouth sizes in physics.js (corner 85 mm / side 100 mm).
+// Cushion noses end exactly at the mouth; the drop hole sits behind it in the throat.
+const CORNER_NOSE = CORNER_MOUTH / Math.SQRT2; // nose distance from the rail corner point along each rail
+const CORNER_JAW_GAP = CORNER_NOSE - 0.026;
+const SIDE_JAW_GAP = SIDE_MOUTH / 2 - 0.03;
+// Seen from above the slate drop hole is wider than the mouth (~2.1 ball diameters) and reaches the mouth line.
+const CORNER_POCKET_R = 0.06;
+const SIDE_POCKET_R = 0.06;
+const CORNER_POCKET_OFFSET = 0.006;
+const SIDE_POCKET_OFFSET = 0.05;
 
 const POCKET_POSITIONS: ReadonlyArray<{ x: number; z: number; r: number; kind: 'corner' | 'side'; sx: number; sz: number }> = [
-  { x: HALF_LENGTH + 0.02, z: HALF_WIDTH + 0.02, r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: 1 },
-  { x: HALF_LENGTH + 0.02, z: -(HALF_WIDTH + 0.02), r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: -1 },
-  { x: -(HALF_LENGTH + 0.02), z: HALF_WIDTH + 0.02, r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: 1 },
-  { x: -(HALF_LENGTH + 0.02), z: -(HALF_WIDTH + 0.02), r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: -1 },
-  { x: 0, z: HALF_WIDTH + 0.036, r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: 1 },
-  { x: 0, z: -(HALF_WIDTH + 0.036), r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: -1 }
+  { x: HALF_LENGTH + CORNER_POCKET_OFFSET, z: HALF_WIDTH + CORNER_POCKET_OFFSET, r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: 1 },
+  { x: HALF_LENGTH + CORNER_POCKET_OFFSET, z: -(HALF_WIDTH + CORNER_POCKET_OFFSET), r: CORNER_POCKET_R, kind: 'corner', sx: 1, sz: -1 },
+  { x: -(HALF_LENGTH + CORNER_POCKET_OFFSET), z: HALF_WIDTH + CORNER_POCKET_OFFSET, r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: 1 },
+  { x: -(HALF_LENGTH + CORNER_POCKET_OFFSET), z: -(HALF_WIDTH + CORNER_POCKET_OFFSET), r: CORNER_POCKET_R, kind: 'corner', sx: -1, sz: -1 },
+  { x: 0, z: HALF_WIDTH + SIDE_POCKET_OFFSET, r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: 1 },
+  { x: 0, z: -(HALF_WIDTH + SIDE_POCKET_OFFSET), r: SIDE_POCKET_R, kind: 'side', sx: 0, sz: -1 }
 ];
 
 export interface RendererOptions {
@@ -39,6 +56,63 @@ export interface RendererOptions {
 export interface RendererHandlers {
   onPlace: (x: number, z: number) => void;
   onAimChange?: (angle: number) => void;
+  /** Fired live during playback the moment a ball drops into a pocket. */
+  onPocket?: (id: number) => void;
+}
+
+interface DisplayBall {
+  id: number;
+  x: number;
+  z: number;
+  pocketed: boolean;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+}
+
+interface PocketAnim {
+  fromX: number;
+  fromZ: number;
+  px: number;
+  pz: number;
+  t0: number;
+}
+
+interface Effect {
+  kind: 'impact' | 'cushion' | 'pocket' | 'strike';
+  x: number;
+  z: number;
+  t0: number;
+  life: number;
+  intensity: number;
+  color: string;
+}
+
+const POCKET_ANIM_MS = 420;
+const TRAIL_POINTS = 12;
+
+function easeOutCubic(t: number) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function hexToRgba(hex: string, alpha: number) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return `rgba(255, 255, 255, ${alpha})`;
+  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
+}
+
+function nearestPocket(x: number, z: number) {
+  let best = POCKET_POSITIONS[0];
+  let bestD = Infinity;
+  for (const p of POCKET_POSITIONS) {
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
 }
 
 interface AimHit {
@@ -207,6 +281,41 @@ function drawChinese8BallTable(
   ctx.fillStyle = feltGrad;
   ctx.fillRect(-innerBedW / 2, -innerBedH / 2, innerBedW, innerBedH);
 
+  if (detailed) {
+    // Woven wool nap: deterministic fine speckle batched into two fills
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const count = Math.min(6000, Math.round((innerBedW * innerBedH) / 55));
+    const light = new Path2D();
+    const dark = new Path2D();
+    for (let i = 0; i < count; i += 1) {
+      const x = -innerBedW / 2 + rand() * innerBedW;
+      const y = -innerBedH / 2 + rand() * innerBedH;
+      (rand() > 0.5 ? light : dark).rect(x, y, 1, 1);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.fill(light);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.06)';
+    ctx.fill(dark);
+
+    // Overhead lamp pool: warm elongated light falloff toward the cushions
+    ctx.save();
+    const aspect = feltH / feltW;
+    ctx.scale(1, aspect * 1.5);
+    const lamp = ctx.createRadialGradient(0, 0, feltW * 0.04, 0, 0, feltW * 0.62);
+    lamp.addColorStop(0, 'rgba(255, 250, 225, 0.12)');
+    lamp.addColorStop(0.5, 'rgba(255, 250, 225, 0.04)');
+    lamp.addColorStop(0.82, 'rgba(0, 0, 0, 0.06)');
+    lamp.addColorStop(1, 'rgba(0, 0, 0, 0.2)');
+    ctx.fillStyle = lamp;
+    const span = innerBedH / (aspect * 1.5);
+    ctx.fillRect(-innerBedW / 2, -span / 2, innerBedW, span);
+    ctx.restore();
+  }
+
   // 6. Six segmented Chinese 8-ball cushions with smooth rounded pocket jaws
   const cj = CORNER_JAW_GAP * s;
   const sj = SIDE_JAW_GAP * s;
@@ -240,7 +349,7 @@ function drawChinese8BallTable(
     for (const sz of [-1, 1]) {
       const zBack = sz * (hw + cw);
       const zNose = sz * hw;
-      const xSideBack = sx * (sj + 0.006 * s);
+      const xSideBack = sx * (sj + 0.022 * s);
       const xSideNose = sx * (sj + 0.03 * s);
       const xCornerNose = sx * (hl - cj - 0.026 * s);
       const xCornerBack = sx * (hl - cj + 0.044 * s);
@@ -249,7 +358,7 @@ function drawChinese8BallTable(
         () => {
           ctx.beginPath();
           ctx.moveTo(xSideBack, zBack);
-          ctx.quadraticCurveTo(sx * (sj - 0.002 * s), zNose, xSideNose, zNose);
+          ctx.quadraticCurveTo(sx * (sj + 0.02 * s), zNose, xSideNose, zNose);
           ctx.lineTo(xCornerNose, zNose);
           ctx.quadraticCurveTo(sx * (hl - cj + 0.006 * s), zNose, xCornerBack, zBack);
           ctx.closePath();
@@ -312,7 +421,7 @@ function drawChinese8BallTable(
     const pz = p.z * s;
     const pr = p.r * s;
     const outAngle = p.kind === 'corner' ? Math.atan2(p.sz, p.sx) : p.sz > 0 ? Math.PI / 2 : -Math.PI / 2;
-    const hoodSpan = p.kind === 'corner' ? Math.PI * 0.66 : Math.PI * 0.56;
+    const hoodSpan = p.kind === 'corner' ? Math.PI * 0.5 : Math.PI * 0.46;
 
     // 8a. Rail-side molded dark leather pocket hood (wraps the outer arc without covering the felt throat)
     ctx.save();
@@ -518,6 +627,38 @@ function computeAimHit(balls: Ball[], cue: Ball, angle: number): AimHit {
   return hit;
 }
 
+/** Predict the pocket the object ball drops into, using the exact pocket-acceptance rule from physics.js. */
+function predictPocket(balls: Ball[], hit: AimHit) {
+  if (hit.kind !== 'ball' || hit.targetX == null || hit.targetZ == null) return null;
+  const ox = hit.targetX;
+  const oz = hit.targetZ;
+  const nx = hit.normalX;
+  const nz = hit.normalZ;
+  const limitX = HALF_LENGTH - R;
+  const limitZ = HALF_WIDTH - R;
+  const tx = Math.abs(nx) > 1e-6 ? ((nx > 0 ? limitX : -limitX) - ox) / nx : Infinity;
+  const tz = Math.abs(nz) > 1e-6 ? ((nz > 0 ? limitZ : -limitZ) - oz) / nz : Infinity;
+  const t = Math.min(tx, tz);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  const px = ox + nx * t;
+  const pz = oz + nz * t;
+  const ax = Math.abs(px);
+  const az = Math.abs(pz);
+  const drops = tz <= tx
+    ? ax <= SIDE_GAP || ax >= HALF_LENGTH - CORNER_GAP
+    : az >= HALF_WIDTH - CORNER_GAP;
+  if (!drops) return null;
+  const blocked = balls.some(b => {
+    if (b.pocketed || b.id === 0 || b.id === hit.targetId) return false;
+    const bx = b.x - ox;
+    const bz = b.z - oz;
+    const proj = bx * nx + bz * nz;
+    if (proj <= 0 || proj >= t) return false;
+    return Math.abs(bx * nz - bz * nx) < R * 2;
+  });
+  return blocked ? null : nearestPocket(px, pz);
+}
+
 /** Find nearest legal cue placement to (tx, tz) when dragging ball-in-hand. */
 function findNearestPlacement(game: GameState, tx: number, tz: number): { x: number; z: number } | null {
   const minX = -HALF_LENGTH + R + 0.002;
@@ -564,7 +705,13 @@ export class PoolCanvasRenderer {
     interactive: true
   };
   private aim = 0;
-  private displayedBalls: Array<{ id: number; x: number; z: number; pocketed: boolean; qx: number; qy: number; qz: number; qw: number; drop?: number }> = [];
+  private displayedBalls: DisplayBall[] = [];
+  private pocketAnims = new Map<number, PocketAnim>();
+  private knownPocketed = new Set<number>();
+  private effects: Effect[] = [];
+  private trails = new Map<number, Array<{ x: number; z: number }>>();
+  private strikeOrigin: { x: number; z: number } | null = null;
+  private strikeFired = false;
 
   // Playback state
   private playing = false;
@@ -613,9 +760,12 @@ export class PoolCanvasRenderer {
         qx: b.qx || 0,
         qy: b.qy || 0,
         qz: b.qz || 0,
-        qw: b.qw ?? 1,
-        drop: b.pocketed ? 1 : 0
+        qw: b.qw ?? 1
       }));
+      // Balls restored to the table (respotted 8, replaced cue ball) drop their pocket animation
+      for (const ball of game.balls) {
+        if (!ball.pocketed) this.pocketAnims.delete(ball.id);
+      }
     }
   }
 
@@ -651,7 +801,14 @@ export class PoolCanvasRenderer {
     this.soundCursor = 0;
     this.playDone = onDone;
     this.dragMode = 'none';
-    poolAudio.cueStrike(power);
+    this.hoveringCue = false;
+    this.strikeFired = false;
+    this.trails.clear();
+    this.knownPocketed = new Set(this.displayedBalls.filter(b => b.pocketed).map(b => b.id));
+    const cue = this.displayedBalls.find(b => b.id === 0);
+    this.strikeOrigin = cue && !cue.pocketed ? { x: cue.x, z: cue.z } : null;
+    // Faster strokes travel quicker: shorter thrust for power shots
+    this.strikeAnimMs = Math.round(150 - power * 70);
   }
 
   dispose() {
@@ -911,20 +1068,26 @@ export class PoolCanvasRenderer {
     const elapsed = Math.max(0, now - this.playStart);
     if (elapsed < this.strikeAnimMs) return;
 
-    const simTime = (elapsed - this.strikeAnimMs) / 1000;
-
-    // Trigger physics sound events on schedule
-    while (this.soundCursor < this.soundEvents.length && this.soundEvents[this.soundCursor].t <= simTime) {
-      const ev = this.soundEvents[this.soundCursor];
-      this.soundCursor += 1;
-      if (ev.kind === 'ball') poolAudio.ballHit(ev.intensity);
-      else if (ev.kind === 'cushion') poolAudio.cushionHit(ev.intensity);
-      else if (ev.kind === 'pocket') poolAudio.pocketDrop();
+    if (!this.strikeFired) {
+      this.strikeFired = true;
+      poolAudio.cueStrike(this.playPower);
+      if (this.strikeOrigin) {
+        this.spawn('strike', this.strikeOrigin.x, this.strikeOrigin.z, now, 280, 0.5 + this.playPower * 0.5, '#ffffff');
+      }
     }
 
+    const simTime = (elapsed - this.strikeAnimMs) / 1000;
     const samples = this.samples;
-    if (!samples.length || simTime >= samples[samples.length - 1].t) {
+    const endT = samples.length ? samples[samples.length - 1].t : 0;
+
+    if (!samples.length || simTime >= endT) {
+      if (samples.length) this.applySample(samples[samples.length - 1].balls, samples[samples.length - 1].balls, 1, now);
+      this.flushSounds(Infinity, now);
+      // Let in-flight pocket drops finish before handing control back
+      const pending = [...this.pocketAnims.values()].some(a => now - a.t0 < POCKET_ANIM_MS);
+      if (pending) return;
       this.playing = false;
+      this.trails.clear();
       const done = this.playDone;
       this.playDone = null;
       done?.();
@@ -937,11 +1100,14 @@ export class PoolCanvasRenderer {
     const prev = samples[Math.max(0, idx - 1)];
     const span = Math.max(0.0001, next.t - prev.t);
     const mix = clamp((simTime - prev.t) / span, 0, 1);
+    this.applySample(prev.balls, next.balls, mix, now);
+    this.flushSounds(simTime, now);
+  }
 
-    this.displayedBalls = next.balls.map(ball => {
-      const from = prev.balls.find(b => b.id === ball.id) || ball;
-      const prevDrop = this.displayedBalls.find(b => b.id === ball.id)?.drop || 0;
-      const drop = ball.pocketed ? Math.min(1, prevDrop + 0.14) : 0;
+  private applySample(prevBalls: Simulation['samples'][number]['balls'], nextBalls: Simulation['samples'][number]['balls'], mix: number, now: number) {
+    const before = new Map(this.displayedBalls.map(b => [b.id, b]));
+    this.displayedBalls = nextBalls.map(ball => {
+      const from = prevBalls.find(b => b.id === ball.id) || ball;
       const qx = from.qx + (ball.qx - from.qx) * mix;
       const qy = from.qy + (ball.qy - from.qy) * mix;
       const qz = from.qz + (ball.qz - from.qz) * mix;
@@ -955,10 +1121,98 @@ export class PoolCanvasRenderer {
         qx: qx / qLen,
         qy: qy / qLen,
         qz: qz / qLen,
-        qw: qw / qLen,
-        drop
+        qw: qw / qLen
       };
     });
+
+    for (const ball of this.displayedBalls) {
+      if (ball.pocketed) {
+        if (this.knownPocketed.has(ball.id)) continue;
+        this.knownPocketed.add(ball.id);
+        const last = before.get(ball.id);
+        const fromX = last && !last.pocketed ? last.x : ball.x;
+        const fromZ = last && !last.pocketed ? last.z : ball.z;
+        const pocket = nearestPocket(fromX, fromZ);
+        // Off-table jumps (far from any pocket) simply vanish without a pocket flourish
+        if (Math.hypot(pocket.x - fromX, pocket.z - fromZ) < 0.2) {
+          this.pocketAnims.set(ball.id, { fromX, fromZ, px: pocket.x, pz: pocket.z, t0: now });
+          this.spawn('pocket', pocket.x, pocket.z, now, 720, 1, ball.id === 0 ? '#ffffff' : ballColor(ball.id));
+        }
+        this.trails.delete(ball.id);
+        this.handlers.onPocket?.(ball.id);
+        continue;
+      }
+      const trail = this.trails.get(ball.id) ?? [];
+      const tail = trail[trail.length - 1];
+      if (!tail || Math.hypot(tail.x - ball.x, tail.z - ball.z) > 0.004) {
+        trail.push({ x: ball.x, z: ball.z });
+        if (trail.length > TRAIL_POINTS) trail.shift();
+      } else if (trail.length > 0) {
+        trail.shift(); // Decelerating ball: let the trail catch up and fade
+      }
+      this.trails.set(ball.id, trail);
+    }
+  }
+
+  private flushSounds(simTime: number, now: number) {
+    while (this.soundCursor < this.soundEvents.length && this.soundEvents[this.soundCursor].t <= simTime) {
+      const ev = this.soundEvents[this.soundCursor];
+      this.soundCursor += 1;
+      if (ev.kind === 'ball') {
+        poolAudio.ballHit(ev.intensity);
+        this.spawnImpact(now, ev.intensity);
+      } else if (ev.kind === 'cushion') {
+        poolAudio.cushionHit(ev.intensity);
+        this.spawnCushion(now, ev.intensity);
+      } else if (ev.kind === 'pocket') {
+        poolAudio.pocketDrop();
+      }
+    }
+  }
+
+  private spawn(kind: Effect['kind'], x: number, z: number, now: number, life: number, intensity: number, color: string) {
+    this.effects.push({ kind, x, z, t0: now, life, intensity, color });
+    if (this.effects.length > 40) this.effects.shift();
+  }
+
+  /** Ball-ball clack flash at the closest touching pair. */
+  private spawnImpact(now: number, intensity: number) {
+    const live = this.displayedBalls.filter(b => !b.pocketed);
+    let best: [DisplayBall, DisplayBall] | null = null;
+    let bestD = R * 2.6;
+    for (let i = 0; i < live.length; i += 1) {
+      for (let j = i + 1; j < live.length; j += 1) {
+        const d = Math.hypot(live[i].x - live[j].x, live[i].z - live[j].z);
+        if (d < bestD) {
+          bestD = d;
+          best = [live[i], live[j]];
+        }
+      }
+    }
+    if (!best) return;
+    this.spawn('impact', (best[0].x + best[1].x) / 2, (best[0].z + best[1].z) / 2, now, 300, clamp(intensity, 0.2, 1), '#ffffff');
+  }
+
+  /** Soft cushion flash where the nearest ball meets the rail nose. */
+  private spawnCushion(now: number, intensity: number) {
+    let best: { x: number; z: number } | null = null;
+    let bestGap = R * 1.6;
+    for (const b of this.displayedBalls) {
+      if (b.pocketed) continue;
+      const gaps: Array<[number, number, number]> = [
+        [HALF_LENGTH - b.x, HALF_LENGTH, b.z],
+        [b.x + HALF_LENGTH, -HALF_LENGTH, b.z],
+        [HALF_WIDTH - b.z, b.x, HALF_WIDTH],
+        [b.z + HALF_WIDTH, b.x, -HALF_WIDTH]
+      ];
+      for (const [gap, x, z] of gaps) {
+        if (gap < bestGap) {
+          bestGap = gap;
+          best = { x, z };
+        }
+      }
+    }
+    if (best) this.spawn('cushion', best.x, best.z, now, 260, clamp(intensity, 0.2, 1), '#ffffff');
   }
 
   // --- Static Table Cache ---
@@ -1018,17 +1272,50 @@ export class PoolCanvasRenderer {
     // 3. Aiming state
     const cueBall = this.displayedBalls.find(b => b.id === 0);
     const showAim = !this.playing && game.phase === 'aim' && cueBall && !cueBall.pocketed;
+    const aimHit = showAim && cueBall ? computeAimHit(game.balls, cueBall as Ball, this.aim) : null;
+    const aimPocket = aimHit ? predictPocket(game.balls, aimHit) : null;
+    const aimLegal = aimHit?.kind === 'ball' && aimHit.targetId != null ? isLegalTarget(game, aimHit.targetId) : true;
 
-    // 4. Draw all balls (shadows first, then spheres)
-    const activeBalls = this.displayedBalls.filter(b => !b.pocketed || (b.drop ?? 1) < 1);
-    for (const ball of activeBalls) {
-      if (!ball.pocketed) this.drawBallShadow(ctx, ball);
-    }
-    for (const ball of activeBalls) {
-      this.drawBall(ctx, ball);
+    // 4. Pocket glow for a predicted pot (under the balls so drops still read clearly)
+    if (aimPocket && aimLegal) {
+      this.drawPocketTarget(ctx, aimPocket, now);
     }
 
-    // 5. Ball-in-hand pulsing halo around cue ball
+    // 5. Motion trails while rolling
+    if (this.playing) this.drawTrails(ctx);
+
+    // 6. Balls on the table (shadows first, then spheres) + balls mid-drop into pockets
+    const onTable = this.displayedBalls.filter(b => !b.pocketed);
+    for (const ball of onTable) this.drawBallShadow(ctx, ball);
+    for (const ball of this.displayedBalls) {
+      if (!ball.pocketed) continue;
+      const anim = this.pocketAnims.get(ball.id);
+      if (!anim) continue;
+      const k = clamp((now - anim.t0) / POCKET_ANIM_MS, 0, 1);
+      if (k >= 1) continue;
+      const e = easeOutCubic(k);
+      this.drawBall(ctx, theme, {
+        ...ball,
+        x: anim.fromX + (anim.px - anim.fromX) * e,
+        z: anim.fromZ + (anim.pz - anim.fromZ) * e
+      }, k);
+    }
+    for (const ball of onTable) this.drawBall(ctx, theme, ball, 0);
+
+    // 7. Target ball focus ring
+    if (aimHit?.kind === 'ball' && aimHit.targetX != null && aimHit.targetZ != null) {
+      const [tx, ty] = this.worldToScreen(aimHit.targetX, aimHit.targetZ);
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tx, ty, R * this.scale * (1.22 + pulse * 0.08), 0, Math.PI * 2);
+      ctx.strokeStyle = aimLegal ? `rgba(255, 255, 255, ${0.45 + pulse * 0.3})` : 'rgba(248, 113, 113, 0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 8. Ball-in-hand pulsing halo around cue ball
     if (!this.playing && game.phase === 'aim' && game.ballInHand && cueBall && !cueBall.pocketed && this.options.interactive) {
       const [cx, cy] = this.worldToScreen(cueBall.x, cueBall.z);
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
@@ -1038,28 +1325,135 @@ export class PoolCanvasRenderer {
       ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 + pulse * 0.35})`;
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -now * 0.01;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 6. Aiming laser, ghost ball & trajectory vectors
-    if (showAim && cueBall) {
-      this.drawAimGuides(ctx, game, cueBall);
+    // 9. Aiming laser, ghost ball & trajectory vectors
+    if (showAim && cueBall && aimHit) {
+      this.drawAimGuides(ctx, cueBall, aimHit, aimPocket, aimLegal, now);
     }
 
-    // 7. Cue stick (during aim or strike follow-through animation)
-    if (cueBall && !cueBall.pocketed) {
-      if (showAim) {
-        this.drawCueStick(ctx, cueBall, this.options.pullPower);
-      } else if (this.playing) {
-        const elapsed = this.playStart === 0 ? 0 : Math.max(0, now - this.playStart);
-        if (elapsed < this.strikeAnimMs) {
-          const t = clamp(elapsed / this.strikeAnimMs, 0, 1);
-          const ease = 1 - Math.pow(t, 2.2);
-          this.drawCueStick(ctx, cueBall, this.playPower * ease - (1 - ease) * 0.08);
+    // 10. Transient effects (impacts, cushion kisses, pocket bursts)
+    this.drawEffects(ctx, now);
+
+    // 11. Cue stick: aiming, thrust, then a short follow-through that fades out
+    if (showAim && cueBall) {
+      const idle = this.options.interactive && this.options.pullPower <= 0.001 && this.dragMode === 'none'
+        ? (0.5 + 0.5 * Math.sin(now * 0.0032)) * 0.012
+        : 0;
+      this.drawCueStick(ctx, cueBall, this.options.pullPower + idle, 1);
+    } else if (this.playing && this.strikeOrigin) {
+      const elapsed = this.playStart === 0 ? 0 : Math.max(0, now - this.playStart);
+      if (elapsed < this.strikeAnimMs) {
+        const t = clamp(elapsed / this.strikeAnimMs, 0, 1);
+        const accel = t * t * t; // cue accelerates through the ball
+        this.drawCueStick(ctx, this.strikeOrigin, this.playPower * (1 - accel) - accel * 0.02, 1);
+      } else {
+        const follow = elapsed - this.strikeAnimMs;
+        const FOLLOW_MS = 320;
+        if (follow < FOLLOW_MS) {
+          const k = follow / FOLLOW_MS;
+          const through = -0.02 - 0.05 * this.playPower * easeOutCubic(Math.min(1, k * 2.4));
+          this.drawCueStick(ctx, this.strikeOrigin, through, 1 - easeOutCubic(k));
         }
       }
     }
+  }
+
+  private drawTrails(ctx: CanvasRenderingContext2D) {
+    const rPx = R * this.scale;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [id, trail] of this.trails) {
+      if (trail.length < 3) continue;
+      const color = id === 0 ? '#ffffff' : ballColor(id);
+      for (let i = 1; i < trail.length; i += 1) {
+        const k = i / trail.length;
+        const [x0, y0] = this.worldToScreen(trail[i - 1].x, trail[i - 1].z);
+        const [x1, y1] = this.worldToScreen(trail[i].x, trail[i].z);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.strokeStyle = hexToRgba(color, k * (id === 0 ? 0.16 : 0.12));
+        ctx.lineWidth = rPx * 1.3 * k;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawPocketTarget(ctx: CanvasRenderingContext2D, pocket: (typeof POCKET_POSITIONS)[number], now: number) {
+    const [px, py] = this.worldToScreen(pocket.x, pocket.z);
+    const pr = pocket.r * this.scale;
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.007);
+    ctx.save();
+    const glow = ctx.createRadialGradient(px, py, pr * 0.4, px, py, pr * 1.9);
+    glow.addColorStop(0, `rgba(134, 239, 172, ${0.28 + pulse * 0.12})`);
+    glow.addColorStop(1, 'rgba(134, 239, 172, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(px, py, pr * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, pr * (1.08 + pulse * 0.08), 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(187, 247, 208, ${0.6 + pulse * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawEffects(ctx: CanvasRenderingContext2D, now: number) {
+    if (!this.effects.length) return;
+    const rPx = R * this.scale;
+    this.effects = this.effects.filter(fx => now - fx.t0 < fx.life);
+    ctx.save();
+    for (const fx of this.effects) {
+      const k = clamp((now - fx.t0) / fx.life, 0, 1);
+      const e = easeOutCubic(k);
+      const fade = 1 - k;
+      const [x, y] = this.worldToScreen(fx.x, fx.z);
+      if (fx.kind === 'pocket') {
+        const pocket = nearestPocket(fx.x, fx.z);
+        const pr = pocket.r * this.scale;
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, pr * (1.2 + e * 1.2));
+        glow.addColorStop(0, hexToRgba(fx.color, 0.55 * fade));
+        glow.addColorStop(1, hexToRgba(fx.color, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(x, y, pr * (1.2 + e * 1.2), 0, Math.PI * 2);
+        ctx.fill();
+        for (const delay of [0, 0.22]) {
+          const kk = clamp((k - delay) / (1 - delay), 0, 1);
+          if (kk <= 0 || kk >= 1) continue;
+          ctx.beginPath();
+          ctx.arc(x, y, pr * (0.9 + easeOutCubic(kk) * 1.5), 0, Math.PI * 2);
+          ctx.strokeStyle = hexToRgba(fx.color === '#ffffff' ? '#ffffff' : fx.color, 0.85 * (1 - kk));
+          ctx.lineWidth = 2.4 * (1 - kk) + 0.6;
+          ctx.stroke();
+        }
+        continue;
+      }
+      const base = fx.kind === 'impact' ? 0.35 : fx.kind === 'strike' ? 0.5 : 0.25;
+      const grow = fx.kind === 'impact' ? 1.5 : fx.kind === 'strike' ? 1.4 : 1.1;
+      const alpha = (fx.kind === 'cushion' ? 0.45 : 0.75) * fx.intensity * fade;
+      if (fx.kind !== 'cushion') {
+        const core = ctx.createRadialGradient(x, y, 0, x, y, rPx * (0.5 + e * 0.6));
+        core.addColorStop(0, `rgba(255, 255, 255, ${alpha * 0.8})`);
+        core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(x, y, rPx * (0.5 + e * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, rPx * (base + e * grow), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+      ctx.lineWidth = 1.6 * fade + 0.4;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawPlacementZone(ctx: CanvasRenderingContext2D, game: GameState, now: number) {
@@ -1089,28 +1483,33 @@ export class PoolCanvasRenderer {
   private drawBallShadow(ctx: CanvasRenderingContext2D, ball: { x: number; z: number }) {
     const [sx, sy] = this.worldToScreen(ball.x, ball.z);
     const rPx = R * this.scale;
+    // Overhead lamp sits above table centre: shadows lean outward from the middle
+    const [cx, cy] = this.worldToScreen(0, 0);
+    const lean = (rPx * 0.45) / Math.max(1, Math.hypot(this.width, this.height) / 2);
+    const ox = (sx - cx) * lean + rPx * 0.1;
+    const oy = (sy - cy) * lean + rPx * 0.18;
     ctx.save();
+    const grad = ctx.createRadialGradient(sx + ox, sy + oy, rPx * 0.2, sx + ox, sy + oy, rPx * 1.18);
+    grad.addColorStop(0, 'rgba(4, 12, 8, 0.42)');
+    grad.addColorStop(0.65, 'rgba(4, 12, 8, 0.22)');
+    grad.addColorStop(1, 'rgba(4, 12, 8, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(sx + rPx * 0.16, sy + rPx * 0.22, rPx * 1.04, rPx * 0.96, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(8, 16, 12, 0.34)';
+    ctx.arc(sx + ox, sy + oy, rPx * 1.18, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  private drawBall(
-    ctx: CanvasRenderingContext2D,
-    ball: { id: number; x: number; z: number; pocketed: boolean; qx: number; qy: number; qz: number; qw: number; drop?: number }
-  ) {
+  private drawBall(ctx: CanvasRenderingContext2D, theme: ClothTheme, ball: DisplayBall, drop: number) {
     const [sx, sy] = this.worldToScreen(ball.x, ball.z);
-    const drop = ball.pocketed ? (ball.drop ?? 1) : 0;
-    const scaleDrop = 1 - drop * 0.45;
+    const scaleDrop = 1 - drop * 0.42;
     const rPx = Math.max(3, R * this.scale * scaleDrop);
     const color = ballColor(ball.id);
     const isStripe = ball.id >= 9 && ball.id <= 15;
 
     ctx.save();
     if (drop > 0) {
-      ctx.globalAlpha = Math.max(0, 1 - drop);
+      ctx.globalAlpha = drop < 0.55 ? 1 : Math.max(0, 1 - (drop - 0.55) / 0.45);
     }
 
     // Clip to sphere
@@ -1214,6 +1613,19 @@ export class PoolCanvasRenderer {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
     ctx.fill();
 
+    // Felt bounce light along the lower rim
+    const bounce = ctx.createRadialGradient(sx + rPx * 0.45, sy + rPx * 0.55, rPx * 0.1, sx + rPx * 0.45, sy + rPx * 0.55, rPx * 0.9);
+    bounce.addColorStop(0, hexToRgba(theme.feltCenter, 0.28));
+    bounce.addColorStop(1, hexToRgba(theme.feltCenter, 0));
+    ctx.fillStyle = bounce;
+    ctx.fillRect(sx - rPx, sy - rPx, rPx * 2, rPx * 2);
+
+    // Sinking into the pocket well: darken as it falls
+    if (drop > 0) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.75, drop * 0.9)})`;
+      ctx.fillRect(sx - rPx, sy - rPx, rPx * 2, rPx * 2);
+    }
+
     ctx.restore();
 
     // Subtle crisp anti-aliased edge ring
@@ -1229,36 +1641,45 @@ export class PoolCanvasRenderer {
 
   private drawAimGuides(
     ctx: CanvasRenderingContext2D,
-    game: GameState,
-    cue: { x: number; z: number }
+    cue: { x: number; z: number },
+    hit: AimHit,
+    pocket: (typeof POCKET_POSITIONS)[number] | null,
+    legal: boolean,
+    now: number
   ) {
-    const hit = computeAimHit(game.balls, cue as Ball, this.aim);
     const [cx, cy] = this.worldToScreen(cue.x, cue.z);
     const [gx, gy] = this.worldToScreen(hit.ghostX, hit.ghostZ);
     const rPx = R * this.scale;
-    const legal = hit.kind === 'ball' && hit.targetId != null ? isLegalTarget(game, hit.targetId) : true;
     const guideColor = legal ? 'rgba(255, 255, 255, 0.92)' : 'rgba(248, 113, 113, 0.92)';
 
     ctx.save();
 
-    // Main cue-to-ghost aiming line
+    // Main cue-to-ghost aiming line: soft glow underlay + marching dashes
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(gx, gy);
+    ctx.strokeStyle = legal ? 'rgba(255, 255, 255, 0.14)' : 'rgba(248, 113, 113, 0.16)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
     ctx.strokeStyle = guideColor;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = -now * 0.018;
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Ghost ball impact circle
     ctx.beginPath();
     ctx.arc(gx, gy, rPx, 0, Math.PI * 2);
-    ctx.fillStyle = legal ? 'rgba(255, 255, 255, 0.16)' : 'rgba(248, 113, 113, 0.2)';
+    ctx.fillStyle = legal ? 'rgba(255, 255, 255, 0.18)' : 'rgba(248, 113, 113, 0.2)';
     ctx.fill();
     ctx.strokeStyle = guideColor;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(gx, gy, Math.max(1.4, rPx * 0.12), 0, Math.PI * 2);
+    ctx.fillStyle = guideColor;
+    ctx.fill();
 
     if (!legal) {
       // Warning cross on illegal target
@@ -1280,13 +1701,22 @@ export class PoolCanvasRenderer {
     if (hit.kind === 'ball' && hit.targetX != null && hit.targetZ != null) {
       // Target ball trajectory line
       const [tx, ty] = this.worldToScreen(hit.targetX, hit.targetZ);
-      const objLen = 0.56 * guideScale;
+      let objLen = 0.56 * guideScale;
+      if (pocket && this.options.guideMode === 'long') {
+        // Run the object line all the way into the predicted pocket
+        objLen = Math.max(0, (pocket.x - hit.targetX) * hit.normalX + (pocket.z - hit.targetZ) * hit.normalZ);
+      }
       const [ox2, oy2] = this.worldToScreen(hit.targetX + hit.normalX * objLen, hit.targetZ + hit.normalZ * objLen);
+      const objGrad = ctx.createLinearGradient(tx, ty, ox2, oy2);
+      const objColor = pocket ? '187, 247, 208' : '255, 245, 200';
+      objGrad.addColorStop(0, `rgba(${objColor}, 0.98)`);
+      objGrad.addColorStop(1, `rgba(${objColor}, ${pocket ? 0.85 : 0.15})`);
       ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(ox2, oy2);
-      ctx.strokeStyle = 'rgba(255, 245, 200, 0.95)';
+      ctx.strokeStyle = objGrad;
       ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
       ctx.stroke();
 
       // Cue ball post-contact deflection vector (tangent line + subtle high/low spin hint)
@@ -1337,7 +1767,7 @@ export class PoolCanvasRenderer {
     ctx.restore();
   }
 
-  private drawCueStick(ctx: CanvasRenderingContext2D, cueBall: { x: number; z: number }, pullPower: number) {
+  private drawCueStick(ctx: CanvasRenderingContext2D, cueBall: { x: number; z: number }, pullPower: number, alpha = 1) {
     const safePower = Number.isFinite(pullPower) ? pullPower : 0;
     const style = cueStyle(this.options.cueId);
     const [cx, cy] = this.worldToScreen(cueBall.x, cueBall.z);
@@ -1356,6 +1786,7 @@ export class PoolCanvasRenderer {
     const wrapLen = cueLen * 0.24;
 
     ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.translate(cx, cy);
     ctx.rotate(screenAngle + Math.PI); // +X now points away from cue ball along the cue stick
 
@@ -1447,22 +1878,32 @@ export class PoolCanvasRenderer {
 export function drawLobbyTablePreview(
   canvas: HTMLCanvasElement,
   clothId: string,
-  cueId: string
+  cueId: string,
+  time = 0
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 480;
   const h = canvas.clientHeight || 270;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  const pw = Math.round(w * dpr);
+  const ph = Math.round(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+  // Idle stroke rhythm: slow draw back, quick feather forward
+  const cycle = (time % 2600) / 2600;
+  const stroke = cycle < 0.78 ? easeOutCubic(cycle / 0.78) : 1 - Math.pow((cycle - 0.78) / 0.22, 2);
+  const pull = 0.012 + stroke * 0.07;
 
   const theme = clothTheme(clothId);
   const cue = cueStyle(cueId);
 
   ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pw, ph);
   ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
 
   const pad = 16;
   const scale = Math.min((w - pad * 2) / (OUTER_HALF_L * 2), (h - pad * 2) / (OUTER_HALF_W * 2));
@@ -1512,6 +1953,7 @@ export function drawLobbyTablePreview(
   ctx.strokeStyle = 'rgba(255,255,255,0.65)';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([4, 4]);
+  ctx.lineDashOffset = -time * 0.012;
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -1526,7 +1968,7 @@ export function drawLobbyTablePreview(
   });
 
   // Preview cue stick angled cleanly behind cue ball
-  const tipX = (cueX - R - 0.05) * scale;
+  const tipX = (cueX - R - 0.012 - pull) * scale;
   const cueLen = 0.72 * scale;
   const shaftGrad = ctx.createLinearGradient(tipX, 0, tipX - cueLen, 0);
   shaftGrad.addColorStop(0, cue.tip);

@@ -15,8 +15,15 @@ const MU_BALL = 0.04;
 const INERTIA = 0.4 * BALL_MASS * BALL_RADIUS * BALL_RADIUS;
 const HALF_LENGTH = TABLE_LENGTH / 2;
 const HALF_WIDTH = TABLE_WIDTH / 2;
-const CORNER_GAP = 0.098;
-const SIDE_GAP = 0.055;
+// 中式八球袋口：底袋（角袋）口宽 105 mm，中袋（腰袋）比底袋宽 15 mm 即 120 mm（约 1.84 / 2.1 个球径）。
+// 未模拟袋角碰撞，因此把袋口换算为“球心允许进入的范围”，每侧额外放宽约 5 mm 代替袋角导球。
+const CORNER_MOUTH = 0.105;
+const SIDE_MOUTH = 0.12;
+const POCKET_FORGIVE = 0.005;
+// 底袋：球心沿库边方向距袋角点不超过该距离时越过库线即进袋（斜向入袋偏差 e 对应 R + √2·e）
+const CORNER_GAP = BALL_RADIUS + Math.SQRT2 * ((CORNER_MOUTH - BALL_DIAMETER) / 2 + POCKET_FORGIVE);
+// 中袋：球心距中线不超过该距离时越过库线即进袋
+const SIDE_GAP = (SIDE_MOUTH - BALL_DIAMETER) / 2 + POCKET_FORGIVE;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -440,6 +447,10 @@ module.exports = {
   TABLE_WIDTH,
   HALF_LENGTH,
   HALF_WIDTH,
+  CORNER_MOUTH,
+  SIDE_MOUTH,
+  CORNER_GAP,
+  SIDE_GAP,
   createBall,
   cloneBall,
   strike,

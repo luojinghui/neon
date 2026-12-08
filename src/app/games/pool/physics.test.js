@@ -127,3 +127,18 @@ test('滚动的球会在台呢上停住', () => {
   assert.ok(done.x > 0.4 && done.x < 2, `滚动距离 ${done.x}`);
   assert.equal(done.pocketed, false);
 });
+
+test('袋口符合中式八球比例：中袋偏离 5 cm 会被袋角挡出，正对则进袋', () => {
+  const { HALF_WIDTH: hw, SIDE_GAP: gap, CORNER_MOUTH: corner, SIDE_MOUTH: side, BALL_DIAMETER: d } = require('./physics');
+  assert.ok(corner / d > 1.7 && corner / d < 1.95, `底袋约 1.8 个球径：${corner / d}`);
+  assert.ok(side - corner > 0.01, '中袋比底袋宽');
+  assert.ok(gap < 0.045, `中袋球心容差 ${gap}`);
+
+  const centred = createBall(5, 0.01, hw - 0.3);
+  strike(centred, { angle: Math.PI / 2, speed: 2, offsetX: 0, offsetY: 0 });
+  assert.equal(simulateShot([centred], { maxTime: 1, dt: 1 / 480 }).balls[0].pocketed, true);
+
+  const wide = createBall(6, 0.05, hw - 0.3);
+  strike(wide, { angle: Math.PI / 2, speed: 2, offsetX: 0, offsetY: 0 });
+  assert.equal(simulateShot([wide], { maxTime: 1, dt: 1 / 480 }).balls[0].pocketed, false);
+});

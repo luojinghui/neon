@@ -10,6 +10,7 @@ import { planAiShot, type AiDifficulty } from './ai';
 import { poolAudio } from './audio';
 import { ballColor, CLOTH_THEMES, cueStyle } from './cues';
 import { powerToSpeed } from './physics';
+import { updateRecord } from './record';
 import type { PoolMode } from './PoolLobby';
 import { PoolCanvasRenderer } from './renderer';
 import {
@@ -30,17 +31,48 @@ function groupShort(group: BallGroup) {
   return '';
 }
 
-function remainingBallIds(game: GameState, group: BallGroup): number[] {
+interface BallSlot {
+  id: number;
+  pocketed: boolean;
+  target?: boolean;
+}
+
+function groupSlots(game: GameState, group: BallGroup, live: ReadonlySet<number>): BallSlot[] {
   if (!group) return [];
-  const list = game.balls
-    .filter(b => !b.pocketed && (group === 'solid' ? b.id >= 1 && b.id <= 7 : b.id >= 9 && b.id <= 15))
-    .map(b => b.id)
-    .sort((a, b) => a - b);
-  if (list.length === 0) {
-    const eight = game.balls.find(b => b.id === 8);
-    if (eight && !eight.pocketed) return [8];
-  }
-  return list;
+  const ids = group === 'solid' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+  const gone = (id: number) => live.has(id) || !!game.balls.find(b => b.id === id)?.pocketed;
+  const slots: BallSlot[] = ids.map(id => ({ id, pocketed: gone(id) }));
+  const cleared = slots.every(slot => slot.pocketed);
+  slots.push({ id: 8, pocketed: gone(8), target: cleared });
+  return slots;
+}
+
+interface PlayerStats {
+  shots: number;
+  pots: number;
+  run: number;
+  bestRun: number;
+}
+
+const EMPTY_STATS: [PlayerStats, PlayerStats] = [
+  { shots: 0, pots: 0, run: 0, bestRun: 0 },
+  { shots: 0, pots: 0, run: 0, bestRun: 0 }
+];
+
+interface ShotBanner {
+  key: number;
+  tone: 'good' | 'warn' | 'info';
+  title: string;
+  sub?: string;
+}
+
+function foulReason(message: string) {
+  const reason = message.split('：')[1]?.split('。')[0];
+  return reason || '';
+}
+
+function ballsLabel(ids: number[]) {
+  return ids.map(id => `${id} 号`).join(' · ');
 }
 
 function shortEndReason(message: string): string {
@@ -89,8 +121,23 @@ export function PoolTable({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
+  const [livePocketed, setLivePocketed] = useState<ReadonlySet<number>>(() => new Set());
+  const [banner, setBanner] = useState<ShotBanner | null>(null);
+  const [stats, setStats] = useState<[PlayerStats, PlayerStats]>(EMPTY_STATS);
+  const [charging, setCharging] = useState(false);
+  const [hintOpen, setHintOpen] = useState(() => {
+    try {
+      return localStorage.getItem('neon:pool-hint') !== '1';
+    } catch {
+      return false;
+    }
+  });
 
   const rollingRef = useRef(false);
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+  const recordedRef = useRef(false);
+  const bannerKeyRef = useRef(0);
   const latestRef = useRef({ game, spin, cueId, clothId, guideMode, pullPower });
   latestRef.current = { game, spin, cueId, clothId, guideMode, pullPower };
 
@@ -119,6 +166,19 @@ export function PoolTable({
           const next = placeCue(current, x, z);
           return next === current ? current : next;
         });
+      },
+      onPocket: id => {
+        setLivePocketed(prev => {
+          if (prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.add(id);
+          return next;
+        });
+        try {
+          navigator.vibrate?.(id === 0 ? [10, 40, 10] : 14);
+        } catch {
+          // 部分浏览器禁用震动
+        }
       }
     });
     rendererRef.current = renderer;
@@ -139,6 +199,51 @@ export function PoolTable({
       interactive: canInteract
     });
   }, [game, cueId, clothId, spin, pullPower, guideMode, canInteract]);
+
+  const hintOpenRef = useRef(hintOpen);
+  hintOpenRef.current = hintOpen;
+  const dismissHint = useCallback(() => {
+    setHintOpen(false);
+    try {
+      localStorage.setItem('neon:pool-hint', '1');
+    } catch {
+      // 忽略隐私模式写入失败
+    }
+  }, []);
+
+  const nameOf = useCallback(
+    (index: number) => (mode === 'ai' ? (index === 0 ? '你' : 'AI') : playerName(index)),
+    [mode]
+  );
+
+  const deriveBanner = useCallback(
+    (prev: GameState, next: GameState, potted: number[], cueDown: boolean, run: number): ShotBanner | null => {
+      const key = (bannerKeyRef.current += 1);
+      if (prev.practice) {
+        if (cueDown) return { key, tone: 'warn', title: '母球落袋', sub: '点击台面摆回母球' };
+        if (potted.length === 0) return null;
+        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '进球', sub: ballsLabel(potted) };
+      }
+      if (next.phase === 'choice') return { key, tone: 'warn', title: '开球犯规', sub: `${nameOf(next.current === prev.current ? 1 - prev.current : next.current)}选择处理方式` };
+      if (next.message.includes('犯规')) {
+        return { key, tone: 'warn', title: `犯规 · ${foulReason(next.message) || '违例'}`, sub: `${nameOf(next.current)}获得自由球` };
+      }
+      if (prev.isBreak) {
+        return next.current === prev.current
+          ? { key, tone: 'good', title: '开球进球', sub: `${ballsLabel(potted)} · 继续击球` }
+          : { key, tone: 'info', title: '开球合法', sub: `换${nameOf(next.current)}击球` };
+      }
+      if (next.message.includes('选定')) {
+        const group = groupShort(next.groups[prev.current]);
+        return { key, tone: 'good', title: `选定${group}`, sub: `${ballsLabel(potted)} · 继续击球` };
+      }
+      if (next.current === prev.current && potted.length > 0) {
+        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '漂亮进球', sub: ballsLabel(potted) };
+      }
+      return { key, tone: 'info', title: `换${nameOf(next.current)}击球`, sub: potted.length ? `${ballsLabel(potted)} 进袋但非己方球` : undefined };
+    },
+    [nameOf]
+  );
 
   const executeShot = useCallback((powerValue: number, override?: { angle?: number; spinX?: number; spinY?: number }) => {
     const renderer = rendererRef.current;
@@ -165,16 +270,64 @@ export function PoolTable({
     setRolling(true);
     setPullPower(0);
     setPulling(false);
+    setCharging(false);
     setSpinOpen(false);
     setSettingsOpen(false);
+    setBanner(null);
+    if (hintOpenRef.current) dismissHint();
+
+    const prev = current.game;
+    const potted = result.simulation.pocketed.filter(id => id >= 1 && id <= 15);
+    const cueDown = result.simulation.pocketed.includes(0);
+    const shooter = prev.current;
 
     renderer.play(result.simulation, clampedPower, () => {
       rollingRef.current = false;
-      setGame(result.state);
+      const next = result.state;
+      setGame(next);
       setRolling(false);
       setSpin({ x: 0, y: 0 });
+      setLivePocketed(new Set());
+
+      // Per-player shot stats and consecutive-pot runs
+      const keepsTurn = next.current === shooter && potted.length > 0;
+      const nextStats = statsRef.current.map(item => ({ ...item })) as [PlayerStats, PlayerStats];
+      const me = nextStats[shooter];
+      me.shots += 1;
+      me.pots += potted.length;
+      me.run = keepsTurn || (prev.practice && potted.length > 0) ? me.run + 1 : 0;
+      me.bestRun = Math.max(me.bestRun, me.run);
+      setStats(nextStats);
+
+      if (next.phase === 'over') {
+        setBanner(null);
+        return;
+      }
+      setBanner(deriveBanner(prev, next, potted, cueDown, me.run));
     });
-  }, []);
+  }, [deriveBanner, dismissHint]);
+
+  // Shot banner auto-dismiss
+  useEffect(() => {
+    if (!banner) return undefined;
+    const timer = window.setTimeout(() => setBanner(null), banner.tone === 'warn' ? 2200 : 1600);
+    return () => window.clearTimeout(timer);
+  }, [banner]);
+
+  // Persist career record once per finished match
+  useEffect(() => {
+    if (game.phase !== 'over' || game.practice || recordedRef.current) return;
+    recordedRef.current = true;
+    const s0 = statsRef.current[0];
+    const s1 = statsRef.current[1];
+    updateRecord(record => ({
+      aiWins: record.aiWins + (mode === 'ai' && game.winner === 0 ? 1 : 0),
+      aiLosses: record.aiLosses + (mode === 'ai' && game.winner !== 0 ? 1 : 0),
+      pvpGames: record.pvpGames + (mode === 'pvp' ? 1 : 0),
+      bestRun: Math.max(record.bestRun, s0.bestRun, mode === 'pvp' ? s1.bestRun : 0),
+      totalPots: record.totalPots + s0.pots + (mode === 'pvp' ? s1.pots : 0)
+    }));
+  }, [game.phase, game.practice, game.winner, mode]);
 
   // AI Turn orchestration
   const gamePhase = game.phase;
@@ -252,11 +405,31 @@ export function PoolTable({
     };
   }, [mode, difficulty, gamePhase, gameCurrent, gameChoiceKind, rolling, executeShot]);
 
-  // Keyboard shortcuts
+  // Keyboard: arrows aim (Shift = fine), hold Space to charge & release to shoot, Esc cancels
+  const chargeRef = useRef<{ t0: number; raf: number } | null>(null);
+  const stopCharge = useCallback(() => {
+    const charge = chargeRef.current;
+    if (charge) cancelAnimationFrame(charge.raf);
+    chargeRef.current = null;
+    setCharging(false);
+  }, []);
+
   useEffect(() => {
+    const isField = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'BUTTON');
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')) return;
+      if (isField(event.target)) return;
+      if (event.key === 'Escape') {
+        setSpinOpen(false);
+        setSettingsOpen(false);
+        if (chargeRef.current) {
+          stopCharge();
+          setPullPower(0);
+        }
+        return;
+      }
       if (!canInteract) return;
       const renderer = rendererRef.current;
       if (!renderer) return;
@@ -269,15 +442,37 @@ export function PoolTable({
         renderer.nudgeAim(step);
       } else if (event.key === ' ') {
         event.preventDefault();
-        if (canShoot) executeShot(0.66);
-      } else if (event.key === 'Escape') {
-        setSpinOpen(false);
-        setSettingsOpen(false);
+        if (!canShoot || event.repeat || chargeRef.current) return;
+        const t0 = performance.now();
+        const tick = (now: number) => {
+          const charge = chargeRef.current;
+          if (!charge) return;
+          // Ping-pong 0 → 100% → 0 every 2.4s so players can time their release
+          const phase = ((now - t0) / 1200) % 2;
+          setPullPower(phase <= 1 ? phase : 2 - phase);
+          charge.raf = requestAnimationFrame(tick);
+        };
+        chargeRef.current = { t0, raf: requestAnimationFrame(tick) };
+        setCharging(true);
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== ' ' || !chargeRef.current) return;
+      event.preventDefault();
+      stopCharge();
+      const power = latestRef.current.pullPower;
+      if (power >= 0.06) executeShot(power);
+      else setPullPower(0);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canInteract, canShoot, executeShot]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [canInteract, canShoot, executeShot, stopCharge]);
+
+  useEffect(() => () => stopCharge(), [stopCharge]);
 
   const restart = useCallback(() => {
     rollingRef.current = false;
@@ -287,9 +482,14 @@ export function PoolTable({
     setSpin({ x: 0, y: 0 });
     setAiThinking(false);
     setSettingsOpen(false);
+    setBanner(null);
+    setStats(EMPTY_STATS);
+    setLivePocketed(new Set());
+    stopCharge();
+    recordedRef.current = false;
     setGame(mode === 'practice' ? createPractice() : createGame());
     rendererRef.current?.resetAim(0);
-  }, [mode]);
+  }, [mode, stopCharge]);
 
   // --- Pull-to-Shoot Power Gauge ---
   const powerDragRef = useRef<{ pointerId: number; startPos: number; span: number } | null>(null);
@@ -323,6 +523,11 @@ export function PoolTable({
     const finalPower = latestRef.current.pullPower;
     setPulling(false);
     if (finalPower >= 0.06) {
+      try {
+        navigator.vibrate?.(Math.round(8 + finalPower * 22));
+      } catch {
+        // 部分浏览器禁用震动
+      }
       executeShot(finalPower);
     } else {
       setPullPower(0);
@@ -374,29 +579,82 @@ export function PoolTable({
   const p2Name = mode === 'ai' ? 'AI' : playerName(1);
   const p1Group = groupShort(game.groups[0]);
   const p2Group = groupShort(game.groups[1]);
-  const p1Balls = useMemo(() => remainingBallIds(game, game.groups[0]), [game]);
-  const p2Balls = useMemo(() => remainingBallIds(game, game.groups[1]), [game]);
+  const p1Slots = useMemo(() => groupSlots(game, game.groups[0], livePocketed), [game, livePocketed]);
+  const p2Slots = useMemo(() => groupSlots(game, game.groups[1], livePocketed), [game, livePocketed]);
   const practiceRemaining = useMemo(
-    () => game.balls.filter(b => b.id !== 0 && !b.pocketed).length,
-    [game]
+    () => game.balls.filter(b => b.id !== 0 && !b.pocketed && !livePocketed.has(b.id)).length,
+    [game, livePocketed]
   );
 
   // Ultra-concise badge only when needed (keeps table clean!)
   const statusBadge = useMemo(() => {
-    if (rolling) return '';
-    if (aiThinking) return 'AI 击球';
-    if (game.practice) return game.ballInHand ? '摆母球' : '';
-    if (game.isBreak) return '开球';
-    if (game.ballInHand) return game.message.includes('犯规') ? '犯规 · 自由球' : '自由球';
-    if (game.message.includes('选定全色')) return '选定全色';
-    if (game.message.includes('选定花色')) return '选定花色';
+    if (rolling || banner) return '';
+    if (aiThinking) return 'AI 思考中';
+    if (charging) return '松开空格出杆';
+    if (game.practice) return game.ballInHand ? '拖动母球摆放' : '';
+    if (game.isBreak) return game.ballInHand === 'kitchen' && !isAiTurn ? '开球 · 可在线后拖动母球' : '开球';
+    if (game.ballInHand && !isAiTurn) return game.ballInHand === 'kitchen' ? '线后自由球 · 拖动母球' : '自由球 · 拖动母球';
     return '';
-  }, [rolling, aiThinking, game]);
+  }, [rolling, banner, aiThinking, charging, game, isAiTurn]);
 
   const hasSpin = Math.hypot(spin.x, spin.y) > 0.04;
   const cueMeta = cueStyle(cueId);
   const powerPct = Math.round(pullPower * 100);
+  const powerLevel = powerPct >= 85 ? 'max' : powerPct >= 55 ? 'high' : 'low';
+  const activeRun = stats[game.current]?.run ?? 0;
   const playerWon = game.winner === 0;
+
+  const renderPlayerSlot = (index: number) => {
+    const name = index === 0 ? p1Name : p2Name;
+    const group = index === 0 ? p1Group : p2Group;
+    const slots = index === 0 ? p1Slots : p2Slots;
+    const active = game.current === index && game.phase !== 'over';
+    const thinking = active && aiThinking && mode === 'ai' && index === 1;
+    return (
+      <div
+        className={styles.playerSlot}
+        data-side={index === 1 ? 'right' : undefined}
+        data-active={active || undefined}
+      >
+        <div className={styles.playerHeader}>
+          <span className={styles.playerAvatar} data-ai={(mode === 'ai' && index === 1) || undefined} aria-hidden="true">
+            {mode === 'ai' && index === 1 ? <Icon name="rocket" size={12} /> : name.slice(0, 1)}
+          </span>
+          <span className={`${styles.playerName} text-body font-semibold text-foreground`}>{name}</span>
+          {group && <span className={styles.groupTag}>{group}</span>}
+          {thinking ? (
+            <span className={styles.thinkingDots} aria-label="AI 思考中">
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : active && activeRun >= 2 ? (
+            <span className={styles.runTag}>连杆 {activeRun}</span>
+          ) : null}
+        </div>
+        {slots.length > 0 ? (
+          <div className={styles.ballTray} aria-label={`${name}目标球`}>
+            {slots.map(slot => (
+              <span
+                key={slot.id}
+                className={styles.miniBall}
+                data-stripe={slot.id >= 9 || undefined}
+                data-pocketed={slot.pocketed || undefined}
+                data-target={slot.target || undefined}
+                data-eight={slot.id === 8 || undefined}
+                title={slot.pocketed ? `${slot.id} 号已进袋` : `${slot.id} 号`}
+                style={{ '--ball-color': ballColor(slot.id) } as React.CSSProperties}
+              >
+                <span className={styles.miniBallNum}>{slot.id}</span>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className={styles.openNote}>{game.isBreak ? '待开球' : '未分组'}</span>
+        )}
+      </div>
+    );
+  };
 
   const spinPopoverContent = (
     <div className={styles.spinPopover}>
@@ -531,10 +789,21 @@ export function PoolTable({
         {game.practice ? (
           <div className={styles.practicePill}>
             <span className="text-body font-semibold text-foreground">自由练习</span>
-            <span className="text-caption text-foreground-secondary">余 {practiceRemaining} 球</span>
+            <span className={styles.practiceStat}>
+              余 <b>{practiceRemaining}</b> 球
+            </span>
+            <span className={styles.practiceStat}>
+              进球 <b>{stats[0].pots}</b>
+            </span>
+            {stats[0].bestRun >= 2 ? (
+              <span className={styles.practiceStat}>
+                最长连杆 <b>{stats[0].bestRun}</b>
+              </span>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
+              disabled={!canInteract}
               onClick={() => setGame(curr => ({ ...curr, ballInHand: 'table' }))}
             >
               摆母球
@@ -542,53 +811,9 @@ export function PoolTable({
           </div>
         ) : (
           <div className={styles.scoreboard} aria-label="对局比分">
-            {/* Player 1 (left-aligned) */}
-            <div className={styles.playerSlot} data-active={game.current === 0 || undefined}>
-              <div className={styles.playerHeader}>
-                <span className={styles.turnDot} aria-hidden="true" />
-                <span className="text-body font-semibold text-foreground">{p1Name}</span>
-                {p1Group && <span className={styles.groupTag}>{p1Group}</span>}
-              </div>
-              {p1Balls.length > 0 && (
-                <div className={styles.ballTray} aria-label={`${p1Name}目标球`}>
-                  {p1Balls.map(id => (
-                    <span
-                      key={id}
-                      className={styles.miniBall}
-                      data-stripe={id >= 9 || undefined}
-                      style={{ '--ball-color': ballColor(id) } as React.CSSProperties}
-                    >
-                      {id}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
+            {renderPlayerSlot(0)}
             <span className={styles.vsDivider} aria-hidden="true">VS</span>
-
-            {/* Player 2 (right-aligned mirror) */}
-            <div className={styles.playerSlot} data-side="right" data-active={game.current === 1 || undefined}>
-              <div className={styles.playerHeader}>
-                {p2Group && <span className={styles.groupTag}>{p2Group}</span>}
-                <span className="text-body font-semibold text-foreground">{p2Name}</span>
-                <span className={styles.turnDot} aria-hidden="true" />
-              </div>
-              {p2Balls.length > 0 && (
-                <div className={styles.ballTray} aria-label={`${p2Name}目标球`}>
-                  {p2Balls.map(id => (
-                    <span
-                      key={id}
-                      className={styles.miniBall}
-                      data-stripe={id >= 9 || undefined}
-                      style={{ '--ball-color': ballColor(id) } as React.CSSProperties}
-                    >
-                      {id}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            {renderPlayerSlot(1)}
           </div>
         )}
 
@@ -627,6 +852,25 @@ export function PoolTable({
           {statusBadge && (
             <div className={styles.statusToast} role="status" aria-live="polite">
               <span className="text-caption font-semibold text-foreground">{statusBadge}</span>
+            </div>
+          )}
+          {banner && (
+            <div key={banner.key} className={styles.shotBanner} data-tone={banner.tone} role="status" aria-live="polite">
+              <span className={styles.shotBannerTitle}>{banner.title}</span>
+              {banner.sub ? <span className={styles.shotBannerSub}>{banner.sub}</span> : null}
+            </div>
+          )}
+          {hintOpen && canInteract && (
+            <div className={styles.coachCard} role="note">
+              <div className={styles.coachItems}>
+                <span><Icon name="aim" size="sm" /> 点按 / 拖动台面瞄准</span>
+                <span><Icon name="drag" size="sm" /> 拖动球杆或微调轮细调</span>
+                <span><Icon name="thunderbolt" size="sm" /> {isPortrait ? '向右' : '向下'}拉动拉杆蓄力，松手出杆</span>
+                <span className={styles.coachDesktop}><Icon name="desktop" size="sm" /> 键盘：← → 瞄准，按住空格蓄力</span>
+              </div>
+              <Button size="sm" variant="primary" onClick={dismissHint}>
+                知道了
+              </Button>
             </div>
           )}
           <div ref={hostRef} className={styles.canvasStage} />
@@ -692,7 +936,8 @@ export function PoolTable({
           <div
             className={styles.powerGauge}
             data-disabled={!canShoot || undefined}
-            data-pulling={pulling || undefined}
+            data-pulling={pulling || charging || undefined}
+            data-level={pullPower > 0 ? powerLevel : undefined}
             role="slider"
             tabIndex={0}
             aria-label="蓄力拉杆"
@@ -705,6 +950,11 @@ export function PoolTable({
             onPointerUp={onPowerUp}
             onPointerCancel={onPowerUp}
           >
+            <div className={styles.powerTicks} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
             <div className={styles.powerTrackBg}>
               <div
                 className={styles.powerMeterFill}
@@ -727,7 +977,7 @@ export function PoolTable({
               <span className={styles.powerCueShaft} style={{ background: cueMeta.shaft }} />
             </div>
             <span className={styles.powerBadge}>
-              {pulling ? (powerPct < 6 ? '取消' : `${powerPct}%`) : '拉杆'}
+              {pulling || charging ? (powerPct < 6 ? (pulling ? '取消' : '0%') : `${powerPct}%`) : '拉杆'}
             </span>
           </div>
         </aside>
@@ -771,7 +1021,11 @@ export function PoolTable({
       {game.phase === 'over' && (
         <div className={styles.overlay}>
           <div className={styles.resultCard} role="dialog" aria-modal="true" aria-label="本局结果">
-            <div className={styles.resultEmblem} data-win={playerWon || undefined} aria-hidden="true">
+            <div
+              className={styles.resultEmblem}
+              data-win={(mode === 'ai' ? playerWon : true) || undefined}
+              aria-hidden="true"
+            >
               <span className={styles.resultEightBall}>
                 <span className={styles.resultEightNum}>8</span>
               </span>
@@ -782,6 +1036,24 @@ export function PoolTable({
                 : `${game.winner === 0 ? p1Name : p2Name}获胜`}
             </h2>
             <span className={styles.resultReason}>{shortEndReason(game.message)}</span>
+            <div className={styles.resultStats} aria-label="本局数据">
+              <div className={styles.resultStatsHead}>
+                <span />
+                <span>{p1Name}</span>
+                <span>{p2Name}</span>
+              </div>
+              {([
+                ['出杆', stats[0].shots, stats[1].shots],
+                ['进球', stats[0].pots, stats[1].pots],
+                ['最长连杆', stats[0].bestRun, stats[1].bestRun]
+              ] as const).map(([label, a, b]) => (
+                <div key={label} className={styles.resultStatsRow}>
+                  <span>{label}</span>
+                  <b data-lead={a > b || undefined}>{a}</b>
+                  <b data-lead={b > a || undefined}>{b}</b>
+                </div>
+              ))}
+            </div>
             <div className={styles.resultActions}>
               <Button variant="primary" size="lg" block onClick={restart}>
                 再来一局

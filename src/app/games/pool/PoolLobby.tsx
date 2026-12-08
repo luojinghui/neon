@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
@@ -8,21 +8,17 @@ import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Tabs } from '@/components/ui/tabs';
 import type { AiDifficulty } from './ai';
-import { CLOTH_THEMES, CUE_STYLES, clothTheme, cueStyle } from './cues';
+import { CLOTH_THEMES, CUE_STYLES } from './cues';
+import { loadRecord, type PoolRecord } from './record';
 import { drawLobbyTablePreview } from './renderer';
 import styles from './pool.module.css';
 
 export type PoolMode = 'ai' | 'pvp' | 'practice';
 
-const MODE_OPTIONS: Array<{
-  id: PoolMode;
-  title: string;
-  desc: string;
-  icon: IconName;
-}> = [
-  { id: 'ai', title: '人机对战', desc: '与 AI 切磋中式八球，三档难度循序进阶', icon: 'rocket' },
-  { id: 'pvp', title: '双人对战', desc: '同屏轮流击球，完整中式八球开球与自由球规则', icon: 'team' },
-  { id: 'practice', title: '自由练习', desc: '随时重摆母球，专注练准度、高低杆与加塞走位', icon: 'aim' }
+const MODE_OPTIONS: Array<{ id: PoolMode; title: string; icon: IconName }> = [
+  { id: 'ai', title: '人机', icon: 'rocket' },
+  { id: 'pvp', title: '双人', icon: 'team' },
+  { id: 'practice', title: '练习', icon: 'aim' }
 ];
 
 const DIFFICULTY_OPTIONS: Array<{ id: AiDifficulty; label: string }> = [
@@ -55,20 +51,46 @@ export function PoolLobby({
   onStart: () => void;
 }) {
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const [record, setRecord] = useState<PoolRecord | null>(null);
 
+  useEffect(() => {
+    setRecord(loadRecord());
+  }, []);
+
+  // Animated table hero: idle cue stroke, paused when offscreen or reduced motion is requested
   useEffect(() => {
     const canvas = previewRef.current;
     if (!canvas) return undefined;
-    const render = () => drawLobbyTablePreview(canvas, clothId, cueId);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let raf = 0;
+    let visible = true;
+    const render = (time = 0) => drawLobbyTablePreview(canvas, clothId, cueId, reduced ? 0 : time);
+    const loop = (time: number) => {
+      if (visible) render(time);
+      raf = requestAnimationFrame(loop);
+    };
     render();
-    const observer = new ResizeObserver(render);
-    observer.observe(canvas);
-    return () => observer.disconnect();
+    if (!reduced) raf = requestAnimationFrame(loop);
+    const resize = new ResizeObserver(() => render(performance.now()));
+    resize.observe(canvas);
+    const intersection = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting);
+    });
+    intersection.observe(canvas);
+    return () => {
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+      intersection.disconnect();
+    };
   }, [clothId, cueId]);
 
-  const activeCloth = clothTheme(clothId);
-  const activeCue = cueStyle(cueId);
-  const activeMode = MODE_OPTIONS.find(item => item.id === mode) ?? MODE_OPTIONS[0];
+  const aiGames = record ? record.aiWins + record.aiLosses : 0;
+  const winRate = record && aiGames > 0 ? `${Math.round((record.aiWins / aiGames) * 100)}%` : '–';
+  const stats: Array<{ icon: IconName; label: string; value: string | number }> = [
+    { icon: 'trophy', label: '人机胜场', value: record ? record.aiWins : '–' },
+    { icon: 'bar-chart', label: '胜率', value: winRate },
+    { icon: 'thunderbolt', label: '最长连杆', value: record ? record.bestRun : '–' }
+  ];
 
   return (
     <div className={`${embedded ? styles.embeddedLobby : 'app-page'} flex flex-col bg-background text-foreground`}>
@@ -76,25 +98,26 @@ export function PoolLobby({
 
       <main className={`${styles.lobbyMain} ${embedded ? styles.lobbyMainEmbedded : ''}`}>
         <div className={styles.lobbyShell}>
-          {/* Live Table Visual Stage */}
           <Card className={styles.previewCard} padding="none" bodyWrap={false}>
             <div className={styles.previewStage}>
-              <canvas
-                ref={previewRef}
-                className={styles.previewCanvas}
-                aria-label="中式八球球台预览"
-              />
-              <div className={styles.previewBadge} aria-hidden="true">
-                <span>{activeCloth.name}</span>
-                <span className={styles.previewBadgeDot} />
-                <span>{activeCue.name}</span>
-              </div>
+              <canvas ref={previewRef} className={styles.previewCanvas} aria-label="中式八球球台预览" />
+              {record ? (
+                <div className={styles.statChips} aria-label="我的战绩">
+                  {stats.map(item => (
+                    <span key={item.label} className={styles.statChip} title={item.label} aria-label={`${item.label} ${item.value}`}>
+                      <Icon name={item.icon} size={12} />
+                      <b>{item.value}</b>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
-            {/* Compact visual pickers: Cloth dots & Cue chips */}
             <div className={styles.pickerBar}>
               <div className={styles.pickerGroup} role="group" aria-label="台呢配色">
-                <span className="text-caption text-foreground-muted">台呢</span>
+                <span className={styles.pickerIcon} title="台呢" aria-hidden="true">
+                  <Icon name="palette" size="sm" />
+                </span>
                 <div className={styles.pickerItems}>
                   {CLOTH_THEMES.map(theme => {
                     const selected = theme.id === clothId;
@@ -125,7 +148,9 @@ export function PoolLobby({
               </div>
 
               <div className={styles.pickerGroup} role="group" aria-label="球杆款式">
-                <span className="text-caption text-foreground-muted">球杆</span>
+                <span className={styles.pickerIcon} title="球杆" aria-hidden="true">
+                  <Icon name="skin" size="sm" />
+                </span>
                 <div className={styles.pickerItems}>
                   {CUE_STYLES.map(cue => {
                     const selected = cue.id === cueId;
@@ -155,46 +180,41 @@ export function PoolLobby({
             </div>
           </Card>
 
-          {/* Unified Mode & Launch Dock */}
           <Card bodyClassName={styles.actionBody}>
-            <Tabs
-              size="lg"
-              block
-              aria-label="对局模式"
-              activeKey={mode}
-              onChange={key => onModeChange(key as PoolMode)}
-              items={MODE_OPTIONS.map(item => ({
-                key: item.id,
-                label: (
-                  <span className={styles.modeTabLabel}>
-                    <Icon name={item.icon} size="sm" />
-                    <span>{item.title}</span>
-                  </span>
-                )
-              }))}
-            />
+            <div className={styles.modeGrid} role="radiogroup" aria-label="对局模式">
+              {MODE_OPTIONS.map(item => {
+                const selected = item.id === mode;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={styles.modeCard}
+                    data-selected={selected || undefined}
+                    onClick={() => onModeChange(item.id)}
+                  >
+                    <span className={styles.modeIcon} aria-hidden="true">
+                      <Icon name={item.icon} size="md" />
+                    </span>
+                    <span className={styles.modeTitle}>{item.title}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <div className={styles.launchRow}>
-              <div className={styles.modeMeta}>
-                {mode === 'ai' ? (
-                  <div className={styles.difficultyRow}>
-                    <span className="text-caption font-medium text-foreground-secondary">难度</span>
-                    <Tabs
-                      size="sm"
-                      aria-label="AI 难度"
-                      activeKey={difficulty}
-                      onChange={key => onDifficultyChange(key as AiDifficulty)}
-                      items={DIFFICULTY_OPTIONS.map(opt => ({ key: opt.id, label: opt.label }))}
-                    />
-                  </div>
-                ) : (
-                  <p className="text-body text-foreground-secondary">{activeMode.desc}</p>
-                )}
-                {mode === 'ai' ? (
-                  <p className="text-caption text-foreground-muted">{activeMode.desc}</p>
-                ) : null}
-              </div>
-
+              {mode === 'ai' ? (
+                <Tabs
+                  size="sm"
+                  aria-label="AI 难度"
+                  activeKey={difficulty}
+                  onChange={key => onDifficultyChange(key as AiDifficulty)}
+                  items={DIFFICULTY_OPTIONS.map(opt => ({ key: opt.id, label: opt.label }))}
+                />
+              ) : (
+                <span />
+              )}
               <Button
                 variant="primary"
                 size="lg"

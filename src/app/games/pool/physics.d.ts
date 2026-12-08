@@ -66,6 +66,14 @@ export const TABLE_LENGTH: number;
 export const TABLE_WIDTH: number;
 export const HALF_LENGTH: number;
 export const HALF_WIDTH: number;
+/** 底袋袋口宽度（两侧库边鼻尖间距，米） */
+export const CORNER_MOUTH: number;
+/** 中袋袋口宽度（米） */
+export const SIDE_MOUTH: number;
+/** 球心沿库边距袋角点不超过该值越过库线即进底袋 */
+export const CORNER_GAP: number;
+/** 球心距中线不超过该值越过库线即进中袋 */
+export const SIDE_GAP: number;
 
 export function createBall(id: number, x: number, z: number): Ball;
 export function cloneBall(ball: Ball): Ball;

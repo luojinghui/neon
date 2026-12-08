@@ -67,31 +67,7 @@
   display: block;
 }
 
-.previewBadge {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: hsl(var(--surface) / 0.84);
-  border: 1px solid hsl(var(--border) / 0.8);
-  color: hsl(var(--foreground-secondary));
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  font-weight: var(--font-weight-medium);
-  backdrop-filter: blur(8px);
-  pointer-events: none;
-}
 
-.previewBadgeDot {
-  width: 3px;
-  height: 3px;
-  border-radius: 9999px;
-  background: hsl(var(--foreground-muted));
-}
 
 .pickerBar {
   display: flex;
@@ -152,10 +128,113 @@
   gap: 16px;
 }
 
-.modeTabLabel {
+/* 大厅主视觉标题（叠在球台预览左上） */
+
+
+
+
+/* 模式卡片 */
+.modeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.modeCard {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+
+.modeCard:hover {
+  border-color: hsl(var(--border-hover));
+  transform: translateY(-1px);
+}
+
+.modeCard:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.modeCard:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+}
+
+.modeCard[data-selected='true'] {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary-soft));
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.14);
+}
+
+.modeIcon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.modeCard[data-selected='true'] .modeIcon {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+
+.modeTitle {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 预览图上的战绩图标胶囊 */
+.statChips {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.statChip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.86);
+  border: 1px solid hsl(var(--border) / 0.8);
+  color: hsl(var(--foreground-muted));
+  backdrop-filter: blur(8px);
+  animation: poolRiseIn 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.statChip b {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground));
+}
+
+.pickerIcon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: hsl(var(--foreground-muted));
 }
 
 .launchRow {
@@ -164,20 +243,6 @@
   justify-content: space-between;
   gap: 16px;
   min-height: 44px;
-}
-
-.modeMeta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.difficultyRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .startBtn {
@@ -190,9 +255,14 @@
     aspect-ratio: 16 / 10;
   }
 
-  .previewBadge {
-    top: 8px;
-    right: 8px;
+  .statChips {
+    top: 6px;
+    right: 6px;
+    gap: 4px;
+  }
+
+  .modeGrid {
+    gap: 8px;
   }
 
   .pickerBar {
@@ -203,10 +273,6 @@
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
-  }
-
-  .difficultyRow {
-    justify-content: space-between;
   }
 
   .startBtn {
@@ -295,6 +361,7 @@
   background: hsl(var(--surface));
   border-color: hsl(var(--primary));
   box-shadow: 0 0 0 2px hsl(var(--primary) / 0.18), var(--shadow-md);
+  animation: poolTurnIn 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .playerHeader {
@@ -325,6 +392,81 @@
 .playerSlot[data-active='true'] .turnDot {
   background: hsl(var(--primary));
   box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
+}
+
+.playerAvatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  background: hsl(var(--surface-inset));
+  color: hsl(var(--foreground-secondary));
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.playerSlot[data-active='true'] .playerAvatar {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.playerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.runTag {
+  flex: none;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: hsl(var(--warning) / 0.16);
+  color: hsl(var(--warning));
+  animation: poolPopIn 320ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.thinkingDots {
+  display: inline-flex;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.thinkingDots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  animation: poolThinking 1s ease-in-out infinite;
+}
+
+.thinkingDots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinkingDots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.openNote {
+  font-size: 11px;
+  color: hsl(var(--foreground-muted));
+  white-space: nowrap;
+}
+
+.practiceStat {
+  font-size: var(--font-size-caption);
+  color: hsl(var(--foreground-secondary));
+  white-space: nowrap;
+}
+
+.practiceStat b {
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground));
 }
 
 .vsDivider {
@@ -359,6 +501,29 @@
   color: #ffffff;
   background: var(--ball-color);
   box-shadow: inset 0 -2px 3px rgb(0 0 0 / 0.24), 0 1px 2px rgb(0 0 0 / 0.16);
+  position: relative;
+  transition: opacity 220ms ease, transform 220ms ease, filter 220ms ease;
+}
+
+.miniBallNum {
+  position: relative;
+  z-index: 1;
+}
+
+.miniBall[data-pocketed='true'] {
+  opacity: 0.28;
+  filter: grayscale(0.6);
+  transform: scale(0.82);
+  animation: poolTrayPot 520ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.miniBall[data-eight='true']:not([data-target='true']):not([data-pocketed='true']) {
+  opacity: 0.4;
+}
+
+.miniBall[data-target='true']:not([data-pocketed='true']) {
+  box-shadow: 0 0 0 2px hsl(var(--surface)), 0 0 0 4px hsl(var(--warning));
+  animation: poolTargetPulse 1.4s ease-in-out infinite;
 }
 
 .miniBall[data-stripe='true'] {
@@ -409,7 +574,108 @@
   position: relative;
 }
 
+/* 出杆结果横幅：进球 / 连杆 / 犯规 / 换人 */
+.shotBanner {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(88%, 380px);
+  padding: 10px 22px;
+  border-radius: var(--radius-xl);
+  background: hsl(var(--surface) / 0.94);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-xl);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  text-align: center;
+  animation: poolBanner 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.shotBanner[data-tone='good'] {
+  border-color: hsl(var(--success) / 0.5);
+  box-shadow: 0 0 0 4px hsl(var(--success) / 0.12), var(--shadow-xl);
+}
+
+.shotBanner[data-tone='warn'] {
+  border-color: hsl(var(--danger) / 0.5);
+  box-shadow: 0 0 0 4px hsl(var(--danger) / 0.12), var(--shadow-xl);
+  animation-duration: 2.2s;
+}
+
+.shotBannerTitle {
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground));
+}
+
+.shotBanner[data-tone='good'] .shotBannerTitle {
+  color: hsl(var(--success));
+}
+
+.shotBanner[data-tone='warn'] .shotBannerTitle {
+  color: hsl(var(--danger));
+}
+
+.shotBannerSub {
+  font-size: var(--font-size-caption);
+  color: hsl(var(--foreground-secondary));
+}
+
+/* 首次进入操作提示 */
+.coachCard {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 3;
+  transform: translateX(-50%);
+  width: min(92%, 520px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius-xl);
+  background: hsl(var(--surface) / 0.95);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-xl);
+  backdrop-filter: blur(10px);
+  animation: poolCoachIn 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.coachItems {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.coachItems span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-secondary));
+}
+
+.coachItems span > span:first-child {
+  color: hsl(var(--primary));
+}
+
+@media (hover: none) {
+  .coachDesktop {
+    display: none !important;
+  }
+}
+
 .statusToast {
+  animation: poolToastIn 240ms ease both;
   position: absolute;
   top: 4px;
   left: 50%;
@@ -577,6 +843,45 @@
   box-shadow: 0 0 0 2px hsl(var(--primary) / 0.2);
 }
 
+.powerGauge[data-level='high'] .powerBadge {
+  color: hsl(var(--warning));
+}
+
+.powerGauge[data-level='max'] {
+  border-color: hsl(var(--danger));
+  box-shadow: 0 0 0 3px hsl(var(--danger) / 0.22);
+}
+
+.powerGauge[data-level='max'] .powerBadge {
+  color: hsl(var(--danger));
+}
+
+.powerTicks {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.powerTicks span {
+  width: 40%;
+  height: 1px;
+  background: hsl(var(--foreground-muted) / 0.35);
+}
+
+.controlDock[data-portrait='true'] .powerTicks {
+  flex-direction: row;
+}
+
+.controlDock[data-portrait='true'] .powerTicks span {
+  width: 1px;
+  height: 40%;
+}
+
 .powerGauge[data-disabled='true'] {
   opacity: 0.45;
   pointer-events: none;
@@ -611,6 +916,7 @@
 }
 
 .powerCueHandle {
+  z-index: 2;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -654,7 +960,9 @@
 
 .powerBadge {
   position: relative;
-  z-index: 1;
+  z-index: 3;
+  font-variant-numeric: tabular-nums;
+  transition: color 120ms ease;
   font-size: 11px;
   font-weight: var(--font-weight-semibold);
   color: hsl(var(--foreground));
@@ -797,6 +1105,7 @@
   padding: 20px;
   background: hsl(var(--overlay));
   backdrop-filter: blur(6px);
+  animation: poolFade 240ms ease both;
 }
 
 .resultCard {
@@ -811,6 +1120,7 @@
   background: hsl(var(--surface));
   color: hsl(var(--foreground));
   box-shadow: var(--shadow-xl);
+  animation: poolCardIn 420ms cubic-bezier(0.2, 0.9, 0.25, 1.15) both;
 }
 
 .resultEmblem {
@@ -822,9 +1132,80 @@
   background: hsl(var(--surface-inset));
 }
 
+.resultEmblem {
+  position: relative;
+}
+
 .resultEmblem[data-win='true'] {
   background: hsl(var(--primary-soft));
   box-shadow: 0 0 0 6px hsl(var(--primary) / 0.12);
+}
+
+.resultEmblem[data-win='true']::before,
+.resultEmblem[data-win='true']::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid hsl(var(--primary) / 0.5);
+  animation: poolHalo 1.8s ease-out infinite;
+}
+
+.resultEmblem[data-win='true']::after {
+  animation-delay: 0.6s;
+}
+
+.resultEightBall {
+  animation: poolEightDrop 640ms cubic-bezier(0.3, 1.4, 0.5, 1) 120ms both;
+}
+
+.resultStats {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+}
+
+.resultStatsHead,
+.resultStatsRow {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.resultStatsHead span {
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultStatsRow span {
+  text-align: left;
+  font-size: var(--font-size-caption);
+  color: hsl(var(--foreground-secondary));
+}
+
+.resultStatsHead span:first-child {
+  text-align: left;
+}
+
+.resultStatsRow b {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground-secondary));
+}
+
+.resultStatsRow b[data-lead='true'] {
+  color: hsl(var(--primary));
 }
 
 /* 结算卡片里的黑八球徽章属于台球内容元素。 */
@@ -887,5 +1268,176 @@
     width: 15px;
     height: 15px;
     font-size: 9px;
+  }
+}
+
+@media (max-width: 640px) {
+  .coachItems {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shotBannerTitle {
+    font-size: 15px;
+  }
+
+  .playerAvatar {
+    display: none;
+  }
+
+  .practiceStat:nth-of-type(3) {
+    display: none;
+  }
+}
+
+/* ==================== 动效关键帧 ==================== */
+
+@keyframes poolFade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes poolRiseIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes poolToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+@keyframes poolCoachIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+@keyframes poolCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.94);
+  }
+}
+
+@keyframes poolBanner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.86);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.04);
+  }
+  22% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.98);
+  }
+}
+
+@keyframes poolTurnIn {
+  0% {
+    transform: scale(0.97);
+  }
+  60% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes poolPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+@keyframes poolTrayPot {
+  0% {
+    opacity: 1;
+    filter: none;
+    transform: scale(1);
+  }
+  35% {
+    opacity: 1;
+    filter: none;
+    transform: scale(1.35);
+  }
+  100% {
+    opacity: 0.28;
+    filter: grayscale(0.6);
+    transform: scale(0.82);
+  }
+}
+
+@keyframes poolTargetPulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes poolThinking {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes poolHalo {
+  from {
+    opacity: 0.9;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes poolEightDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) rotate(-120deg) scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statChip,
+  .shotBanner,
+  .coachCard,
+  .statusToast,
+  .overlay,
+  .resultCard,
+  .resultEightBall,
+  .runTag,
+  .playerSlot,
+  .miniBall,
+  .thinkingDots span,
+  .resultEmblem::before,
+  .resultEmblem::after {
+    animation: none !important;
+  }
+
+  .shotBanner {
+    transform: translateX(-50%);
   }
 }
