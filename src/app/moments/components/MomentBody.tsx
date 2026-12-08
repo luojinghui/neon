@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { LinkifiedText } from '@/components/LinkifiedText';
 import { ImageViewer } from '@/components/image-viewer/ImageViewer';
 import type { MomentBlock, MomentImageBlock } from '../types';
+import { MomentImageStrip } from './MomentImageStrip';
 
 type Props = {
   text: string;
@@ -78,6 +79,9 @@ export function MomentBody({ text, blocks, immersive = false }: Props) {
               </Button>
             </figure>
           );
+        }
+        if (!immersive) {
+          return <MomentImageStrip key={group.key} images={group.images} label="正文图片" onOpen={setSelectedImageId} />;
         }
         return (
           <div

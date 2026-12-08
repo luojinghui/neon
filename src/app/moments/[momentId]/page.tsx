@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, buttonClassName } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -136,38 +137,42 @@ function MomentDetail({ momentId }: { momentId: string }) {
           {error && <div className="moment-empty-state" role="alert"><span>{error}</span><Link href={returnTo} className={buttonClassName({ variant: 'ghost' })}>返回{backLabel}</Link></div>}
           {moment && (
             <>
-              <header className="moment-viewer-author">
-                <MomentAvatar author={moment.author} size={40} returnTo={detailHref} />
-                <div className="min-w-0">
-                  <Link href={createProfileHref(moment.author.userId, { returnTo: detailHref })} className="moment-card-author block truncate font-semibold text-foreground hover:text-primary">{moment.author.name}</Link>
-                  <div className="moment-card-byline">
-                    <time dateTime={moment.createdAt}>{formatMomentTime(moment.createdAt)}</time>
-                    {moment.isEdited ? ' · 已编辑' : null}
+              <Card padding="none" bodyWrap={false} className="moment-detail-post">
+                <header className="moment-detail-head">
+                  <MomentAvatar author={moment.author} size={44} returnTo={detailHref} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={createProfileHref(moment.author.userId, { returnTo: detailHref })} className="moment-card-author block truncate font-semibold text-foreground hover:text-primary">{moment.author.name}</Link>
+                    <div className="moment-card-byline">
+                      <time dateTime={moment.createdAt}>{formatMomentTime(moment.createdAt)}</time>
+                      {moment.isEdited ? <span>已编辑</span> : null}
+                      {moment.location ? <span className="moment-card-place" title={moment.location.label}><Icon name="environment" size="sm" />{moment.location.label}</span> : null}
+                    </div>
                   </div>
-                </div>
-              </header>
-              {hasBody && <div className="moment-viewer-text"><MomentBody text={moment.text} blocks={interleavedBlocks} immersive /></div>}
-              {displayMedia.length > 0 && <MomentMediaView media={displayMedia} immersive />}
-              <MomentAttachments attachments={moment.attachments} />
-              {moment.voice && <div className="moment-viewer-voice"><MomentVoicePlayer voice={moment.voice} /></div>}
-              {moment.location && <p className="moment-detail-location"><Icon name="environment" size="sm" />{moment.location.label}</p>}
-              <MomentActions
-                appearance="journal"
-                moment={moment}
-                onChange={(patch) => setMoment((current) => current ? { ...current, ...patch } : current)}
-                onComment={focusCommentComposer}
-                share={{ copied: shareLink.phase === 'copied', onShare: () => void shareLink.share() }}
-                extra={menuItems.length > 0 ? (
-                  <Dropdown items={menuItems} trigger={['click']} placement="bottomRight">
-                    <Button variant="ghost" size="sm" iconOnly type="button" aria-label="管理这条星语" disabled={deleting}><Icon name="more" /></Button>
-                  </Dropdown>
-                ) : null}
-              />
-              <p className={shareLink.phase === 'manual' ? 'moment-detail-share-note' : 'sr-only'} role="status">{shareLink.phase === 'copied' ? '链接已复制' : shareLink.phase === 'manual' ? '无法写入剪贴板，请手动复制' : ''}</p>
-              {shareLink.phase === 'manual' && (
-                <Input className="moment-detail-link" readOnly value={shareLink.url} aria-label="星语分享链接" onFocus={(event) => event.currentTarget.select()} />
-              )}
-              <MomentComments variant="page" momentId={moment.id} initialComments={moment.comments} initialCount={moment.commentCount} onCountChange={(commentCount) => setMoment((current) => current ? { ...current, commentCount } : current)} />
+                  {menuItems.length > 0 && (
+                    <Dropdown items={menuItems} trigger={['click']} placement="bottomRight">
+                      <Button variant="ghost" size="sm" iconOnly type="button" aria-label="管理这条星语" disabled={deleting}><Icon name="more" /></Button>
+                    </Dropdown>
+                  )}
+                </header>
+                {hasBody && <div className="moment-viewer-text"><MomentBody text={moment.text} blocks={interleavedBlocks} immersive /></div>}
+                {displayMedia.length > 0 && <MomentMediaView media={displayMedia} immersive />}
+                <MomentAttachments attachments={moment.attachments} />
+                {moment.voice && <div className="moment-viewer-voice"><MomentVoicePlayer voice={moment.voice} /></div>}
+                <MomentActions
+                  appearance="journal"
+                  moment={moment}
+                  onChange={(patch) => setMoment((current) => current ? { ...current, ...patch } : current)}
+                  onComment={focusCommentComposer}
+                  share={{ copied: shareLink.phase === 'copied', onShare: () => void shareLink.share() }}
+                />
+                <p className={shareLink.phase === 'manual' ? 'moment-detail-share-note' : 'sr-only'} role="status">{shareLink.phase === 'copied' ? '链接已复制' : shareLink.phase === 'manual' ? '无法写入剪贴板，请手动复制' : ''}</p>
+                {shareLink.phase === 'manual' && (
+                  <Input className="moment-detail-link" readOnly value={shareLink.url} aria-label="星语分享链接" onFocus={(event) => event.currentTarget.select()} />
+                )}
+              </Card>
+              <Card as="section" padding="none" bodyWrap={false} className="moment-detail-comments-card">
+                <MomentComments variant="page" momentId={moment.id} initialComments={moment.comments} initialCount={moment.commentCount} onCountChange={(commentCount) => setMoment((current) => current ? { ...current, commentCount } : current)} />
+              </Card>
             </>
           )}
         </article>

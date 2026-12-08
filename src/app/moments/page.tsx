@@ -88,18 +88,19 @@ export default function MomentsPage() {
   }, [itemKey, items.length]);
   const load = () => refreshMomentFeed();
   const loadMore = () => refreshMomentFeed(true);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const canAutoLoad = hasMore && !loading && !loadingMore && !error && items.length > 0;
-  // 滚动接近底部时自动加载下一页；rootMargin 提前 480px 触发，避免看到加载停顿。
+  // 滚动到距底部 600px 内时加载下一页。每次加载结束（canAutoLoad 恢复为 true）都会立即复查一次，
+  // 这样内容不足一屏、或请求被后台刷新合并掉时也能继续加载，不会卡住。
   useEffect(() => {
-    const sentinel = sentinelRef.current;
     const scroller = scrollRef.current;
-    if (!canAutoLoad || !sentinel || !scroller || !restoredScroll.current && readMomentListPlace()) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void refreshMomentFeed(true);
-    }, { root: scroller, rootMargin: '0px 0px 480px 0px' });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    if (!canAutoLoad || !scroller) return undefined;
+    const check = () => {
+      if (!restoredScroll.current && readMomentListPlace()) return;
+      if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 600) void refreshMomentFeed(true);
+    };
+    check();
+    scroller.addEventListener('scroll', check, { passive: true });
+    return () => scroller.removeEventListener('scroll', check);
   }, [canAutoLoad, items.length]);
   return (
     <div className="moments-screen app-screen flex w-full flex-col overflow-hidden bg-background">
@@ -109,6 +110,7 @@ export default function MomentsPage() {
         backLabel="首页"
         right={
           <div className="flex items-center gap-2">
+            <Button variant="ghost" iconOnly type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新星河" title="刷新" />
             <ProfileShortcut returnTo="/moments" />
             <ThemeToggle />
           </div>
@@ -127,7 +129,6 @@ export default function MomentsPage() {
               <Button variant="ghost" align="start" type="button" icon={<Icon name="edit" />} className="moment-journal-prompt" aria-label="写一条星语" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>
                 <span className="moment-journal-prompt-text">向星河说点什么…</span>
               </Button>
-              <Button variant="ghost" type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新星河" />
               <Button variant="primary" type="button" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>发布</Button>
             </Card>
           </header>
@@ -164,15 +165,17 @@ export default function MomentsPage() {
             )}
 
             {items.length > 0 && hasMore && (
-              <div ref={sentinelRef} className="moment-load-more" role="status" aria-live="polite">
+              <div className="moment-load-more" role="status" aria-live="polite">
                 {error ? (
                   <Button variant="outline" type="button" onClick={() => void loadMore()}><Icon name="refresh" />加载失败，点击重试</Button>
+                ) : loadingMore ? (
+                  <span className="moment-feed-end"><Icon name="loading" />正在加载更多…</span>
                 ) : (
-                  <span className="moment-feed-end">{loadingMore ? <Icon name="loading" /> : null}{loadingMore ? '加载中…' : ' '}</span>
+                  <Button variant="ghost" size="sm" type="button" className="moment-feed-end" onClick={() => void loadMore()}>继续下滑加载更多</Button>
                 )}
               </div>
             )}
-            {items.length > 0 && !hasMore && !loading && !error && <p className="moment-feed-end">星河到底了</p>}
+            {items.length > 0 && !hasMore && !loading && !error && <p className="moment-feed-end">— 星河到底了 —</p>}
             {error && items.length > 0 && <p className="moment-inline-error mt-4" role="alert">{error}</p>}
           </section>
         </div>

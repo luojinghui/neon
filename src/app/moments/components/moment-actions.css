@@ -43,8 +43,14 @@
 .moment-action:focus-visible { outline: none; }
 .moment-action:focus-visible > [data-ui-icon] { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
 .moment-action-count { font-variant-numeric: tabular-nums; }
-.moment-action.is-share { width: auto; padding-right: 0.55rem; white-space: nowrap; }
+.moment-action.is-share { width: auto; }
 .moment-action-label { font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
 .moment-action.is-share[data-copied] { color: hsl(var(--primary)); }
 .moment-actions-extra { display: flex; margin-left: auto; }
 .moment-action-error { padding: 0 1rem 0.75rem; color: hsl(var(--danger)); font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
+
+/* Like feedback: a short pop only after the user taps, never on first render. */
+.moment-action.is-like[aria-pressed='true'] { color: hsl(var(--danger)); }
+.moment-action.is-popping > [data-ui-icon] { animation: moment-like-pop 360ms cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+@keyframes moment-like-pop { 0% { transform: scale(1); } 40% { transform: scale(1.32); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .moment-action.is-popping > [data-ui-icon] { animation: none; } }

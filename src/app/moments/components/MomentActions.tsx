@@ -22,6 +22,7 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
   const [commentCount, setCommentCount] = useState(moment.commentCount);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [liking, setLiking] = useState(false);
+  const [popping, setPopping] = useState(false);
   const [error, setError] = useState('');
   const pendingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -46,6 +47,7 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
     setLiking(true);
     setError('');
     setReaction(optimistic);
+    setPopping(liked);
     onChange?.(optimistic);
     try {
       const result = await setMomentLiked(moment.id, liked);
@@ -68,7 +70,7 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
   return (
     <>
       <footer className="moment-actions" aria-label="星语互动">
-        <button type="button" className="moment-action" onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
+        <button type="button" className={`moment-action is-like${popping ? ' is-popping' : ''}`} onAnimationEnd={() => setPopping(false)} onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
           <Icon name="heart" active={reaction.liked} />
           <span className="moment-action-count">{reaction.likeCount > 0 ? reaction.likeCount : ''}</span>
         </button>
@@ -85,9 +87,8 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
           <span className="moment-action-count">{commentCount > 0 ? commentCount : ''}</span>
         </button>
         {share && (
-          <button type="button" className="moment-action is-share" data-copied={share.copied || undefined} onClick={share.onShare} aria-label={share.copied ? '分享链接已复制' : '复制分享链接'}>
-            <Icon name={share.copied ? 'check' : 'link'} tone={share.copied ? 'primary' : 'inherit'} />
-            <span className="moment-action-label">{share.copied ? '已复制' : '复制链接'}</span>
+          <button type="button" className="moment-action is-share" data-copied={share.copied || undefined} onClick={share.onShare} title={share.copied ? '链接已复制' : '复制链接'} aria-label={share.copied ? '分享链接已复制' : '复制分享链接'}>
+            <Icon name={share.copied ? 'check' : 'share-alt'} tone={share.copied ? 'primary' : 'inherit'} />
           </button>
         )}
         {extra ? <div className="moment-actions-extra">{extra}</div> : null}

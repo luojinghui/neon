@@ -8,7 +8,7 @@ import { DeleteOutlined, EnvironmentOutlined, LoadingOutlined, MoreOutlined } fr
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createProfileHref } from '@/app/profile/navigation';
 import { deleteMoment } from '../client';
 import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
@@ -36,6 +36,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [canExpand, setCanExpand] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [localMoment, setLocalMoment] = useState<Moment>(moment);
   const [liveState, setLiveState] = useState({
     liked: moment.liked ?? false,
@@ -91,6 +92,26 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
     return () => observer.disconnect();
   }, [activeMoment.id, activeMoment.text, activeMoment.blocks, hasInterleavedImages]);
 
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const share = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/moments/${activeMoment.id}`);
+      setCopied(true);
+    } catch {
+      setError('复制失败，请进入详情后手动复制链接');
+    }
+  };
+
+  const remember = (event: MouseEvent<HTMLElement>) => {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberMomentListScroll(event.currentTarget);
+  };
+  const previewComments = activeMoment.comments || [];
+
   const remove = () => {
     if (deleting) return;
     modal.confirm({
@@ -137,17 +158,18 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   return (
     <Card padding="none" bodyWrap={false} id={`moment-${activeMoment.id}`} className={`moment-card${displayMedia.length > 0 ? ' has-media' : ''}`}>
       <header className="moment-card-head">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <MomentAvatar author={activeMoment.author} size={36} />
-          <div className="min-w-0">
-            <Link href={createProfileHref(activeMoment.author.userId, { returnTo: '/moments' })} title={`@${activeMoment.author.userId}`} className="moment-card-author block truncate font-semibold text-foreground hover:text-primary">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <MomentAvatar author={activeMoment.author} size={30} />
+          <div className="moment-card-who">
+            <Link href={createProfileHref(activeMoment.author.userId, { returnTo: '/moments' })} title={`@${activeMoment.author.userId}`} className="moment-card-author truncate font-semibold text-foreground hover:text-primary">
               {activeMoment.author.name}
             </Link>
-              <div className="moment-card-byline">
-              <time dateTime={activeMoment.createdAt}>{formatMomentTime(activeMoment.createdAt)}</time>
-              {activeMoment.isEdited ? ' · 已编辑' : null}
-              {' · '}
-              <Link href={`/moments/${activeMoment.id}`} onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberMomentListScroll(event.currentTarget); }}>详情</Link>
+            <div className="moment-card-byline">
+              <Link href={`/moments/${activeMoment.id}`} title="查看详情" onClick={remember}>
+                <time dateTime={activeMoment.createdAt}>{formatMomentTime(activeMoment.createdAt)}</time>
+              </Link>
+              {activeMoment.isEdited ? <span>已编辑</span> : null}
+              {activeMoment.location ? <span className="moment-card-place" title={activeMoment.location.label}><EnvironmentOutlined />{activeMoment.location.label}</span> : null}
             </div>
           </div>
         </div>
@@ -171,16 +193,26 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
               <MomentBody text={activeMoment.text} blocks={interleavedBlocks} />
             </div>
             {canExpand && (
-              <div className="moment-post-actions">
-                <Button variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded((value) => {
-                  const next = !value;
+              <button
+                type="button"
+                className="moment-expand-toggle"
+                aria-expanded={expanded}
+                aria-controls={textId}
+                onClick={() => {
+                  const next = !expanded;
+                  setExpanded(next);
                   setMomentExpanded(activeMoment.id, next);
-                  return next;
-                })}>
-                  {expanded ? '收起' : '展开全文'}
-                </Button>
-                <Link href={`/moments/${activeMoment.id}`} className="text-caption text-primary" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberMomentListScroll(event.currentTarget); }}>进入详情</Link>
-              </div>
+                  // 收起长文时，若卡片顶部已滚出视口，把卡片拉回来，避免用户“迷路”。
+                  const card = textRef.current?.closest('.moment-card');
+                  const scroller = card?.closest('[data-moment-list]');
+                  if (!next && card && scroller && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+                    requestAnimationFrame(() => card.scrollIntoView({ block: 'start' }));
+                  }
+                }}
+              >
+                <span>{expanded ? '收起' : '展开全文'}</span>
+                <Icon name="down" size="sm" />
+              </button>
             )}
           </div>
         )}
@@ -188,9 +220,19 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
         <MomentAttachments attachments={activeMoment.attachments} />
         {activeMoment.voice && <div className="moment-card-voice"><MomentVoicePlayer voice={activeMoment.voice} /></div>}
 
-        {activeMoment.location && <div className="moment-card-meta"><span><EnvironmentOutlined /> {activeMoment.location.label}</span></div>}
-
-        <MomentActions key={activeMoment.id} moment={currentMoment} appearance="journal" onChange={applyReactionPatch} />
+        <MomentActions key={activeMoment.id} moment={currentMoment} appearance="journal" onChange={applyReactionPatch} share={{ copied, onShare: () => void share() }} />
+        {previewComments.length > 0 && (
+          <div className="moment-card-comments" aria-label="最新评论">
+            {previewComments.map((comment) => (
+              <p key={comment.id} className="moment-card-comment">
+                <strong>{comment.author.name}</strong>
+                {comment.replyTo ? <> 回复 <strong>{comment.replyTo.name}</strong></> : null}
+                <span>：{comment.text}</span>
+              </p>
+            ))}
+            {liveState.commentCount > previewComments.length && <span className="moment-card-comments-more">查看全部 {liveState.commentCount} 条评论</span>}
+          </div>
+        )}
         {error && <p className="moment-inline-error" role="alert">{error}</p>}
       </div>
       {canEdit && (

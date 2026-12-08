@@ -1,0 +1,160 @@
+/* Feed images: original aspect ratios, horizontal swipe for multi-image posts. */
+.moment-strip {
+  --strip-height: min(18rem, 46dvh);
+  --strip-radius: var(--radius-lg);
+  position: relative;
+  min-width: 0;
+  max-width: 42rem;
+}
+
+.moment-strip-track {
+  display: flex;
+  gap: 0.375rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--strip-radius);
+}
+.moment-strip-track::-webkit-scrollbar { display: none; }
+.moment-strip-track:focus-visible { outline: 2px solid hsl(var(--ring) / 0.6); outline-offset: 2px; }
+
+.moment-strip-slide {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  /* Width follows the image's own ratio; a sliver of the next slide stays visible as a swipe hint. */
+  width: min(calc(var(--strip-height) * var(--slide-ratio)), calc(100% - 2.5rem));
+  height: var(--strip-height);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--strip-radius);
+  padding: 0;
+  background: hsl(var(--surface-inset));
+  cursor: zoom-in;
+  scroll-snap-align: start;
+  transition: width 220ms ease;
+}
+.moment-strip-slide:last-child { scroll-snap-align: end; }
+.moment-strip-slide:focus-visible { outline: 2px solid hsl(var(--ring) / 0.6); outline-offset: -2px; }
+.moment-strip-slide > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The slide already matches the image ratio, so contain never crops and only letterboxes extremes. */
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 240ms ease;
+  -webkit-user-drag: none;
+}
+.moment-strip-slide.is-loaded > img { opacity: 1; }
+.moment-strip-slide:not(.is-loaded):not(.is-failed)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, hsl(var(--surface-active) / 0.9) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: moment-strip-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes moment-strip-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+.moment-strip-error {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0 0.75rem;
+  color: hsl(var(--foreground-muted));
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+.moment-strip-slide.is-failed { cursor: pointer; }
+
+/* A single image is shown uncropped at its natural size, bounded by the card. */
+.moment-strip.is-single .moment-strip-track { display: block; overflow: visible; border-radius: 0; }
+.moment-strip.is-single .moment-strip-slide {
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid hsl(var(--border) / 0.55);
+}
+.moment-strip.is-single .moment-strip-slide:not(.is-loaded) { width: 100%; height: 14rem; }
+.moment-strip.is-single .moment-strip-slide > img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--moment-media-max-height, min(26rem, 55dvh));
+}
+
+.moment-strip-counter {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  background: rgb(0 0 0 / 0.52);
+  color: #fff;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.moment-strip-nav {
+  position: absolute;
+  top: calc(var(--strip-height) / 2);
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / 0.92);
+  color: hsl(var(--foreground));
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 160ms ease;
+}
+.moment-strip-nav.is-prev { left: 0.5rem; }
+.moment-strip-nav.is-next { right: 0.5rem; }
+.moment-strip-nav:disabled { visibility: hidden; }
+.moment-strip-nav:focus-visible { opacity: 1; outline: 2px solid hsl(var(--ring) / 0.6); }
+@media (hover: hover) and (pointer: fine) {
+  .moment-strip:hover .moment-strip-nav { opacity: 1; }
+}
+
+.moment-strip-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+.moment-strip-dots > i {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: hsl(var(--foreground-muted) / 0.35);
+  transition: width 180ms ease, background-color 180ms ease;
+}
+.moment-strip-dots > i.is-active { width: 1rem; background: hsl(var(--primary)); }
+
+@media (max-width: 640px) {
+  .moment-strip { --strip-height: min(16rem, 42dvh); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-strip-slide,
+  .moment-strip-slide > img,
+  .moment-strip-dots > i { transition: none; }
+  .moment-strip-slide:not(.is-loaded):not(.is-failed)::after { animation: none; }
+}
