@@ -1,23 +1,20 @@
 const storageKey = 'neon:games:launch';
 
-export type HubView = 'arcade' | 'party';
-type HubPosition = { view: HubView; id: string; offset: number };
+type HubPosition = { id: string; offset: number };
 
 function isPosition(value: unknown): value is HubPosition {
   if (!value || typeof value !== 'object') return false;
   const place = value as Partial<HubPosition>;
-  return (place.view === 'arcade' || place.view === 'party') && typeof place.id === 'string'
+  return typeof place.id === 'string' && place.id.startsWith('game-')
     && typeof place.offset === 'number' && Number.isFinite(place.offset);
 }
 
-export function rememberHubPosition(view: HubView, element: HTMLElement) {
-  const place: HubPosition = { view, id: element.id, offset: element.getBoundingClientRect().top };
+export function rememberHubPosition(element: HTMLElement) {
+  const place: HubPosition = { id: element.id, offset: element.getBoundingClientRect().top };
   // Back/forward restores this specific list entry. The in-game return link
   // creates a new entry, so it also needs the last launch in this browser tab.
   history.replaceState({ ...history.state, gameHubPosition: place }, '');
-  if (view === 'arcade') {
-    try { sessionStorage.setItem(storageKey, JSON.stringify(place)); } catch { /* Storage is optional. */ }
-  }
+  try { sessionStorage.setItem(storageKey, JSON.stringify(place)); } catch { /* Storage is optional. */ }
 }
 
 export function readHubPosition(): HubPosition | null {

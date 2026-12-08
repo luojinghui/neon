@@ -19,12 +19,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.count {
-  font-size: var(--font-size-caption);
-  color: hsl(var(--foreground-secondary));
-  font-variant-numeric: tabular-nums;
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -60,37 +54,6 @@
 }
 
 .gameCard[data-featured] img { object-position: center 30%; }
-
-.partyHint {
-  margin: 0 0 1rem;
-  color: hsl(var(--foreground-secondary));
-}
-
-.partyGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .75rem;
-}
-
-.partyCard {
-  min-height: 4.25rem;
-  gap: .75rem;
-}
-
-.partyEmoji {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-heading);
-}
-
-.partyArrow {
-  flex: none;
-  margin-inline-start: auto;
-}
 
 .coverStage {
   position: relative;
@@ -453,7 +416,7 @@
 }
 
 @media (max-width: 960px) {
-  .grid, .partyGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gameCard, .gameCard[data-featured] { grid-column: span 1; }
 }
 
@@ -461,14 +424,11 @@
   .main { padding-top: calc(var(--app-topbar-height) + .75rem); }
   .libraryHeader { margin-bottom: .875rem; }
   .heading { font-size: var(--font-size-heading); line-height: var(--line-height-heading); }
-  .grid, .partyGrid { gap: .625rem; }
+  .grid { gap: .625rem; }
   .gameCard { grid-column: 1 / -1; grid-template-columns: 4.75rem minmax(0, 1fr); gap: .75rem; }
   .gameCard[data-featured] > .coverStage { aspect-ratio: 1.7; }
   .gameCard[data-featured] .cardBody { padding: .625rem .75rem .75rem; }
   .gameCard[data-featured] .details { flex-direction: column; align-items: flex-start; }
-  .partyCard { gap: .5rem; }
-  .partyArrow { display: none; }
-  .partyEmoji { width: 2rem; height: 2rem; font-size: var(--font-size-title); }
 
   .soloMain,
   .soloMainPlayfield {
