@@ -1,37 +1,45 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import type { EmbeddedGameProps } from '../types';
-import { drawRace, paintTable } from './art';
+import { MAP_THEMES, trackPath, trackSvg } from './art';
 import {
   buildTrack,
   codeFor,
   decodeLayout,
-  DEFAULT_BUILD,
+  driftTier,
   emptyControls,
   freshRace,
   ITEMS,
-  LAPS,
+  MAPS,
+  OFF_ROAD,
+  PLAYER,
   positionAt,
-  SLOT_NAMES,
+  RIVALS,
+  startCountdown,
+  starsFor,
   TABLE_HEIGHT,
   TABLE_WIDTH,
   tick,
   timeLabel,
   type Controls,
   type Item,
+  type MapId,
   type Point,
-  type Race
+  type Race,
+  type Track
 } from './race';
-import { Icon } from '@/components/ui/icon';
-import scene from '../components/race-stage.module.css';
+import { ToyScene, type CameraMode } from './scene3d';
 import styles from './toy-club.module.css';
 
-const savedLayout = 'neon:toy-club:layout:v1';
+const mapKey = 'neon:toy-club:map:v2';
+const progressKey = 'neon:toy-club:progress:v2';
 const springUnlockKey = 'neon:toy-club:spring:v1';
-const recordKey = (layout: string) => 'neon:toy-club:best:v1:' + layout;
+const layoutKey = (id: MapId) => 'neon:toy-club:layout:v2:' + id;
+const recordKey = (id: MapId, layout: string) => 'neon:toy-club:best:v2:' + id + ':' + layout;
 const bindings: Record<string, keyof Controls> = {
   ArrowUp: 'gas',
   KeyW: 'gas',
@@ -41,28 +49,94 @@ const bindings: Record<string, keyof Controls> = {
   KeyA: 'left',
   ArrowRight: 'right',
   KeyD: 'right',
-  Space: 'drift'
+  Space: 'drift',
+  ShiftLeft: 'nitro',
+  ShiftRight: 'nitro',
+  KeyN: 'nitro'
 };
-const readBest = (layout: string) => {
+const PADS = [
+  { key: 'nitro', label: '氮气', hint: 'Shift' },
+  { key: 'brake', label: '刹车', hint: '↓' },
+  { key: 'drift', label: '漂移', hint: '空格' }
+] as const;
+const PLACE_LABEL = ['', '冠军', '亚军', '季军', '第四名'];
+
+type Progress = { unlocked: number; stars: Partial<Record<MapId, number>> };
+function load(key: string) {
   try {
-    const value = Number(localStorage.getItem(recordKey(layout)));
-    return Number.isFinite(value) && value > 0 ? value : null;
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+function save(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* progress still lives for this session */
+  }
+}
+const readBest = (id: MapId, layout: string) => {
+  const value = Number(load(recordKey(id, layout)));
+  return Number.isFinite(value) && value > 0 ? value : null;
 };
+function readProgress(): Progress {
+  try {
+    const raw = JSON.parse(load(progressKey) || '{}');
+    return { unlocked: Math.min(MAPS.length - 1, Math.max(0, Number(raw.unlocked) || 0)), stars: raw.stars && typeof raw.stars === 'object' ? raw.stars : {} };
+  } catch {
+    return { unlocked: 0, stars: {} };
+  }
+}
 
 function summary(r: Race) {
   let event = r.eventTime > 0 ? r.event : '';
-  if (!event && r.speed > 35) {
-    if (Math.abs(r.lane) > 27) event = '擦边减速';
-    else if (r.drift >= 0.42) event = '松开漂移即可冲刺';
+  let tone = r.eventTone;
+  const tier = driftTier(r.drift);
+  if (!event && r.phase === 'racing' && r.speed > 35) {
+    if (Math.abs(r.lane) > OFF_ROAD) {
+      event = '压到路肩 · 减速';
+      tone = 'bad';
+    } else if (tier) {
+      event = tier === 2 ? '橙色火花 · 松开冲刺' : '蓝色火花 · 继续拉住';
+      tone = 'info';
+    }
   }
-  return { phase: r.phase, lap: r.lap, time: timeLabel(r.elapsed), event, leading: r.distance >= r.rival, splits: [...r.lapTimes], won: r.won };
+  return {
+    phase: r.phase,
+    lap: Math.min(r.lap, r.laps),
+    laps: r.laps,
+    time: timeLabel(r.elapsed),
+    event,
+    tone,
+    place: r.place,
+    speed: Math.round(r.speed * 0.6),
+    nitro: r.nitro,
+    nitroOn: r.nitroOn,
+    tier,
+    count: Math.ceil(r.countdown),
+    go: r.phase === 'racing' && r.elapsed < 0.7,
+    splits: [...r.lapTimes],
+    results: r.results
+  };
+}
+
+function Stars({ value, size = 'sm' }: { value: number; size?: 'sm' | 'md' }) {
+  return (
+    <span className={styles.stars} aria-label={value + ' 星'}>
+      {[1, 2, 3].map((n) => (
+        <span key={n} data-off={n > value || undefined}>
+          <Icon name="star-filled" size={size} />
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export default function ToyClubGame({ paused = false, onStatusChange }: EmbeddedGameProps) {
-  const [layout, setLayout] = useState(DEFAULT_BUILD);
+  const [mapIdx, setMapIdx] = useState(0);
+  const [layouts, setLayouts] = useState(() => MAPS.map((m) => m.defaultBuild));
+  const [progress, setProgress] = useState<Progress>({ unlocked: 0, stars: {} });
   const [workshop, setWorkshop] = useState(false);
   const [slot, setSlot] = useState(0);
   const [inputCode, setInputCode] = useState('');
@@ -70,16 +144,28 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
   const [best, setBest] = useState<number | null>(null);
   const [record, setRecord] = useState(false);
   const [earnedSpring, setEarnedSpring] = useState(false);
-  const [reward, setReward] = useState(false);
+  const [notes, setNotes] = useState<string[]>([]);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const map = MAPS[mapIdx];
+  const layout = layouts[mapIdx];
   const springAvailable = useRef(false);
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   const board = useRef<HTMLCanvasElement>(null);
-  const race = useRef(freshRace());
-  const track = useMemo(() => buildTrack(layout), [layout]);
+  const mini = useRef<HTMLCanvasElement>(null);
+  const race = useRef(freshRace(MAPS[0]));
+  const track = useMemo(() => buildTrack(map, layout), [map, layout]);
+  const thumbnails = useMemo(() => MAPS.map((m) => trackSvg(buildTrack(m, m.defaultBuild))), []);
   const [hud, setHud] = useState(() => summary(race.current));
   const heldKeys = useRef(new Set<string>());
   const heldPointers = useRef(new Map<number, keyof Controls>());
   const [pressed, setPressed] = useState<Controls>(emptyControls);
-  const steering = useRef<{ id: number; x: number; direction: 'left' | 'right' | null } | null>(null);
+  // Touch steering pad: one finger slides between the left and right halves.
+  const steering = useRef<{ id: number; direction: 'left' | 'right' | null } | null>(null);
+  // Holding the road (mouse or touch) works as a throttle.
+  const throttle = useRef<number | null>(null);
+  // Touch devices accelerate automatically once the race is live.
+  const autoGas = useRef(false);
   const slotMarkers = useRef<Point[]>([]);
   const controls = useRef(emptyControls());
   const wake = useRef<() => void>(() => {});
@@ -94,23 +180,23 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
     heldPointers.current.forEach((action) => {
       next[action] = true;
     });
-    if (steering.current) {
-      next.gas = true;
-      if (steering.current.direction) next[steering.current.direction] = true;
-    }
+    if (steering.current?.direction) next[steering.current.direction] = true;
+    if (throttle.current !== null) next.gas = true;
     controls.current = next;
     setPressed(next);
   }, []);
 
   const release = useCallback(() => {
     steering.current = null;
+    throttle.current = null;
     heldKeys.current.clear();
     heldPointers.current.clear();
     updateInput();
   }, [updateInput]);
 
   const pause = useCallback(() => {
-    if (race.current.phase !== 'racing') return;
+    const phase = race.current.phase;
+    if (phase !== 'racing' && phase !== 'countdown') return;
     race.current.phase = 'paused';
     release();
     setHud(summary(race.current));
@@ -118,20 +204,21 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
   }, [release]);
 
   useEffect(() => {
-    let layoutOnDisk = DEFAULT_BUILD;
-    try {
-      layoutOnDisk = decodeLayout(localStorage.getItem(savedLayout) || '') || DEFAULT_BUILD;
-    } catch {
-      /* storage is optional */
-    }
-    try {
-      springAvailable.current = localStorage.getItem(springUnlockKey) === '1';
-    } catch {
-      /* optional save */
-    }
+    springAvailable.current = load(springUnlockKey) === '1';
     setEarnedSpring(springAvailable.current);
-    setLayout(layoutOnDisk);
-    setBest(readBest(layoutOnDisk));
+    const stored = readProgress();
+    setProgress(stored);
+    const nextLayouts = MAPS.map((m) => {
+      const decoded = decodeLayout(load(layoutKey(m.id)) || '');
+      return decoded?.layout ?? m.defaultBuild;
+    });
+    setLayouts(nextLayouts);
+    const storedMap = MAPS.findIndex((m) => m.id === load(mapKey));
+    const index = storedMap >= 0 && storedMap <= stored.unlocked ? storedMap : 0;
+    setMapIdx(index);
+    race.current = freshRace(MAPS[index]);
+    setHud(summary(race.current));
+    setBest(readBest(MAPS[index].id, nextLayouts[index]));
   }, []);
 
   useEffect(() => {
@@ -156,115 +243,158 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
     if (paused) pause();
   }, [paused, pause]);
   useEffect(() => {
-    const status = { ready: '书桌巡回赛', racing: '第 ' + hud.lap + ' 圈', paused: '比赛已暂停', finished: '三圈完赛' }[hud.phase];
+    const status = {
+      ready: map.name,
+      countdown: '准备发车',
+      racing: '第 ' + hud.lap + ' 圈 · 第 ' + hud.place + ' 名',
+      paused: '比赛已暂停',
+      finished: PLACE_LABEL[hud.place] + '完赛'
+    }[hud.phase];
     onStatusChange?.(status);
-  }, [onStatusChange, hud.lap, hud.phase]);
+  }, [onStatusChange, hud.lap, hud.phase, hud.place, map.name]);
+
+  const finishRace = useCallback(
+    (r: Race) => {
+      const lines: string[] = [];
+      if (!springAvailable.current) {
+        springAvailable.current = true;
+        setEarnedSpring(true);
+        save(springUnlockKey, '1');
+        lines.push('获得零件「回形针弹射器」，可在改装台安装。');
+      }
+      const prior = readBest(map.id, layout);
+      if (prior === null || r.elapsed < prior) {
+        setRecord(true);
+        setBest(r.elapsed);
+        save(recordKey(map.id, layout), String(r.elapsed));
+      }
+      const current = progressRef.current;
+      const stars = Math.max(current.stars[map.id] ?? 0, starsFor(r.place));
+      let unlocked = current.unlocked;
+      if (r.place <= 3 && mapIdx === unlocked && unlocked < MAPS.length - 1) {
+        unlocked++;
+        lines.push('新地图解锁：' + MAPS[unlocked].name + '！');
+      }
+      const next = { unlocked, stars: { ...current.stars, [map.id]: stars } };
+      progressRef.current = next;
+      setProgress(next);
+      save(progressKey, JSON.stringify(next));
+      setNotes(lines);
+    },
+    [layout, map.id, mapIdx]
+  );
+
+  const sceneRef = useRef<ToyScene | null>(null);
+  const finishRef = useRef(finishRace);
+  finishRef.current = finishRace;
+  const trackRef = useRef(track);
+  trackRef.current = track;
+  const workshopRef = useRef(workshop);
+  workshopRef.current = workshop;
 
   useEffect(() => {
     const canvas = board.current;
     if (!canvas) return;
-    const pen = canvas.getContext('2d');
-    const cached = document.createElement('canvas');
-    const cacheScale = Math.min(2, window.devicePixelRatio || 1);
-    cached.width = TABLE_WIDTH * cacheScale;
-    cached.height = TABLE_HEIGHT * cacheScale;
-    const art = cached.getContext('2d');
-    if (!art || !pen) return;
-    art.scale(cacheScale, cacheScale);
-    paintTable(art, track, workshop, slot);
+    let scene: ToyScene;
+    try {
+      scene = new ToyScene(canvas, RIVALS);
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+    sceneRef.current = scene;
+    autoGas.current = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     let frame = 0,
       last = 0,
       nextHud = 0;
-    let trail: Point[] = [];
-    let viewport = { width: 0, height: 0 };
-    let center: Point | null = null;
-    let viewWidth = 0;
     let previousRace = race.current;
+    let jolts = previousRace.jolts;
+    let outline: { track: Track; path: Path2D } | null = null;
+    const drawMinimap = (r: Race, t: Track) => {
+      const target = mini.current;
+      const m = target?.getContext('2d');
+      if (!target || !m) return;
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.round(target.clientWidth * ratio),
+        h = Math.round(target.clientHeight * ratio);
+      if (!w || !h) return;
+      if (target.width !== w || target.height !== h) {
+        target.width = w;
+        target.height = h;
+      }
+      if (outline?.track !== t) outline = { track: t, path: trackPath(t) };
+      m.setTransform(1, 0, 0, 1, 0, 0);
+      m.clearRect(0, 0, w, h);
+      const scale = Math.min(w / TABLE_WIDTH, h / TABLE_HEIGHT);
+      m.translate((w - TABLE_WIDTH * scale) / 2, (h - TABLE_HEIGHT * scale) / 2);
+      m.scale(scale, scale);
+      m.lineJoin = 'round';
+      m.lineWidth = 46;
+      m.strokeStyle = 'rgba(255,255,255,0.22)';
+      m.stroke(outline.path);
+      m.lineWidth = 14;
+      m.strokeStyle = 'rgba(255,255,255,0.55)';
+      m.stroke(outline.path);
+      const dot = (p: Point, color: string, radius: number) => {
+        m.beginPath();
+        m.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        m.fillStyle = color;
+        m.fill();
+      };
+      const start = positionAt(t, 0);
+      m.fillStyle = '#fff';
+      m.fillRect(start.x - 10, start.y - 30, 20, 60);
+      r.rivals.forEach((rv) => dot(positionAt(t, rv.distance, rv.lane), rv.color, 26));
+      const me = positionAt(t, r.distance, r.lane);
+      dot(me, '#fff', 40);
+      dot(me, PLAYER.color, 30);
+    };
     const draw = (now: number) => {
       frame = 0;
       const r = race.current;
+      const t = trackRef.current;
       if (r !== previousRace) {
-        trail = [];
         previousRace = r;
+        jolts = r.jolts;
       }
-      const dt = last ? Math.min(0.08, Math.max(0, (now - last) / 1000)) : 0;
+      const dt = last ? Math.min(0.05, Math.max(0, (now - last) / 1000)) : 0;
       last = now;
-      if (r.phase === 'racing' && !locked.current) {
-        const steps = Math.max(1, Math.ceil(dt * 100));
-        for (let i = 0; i < steps; i++) tick(track, r, controls.current, dt / steps);
-        if (r.drift > 0.05 && !r.jump) {
-          trail.push(positionAt(track, r.distance - 9, r.lane));
-          if (trail.length > 22) trail.shift();
-        } else {
-          trail = [];
+      const live = (r.phase === 'racing' || r.phase === 'countdown') && !locked.current;
+      if (live) {
+        const held = controls.current;
+        const input = autoGas.current && r.phase === 'racing' && !held.brake ? { ...held, gas: true } : held;
+        const steps = Math.max(1, Math.ceil(dt * 120));
+        for (let i = 0; i < steps; i++) tick(t, r, input, dt / steps);
+        if (r.jolts !== jolts) {
+          jolts = r.jolts;
+          try {
+            navigator.vibrate?.(28);
+          } catch {
+            /* haptics are optional */
+          }
         }
-        const crossedFinish = r.lapTimes.length === LAPS;
-        if (crossedFinish) {
-          if (!springAvailable.current) {
-            springAvailable.current = true;
-            setEarnedSpring(true);
-            setReward(true);
-            try {
-              localStorage.setItem(springUnlockKey, '1');
-            } catch {
-              /* available during this session */
-            }
-          }
-          const prior = readBest(layout);
-          if (prior === null || r.elapsed < prior) {
-            setRecord(true);
-            setBest(r.elapsed);
-            try {
-              localStorage.setItem(recordKey(layout), String(r.elapsed));
-            } catch {
-              /* session result is still available */
-            }
-          }
+        const done = r.phase === 'finished';
+        if (done) {
+          finishRef.current(r);
           release();
         }
-        if (now >= nextHud || crossedFinish) {
+        if (now >= nextHud || done) {
           setHud(summary(r));
           nextHud = now + 90;
         }
       }
-      const { width, height } = viewport;
-      if (width && height) {
-        // Turn the tabletop to use the long edge of a portrait phone.
-        const portrait = height > width;
-        const ratio = portrait ? height / width : width / height;
-        const overview = r.phase === 'ready' || r.phase === 'finished';
-        // Whole table in the workshop, then ease in and follow the car.
-        const fullWidth = Math.max(TABLE_WIDTH, TABLE_HEIGHT * ratio);
-        const targetWidth = overview ? fullWidth : Math.min(fullWidth, width < 600 ? 490 : 730);
-        const easing = 1 - Math.exp(-5.5 * dt);
-        viewWidth = overview || !viewWidth ? targetWidth : viewWidth + (targetWidth - viewWidth) * easing;
-        const viewHeight = viewWidth / ratio;
-        const p = positionAt(track, r.distance + 40, r.lane);
-        const clampCenter = (v: number, span: number, extent: number) => (span > extent ? extent / 2 : Math.max(span / 2, Math.min(extent - span / 2, v)));
-        const desired = overview ? { x: TABLE_WIDTH / 2, y: TABLE_HEIGHT / 2 } : { x: clampCenter(p.x, viewWidth, TABLE_WIDTH), y: clampCenter(p.y, viewHeight, TABLE_HEIGHT) };
-        center =
-          !center || overview
-            ? desired
-            : {
-                x: center.x + (desired.x - center.x) * easing,
-                y: center.y + (desired.y - center.y) * easing
-              };
-        // During the initial zoom, keep the camera inside the tabletop.
-        center.x = clampCenter(center.x, viewWidth, TABLE_WIDTH);
-        center.y = clampCenter(center.y, viewHeight, TABLE_HEIGHT);
-        pen.clearRect(0, 0, canvas.width, canvas.height);
-        const view = { x: center.x - viewWidth / 2, y: center.y - viewHeight / 2, width: viewWidth, height: viewHeight };
-        pen.save();
-        if (portrait) { pen.translate(0, canvas.height); pen.rotate(-Math.PI / 2); }
-        drawRace(pen, cached, track, r, view, portrait ? canvas.height : canvas.width, portrait ? canvas.width : canvas.height, trail);
-        pen.restore();
-        if (workshop) slotMarkers.current = track.slots.map(part => {
-          const point = positionAt(track, part.distance, part.lane);
-          const x = (point.x - view.x) / viewWidth, y = (point.y - 36 - view.y) / viewHeight;
-          return portrait ? { x: y * width, y: (1 - x) * height } : { x: x * width, y: y * height };
+      const mode: CameraMode = workshopRef.current || r.phase === 'ready' ? 'overview' : r.phase === 'finished' ? 'orbit' : 'chase';
+      scene.setMode(mode);
+      scene.update(r, locked.current ? 0 : dt);
+      scene.render();
+      if (mode === 'chase') drawMinimap(r, t);
+      if (workshopRef.current)
+        slotMarkers.current = t.slots.map((part) => {
+          const p = positionAt(t, part.distance, part.lane);
+          return scene.project(p.x, p.y - 40);
         });
-      }
-      if (r.phase === 'racing' && !locked.current) frame = requestAnimationFrame(draw);
+      const keepGoing = !locked.current && !document.hidden && (live || scene.settling || r.phase === 'finished');
+      if (keepGoing) frame = requestAnimationFrame(draw);
       else last = 0;
     };
     const schedule = () => {
@@ -274,10 +404,7 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
-      viewport = { width: rect.width, height: rect.height };
-      const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(rect.width * pixelRatio);
-      canvas.height = Math.round(rect.height * pixelRatio);
+      scene.resize(rect.width, rect.height);
       schedule();
     };
     const observer = new ResizeObserver(resize);
@@ -287,75 +414,98 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
       cancelAnimationFrame(frame);
       observer.disconnect();
       wake.current = () => {};
+      sceneRef.current = null;
+      scene.dispose();
     };
-  }, [layout, release, slot, track, workshop]);
+  }, [release]);
 
+  useEffect(() => {
+    sceneRef.current?.setTrack(map, track, workshop, slot);
+    wake.current();
+  }, [map, track, workshop, slot]);
+  function resetRace(index = mapIdx) {
+    race.current = freshRace(MAPS[index]);
+    setHud(summary(race.current));
+    setRecord(false);
+    setNotes([]);
+  }
   function start(resume = false) {
     if (paused) return;
     release();
     setMessage('');
     setWorkshop(false);
-    if (!resume) {
-      race.current = freshRace();
-      setRecord(false);
-      setReward(false);
+    if (resume) race.current.phase = race.current.countdown > 0 ? 'countdown' : 'racing';
+    else {
+      resetRace();
+      startCountdown(race.current);
+      sceneRef.current?.snapBehind(race.current);
     }
-    race.current.phase = 'racing';
     setHud(summary(race.current));
     wake.current();
     board.current?.focus({ preventScroll: true });
   }
-  function garage() {
+  function toMenu() {
     release();
-    race.current = freshRace();
-    setHud(summary(race.current));
-    setWorkshop(true);
-    setMessage('');
-    setRecord(false);
+    setWorkshop(false);
+    resetRace();
     wake.current();
   }
-  function applyLayout(next: string) {
-    setLayout(next);
-    setBest(readBest(next));
-    setRecord(false);
-    race.current = freshRace();
-    setHud(summary(race.current));
-    try {
-      localStorage.setItem(savedLayout, next);
-    } catch {
-      /* can race without persistence */
-    }
+  function garage() {
+    toMenu();
+    setWorkshop(true);
+    setMessage('');
+  }
+  function chooseMap(index: number, nextLayout = layouts[index]) {
+    release();
+    setMapIdx(index);
+    setSlot(0);
+    setBest(readBest(MAPS[index].id, nextLayout));
+    save(mapKey, MAPS[index].id);
+    resetRace(index);
+    wake.current();
+  }
+  function applyLayout(next: string, index = mapIdx) {
+    const nextLayouts = layouts.map((value, i) => (i === index ? next : value));
+    setLayouts(nextLayouts);
+    save(layoutKey(MAPS[index].id), next);
+    chooseMap(index, next);
   }
   async function copy() {
+    const code = codeFor(map, layout);
     try {
-      await navigator.clipboard.writeText(codeFor(layout));
+      await navigator.clipboard.writeText(code);
       setMessage('赛道码已复制，朋友可以在改装台套用。');
     } catch {
-      setMessage('赛道码 ' + codeFor(layout) + '，可以手动复制给朋友。');
+      setMessage('赛道码 ' + code + '，可以手动复制给朋友。');
     }
   }
 
   const racing = hud.phase === 'racing',
+    counting = hud.phase === 'countdown',
+    driving = racing || counting,
     waiting = hud.phase === 'paused',
     finished = hud.phase === 'finished';
+  const nextMap = mapIdx + 1 < MAPS.length && mapIdx + 1 <= progress.unlocked ? mapIdx + 1 : null;
+  const winner = hud.results[0];
   return (
     <section
-      className={scene.stage} data-workshop={workshop || undefined}
+      className={styles.stage}
+      data-workshop={workshop || undefined}
       aria-label="玩具车俱乐部"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) pause();
       }}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement || paused || workshop) return;
-        if (e.code === 'KeyP' && (racing || waiting)) {
+        if ((e.code === 'KeyP' || e.code === 'Escape') && (driving || waiting)) {
           e.preventDefault();
           if (!e.repeat) {
-            if (racing) pause();
+            if (driving) pause();
             else start(true);
           }
           return;
         }
-        if (!racing || !bindings[e.code] || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (!driving || !bindings[e.code] || e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.code === 'Space' && e.target instanceof HTMLButtonElement && !e.target.hasAttribute('data-drive')) return;
         e.preventDefault();
         if (!heldKeys.current.has(e.code)) {
@@ -364,192 +514,412 @@ export default function ToyClubGame({ paused = false, onStatusChange }: Embedded
         }
       }}
     >
-      <canvas ref={board} tabIndex={0} className={workshop ? styles.workbench : undefined}
-        aria-label="书桌赛道，按住加速，左右拖动切线。方向键或 WASD 驾驶，空格漂移，P 暂停。"
-        onContextMenu={e => e.preventDefault()}
-        onPointerDown={e => {
+      <canvas
+        ref={board}
+        tabIndex={0}
+        aria-label="桌面赛道，方向键或 WASD 驾驶，空格漂移，Shift 氮气，P 暂停。"
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
           if (e.button !== 0 || paused) return;
           if (workshop) {
             const rect = e.currentTarget.getBoundingClientRect();
-            const index = slotMarkers.current.findIndex(p => Math.hypot(e.clientX - rect.left - p.x, e.clientY - rect.top - p.y) <= 28);
+            const index = slotMarkers.current.findIndex((p) => Math.hypot(e.clientX - rect.left - p.x, e.clientY - rect.top - p.y) <= 32);
             if (index >= 0) setSlot(index);
-          } else if (racing && !steering.current) {
+          } else if (driving && throttle.current === null) {
             e.currentTarget.setPointerCapture(e.pointerId);
-            steering.current = { id: e.pointerId, x: e.clientX, direction: null };
+            throttle.current = e.pointerId;
             updateInput();
           }
         }}
-        onPointerMove={e => {
-          const held = steering.current;
-          if (held?.id !== e.pointerId) return;
-          const dx = e.clientX - held.x;
-          const direction = Math.abs(dx) < 12 ? null : dx < 0 ? 'left' : 'right';
-          if (held.direction !== direction) { held.direction = direction; updateInput(); }
+        onLostPointerCapture={(e) => {
+          if (throttle.current === e.pointerId) {
+            throttle.current = null;
+            updateInput();
+          }
         }}
-        onLostPointerCapture={e => {
-          if (steering.current?.id === e.pointerId) { steering.current = null; updateInput(); }
-        }}/>
-      {racing && <>
-        <div className={scene.hud}><span className={scene.reading}>{hud.lap} / {LAPS} 圈 · {hud.leading ? '领跑' : '追赶'} · {hud.time}</span>
-          <Button aria-label="暂停" icon={<Icon name="pause"/>} onClick={pause}/></div>
-        {hud.event && <span className={scene.notice}>{hud.event}</span>}
-      </>}
-        {waiting && (
-          <div className={scene.sheet}>
-              <h3>比赛暂停</h3>
-              <div className={styles.actions}>
-                <Button variant="primary" onClick={() => start(true)} disabled={paused}>
-                  继续比赛
-                </Button>
-                <Button onClick={garage}>返回改装台</Button>
-              </div>
-          </div>
-        )}
-        {finished && (
-          <div className={scene.sheet} role="status">
-              <h3>{hud.won ? '率先冲线！' : '三圈完赛'}</h3>
-              <strong className={styles.finishTime}>{hud.time}</strong>
-              <p>
-                {record ? '本场地新纪录 · ' : ''}最快单圈 {timeLabel(Math.min(...hud.splits))}
-              </p>
-              {reward && <p>获得回形针弹射器，可在改装台安装。</p>}
-              <div className={styles.actions}>
-                <Button variant="primary" onClick={() => start()}>
-                  再跑一场
-                </Button>
-                <Button onClick={garage}>改装赛道</Button>
-              </div>
-          </div>
-        )}
+      />
+      {webglFailed && (
+        <div className={styles.panel} data-compact="">
+          <p>当前设备不支持 3D 渲染（WebGL），暂时无法开始比赛。</p>
+        </div>
+      )}
 
-      {racing && (
-        <div className={scene.controls} role="group" aria-label="遥控器">
-          {(['brake', 'drift'] as const).map(key => (
-            <Button
-              key={key}
-              data-drive=""
-              aria-pressed={pressed[key]}
-              disabled={!racing || paused}
-              variant="outline"
-              size="lg"
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                heldPointers.current.set(e.pointerId, key);
+      {(driving || waiting) && (
+        <div className={styles.hud}>
+          <div className={`${styles.glass} ${styles.place}`}>
+            <span className={styles.placeNum} data-place={hud.place}>
+              {hud.place}
+              <small>/4</small>
+            </span>
+            <span className={styles.stat}>
+              <span className={styles.caption}>Lap</span>
+              <span className={styles.value}>
+                {hud.lap}/{hud.laps}
+              </span>
+            </span>
+            <span className={styles.stat}>
+              <span className={styles.caption}>Time</span>
+              <span className={styles.value}>{hud.time}</span>
+            </span>
+          </div>
+          <div className={styles.hudRight}>
+            <div className={`${styles.glass} ${styles.minimap}`} aria-hidden="true">
+              <canvas ref={mini} />
+            </div>
+            <button type="button" className={`${styles.glass} ${styles.iconBtn}`} aria-label="暂停" onClick={pause}>
+              <Icon name="pause" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {counting && hud.count > 0 && (
+        <div className={styles.countdown} aria-live="assertive">
+          <strong key={hud.count}>{hud.count}</strong>
+          {hud.count === 3 && <p className={styles.glass}>倒数到 1 时按住 ↑ 或屏幕，完美起步</p>}
+        </div>
+      )}
+      {racing && hud.go && (
+        <div className={styles.countdown} aria-hidden="true">
+          <strong data-go="">GO!</strong>
+        </div>
+      )}
+      {racing && hud.event && !hud.go && (
+        <span className={styles.toast} data-tone={hud.tone} key={hud.event}>
+          {hud.event}
+        </span>
+      )}
+
+      {driving && (
+        <>
+          <div className={`${styles.glass} ${styles.dash}`} aria-hidden="true">
+            <div className={styles.speed}>
+              <span className={styles.speedValue}>{hud.speed}</span>
+              <span className={styles.unit}>km/h</span>
+              <span className={styles.tier} title="漂移火花">
+                <i data-lit={hud.tier >= 1 ? hud.tier : undefined} />
+                <i data-lit={hud.tier >= 2 ? 2 : undefined} />
+              </span>
+            </div>
+            <div className={styles.nitroRow}>
+              <span>NOS</span>
+              <span className={styles.nitroBar}>
+                <span className={styles.nitroFill} data-on={hud.nitroOn || undefined} style={{ width: Math.round(hud.nitro * 100) + '%' }} />
+              </span>
+            </div>
+          </div>
+          <div
+            className={styles.steer}
+            role="group"
+            aria-label="方向"
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || paused || steering.current) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const rect = e.currentTarget.getBoundingClientRect();
+              steering.current = { id: e.pointerId, direction: e.clientX < rect.left + rect.width / 2 ? 'left' : 'right' };
+              updateInput();
+            }}
+            onPointerMove={(e) => {
+              const held = steering.current;
+              if (held?.id !== e.pointerId) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const direction = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+              if (held.direction !== direction) {
+                held.direction = direction;
                 updateInput();
-              }}
-              onLostPointerCapture={(e) => {
-                if (heldPointers.current.delete(e.pointerId)) updateInput();
-              }}
-              onPointerCancel={(e) => {
-                if (heldPointers.current.delete(e.pointerId)) updateInput();
-              }}
-              onPointerUp={(e) => {
-                if (heldPointers.current.delete(e.pointerId)) updateInput();
-              }}
-              onKeyDown={(e) => {
-                if (e.code !== 'Enter' && e.code !== 'Space') return;
-                e.preventDefault();
-                e.stopPropagation();
-                heldPointers.current.set(-1, key);
+              }
+            }}
+            onLostPointerCapture={(e) => {
+              if (steering.current?.id === e.pointerId) {
+                steering.current = null;
                 updateInput();
-              }}
-              onKeyUp={(e) => {
-                if (e.code !== 'Enter' && e.code !== 'Space') return;
-                e.preventDefault();
-                if (heldPointers.current.delete(-1)) updateInput();
-              }}
-              onBlur={() => {
-                if (heldPointers.current.delete(-1)) updateInput();
-              }}
-            >
-              {key === 'drift' ? '漂移' : '刹车'}
+              }
+            }}
+          >
+            <span data-on={pressed.left || undefined}>
+              <Icon name="left" size="lg" />
+            </span>
+            <span data-on={pressed.right || undefined}>
+              <Icon name="right" size="lg" />
+            </span>
+          </div>
+          <div className={styles.pads} role="group" aria-label="遥控器">
+            {PADS.map(({ key, label, hint }) => (
+              <button
+                type="button"
+                key={key}
+                data-drive=""
+                data-kind={key}
+                className={styles.pad}
+                aria-pressed={pressed[key]}
+                disabled={!driving || paused || (key === 'nitro' && hud.nitro <= 0)}
+                style={key === 'nitro' ? ({ '--fill': Math.round(hud.nitro * 100) + '%' } as CSSProperties) : undefined}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  heldPointers.current.set(e.pointerId, key);
+                  updateInput();
+                }}
+                onLostPointerCapture={(e) => {
+                  if (heldPointers.current.delete(e.pointerId)) updateInput();
+                }}
+                onPointerCancel={(e) => {
+                  if (heldPointers.current.delete(e.pointerId)) updateInput();
+                }}
+                onPointerUp={(e) => {
+                  if (heldPointers.current.delete(e.pointerId)) updateInput();
+                }}
+                onKeyDown={(e) => {
+                  if (e.code !== 'Enter' && e.code !== 'Space') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  heldPointers.current.set(-1, key);
+                  updateInput();
+                }}
+                onKeyUp={(e) => {
+                  if (e.code !== 'Enter' && e.code !== 'Space') return;
+                  e.preventDefault();
+                  if (heldPointers.current.delete(-1)) updateInput();
+                }}
+                onBlur={() => {
+                  if (heldPointers.current.delete(-1)) updateInput();
+                }}
+              >
+                {label}
+                <small>{hint}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {waiting && (
+        <div className={styles.panel} data-compact="">
+          <div className={styles.panelHead}>
+            <h3 className={styles.title}>比赛暂停</h3>
+            <span className={styles.muted}>
+              {map.name} · 第 {hud.lap}/{hud.laps} 圈 · 当前第 {hud.place} 名
+            </span>
+          </div>
+          <div className={styles.actions}>
+            <Button variant="primary" icon={<Icon name="play-circle-filled" />} onClick={() => start(true)} disabled={paused}>
+              继续比赛
             </Button>
-          ))}
+            <Button icon={<Icon name="reload" />} onClick={() => start()} disabled={paused}>
+              重新开始
+            </Button>
+            <Button onClick={toMenu}>返回选图</Button>
+          </div>
+        </div>
+      )}
+
+      {finished && (
+        <div className={styles.panel} data-compact="" role="status">
+          <div className={styles.podium}>
+            <span className={styles.bigPlace} data-place={hud.place}>
+              {hud.place === 1 ? <Icon name="trophy" size="lg" /> : null}
+              {PLACE_LABEL[hud.place]}
+            </span>
+            <span style={{ display: 'grid' }}>
+              <strong className={styles.finishTime}>{hud.time}</strong>
+              <span className={styles.muted}>最快单圈 {timeLabel(Math.min(...hud.splits))}</span>
+            </span>
+            <span style={{ marginLeft: 'auto' }}>
+              <Stars value={starsFor(hud.place)} size="md" />
+            </span>
+          </div>
+          <ol className={styles.results}>
+            {hud.results.map((row, i) => (
+              <li key={row.name} data-player={row.player || undefined}>
+                <b>{i + 1}</b>
+                <span className={styles.swatch} style={{ background: row.color }} />
+                <span>
+                  {row.name} <span className={styles.muted}>#{row.number}</span>
+                </span>
+                <span>{i === 0 ? timeLabel(row.time) : '+' + (row.time - winner.time).toFixed(2) + 's'}</span>
+              </li>
+            ))}
+          </ol>
+          {(record || notes.length > 0) && (
+            <div className={styles.badges}>
+              {record && <span className={styles.badge}>本赛道新纪录</span>}
+              {notes.map((note) => (
+                <span key={note} className={styles.badge}>
+                  {note}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className={styles.actions}>
+            <Button variant="primary" icon={<Icon name="reload" />} onClick={() => start()}>
+              再跑一场
+            </Button>
+            {nextMap !== null && <Button onClick={() => chooseMap(nextMap)}>下一张地图 · {MAPS[nextMap].name}</Button>}
+            <Button onClick={garage}>改装赛道</Button>
+            <Button onClick={toMenu}>选图</Button>
+          </div>
         </div>
       )}
 
       {workshop && (
         <div className={styles.workshop}>
-          <div className={styles.garageRow}>
-            <span className={styles.fieldLabel}>改装位置</span>
-            <div className={styles.actions} role="group" aria-label="改装位置">
-              {SLOT_NAMES.map((name, i) => (
-                <Button
-                  key={name}
-                  size="sm"
-                  aria-pressed={slot === i}
-                  onClick={() => {
-                    setSlot(i);
-                    setMessage('');
-                  }}
-                >
-                  {i + 1} · {name}
-                </Button>
-              ))}
-            </div>
+          <div className={styles.panelHead}>
+            <strong>{map.name} · 改装台</strong>
+            <span className={styles.muted}>点选赛道上的数字或下方位置，换上不同的桌面零件</span>
           </div>
-          <div className={styles.garageRow}>
-            <span className={styles.fieldLabel}>桌面零件</span>
-            <div className={styles.actions} role="group" aria-label="桌面零件">
-              {(Object.keys(ITEMS) as Item[]).map((item) => (
-                <Button
+          <div className={styles.row} role="group" aria-label="改装位置">
+            <span className={styles.fieldLabel}>改装位置</span>
+            {map.slotNames.map((name, i) => (
+              <Button
+                key={name}
+                size="sm"
+                aria-pressed={slot === i}
+                variant={slot === i ? 'primary' : 'outline'}
+                onClick={() => {
+                  setSlot(i);
+                  setMessage('');
+                }}
+              >
+                {i + 1} · {name}
+              </Button>
+            ))}
+          </div>
+          <div className={styles.parts} role="group" aria-label="桌面零件">
+            {(Object.keys(ITEMS) as Item[]).map((item) => {
+              const lockedPart = item === 'S' && !earnedSpring;
+              return (
+                <button
+                  type="button"
                   key={item}
-                  size="sm"
+                  className={styles.part}
                   aria-pressed={layout[slot] === item}
-                  disabled={item === 'S' && !earnedSpring}
-                  title={item === 'S' && !earnedSpring ? '首次完赛即可解锁' : ITEMS[item].effect}
+                  disabled={lockedPart}
                   onClick={() => {
                     applyLayout(layout.slice(0, slot) + item + layout.slice(slot + 1));
                     setMessage('');
                   }}
                 >
-                  {ITEMS[item].name}
-                  {item === 'S' && !earnedSpring ? ' · 完赛解锁' : ''}
-                </Button>
-              ))}
-            </div>
+                  <b>{ITEMS[item].name}</b>
+                  <span>{lockedPart ? '首次完赛即可解锁' : ITEMS[item].effect}</span>
+                </button>
+              );
+            })}
           </div>
-          <p>
-            {SLOT_NAMES[slot]} · {ITEMS[layout[slot] as Item].effect}
-          </p>
-          <div className={styles.garageRow}>
-            <span className={styles.fieldLabel}>{codeFor(layout)}</span>
-            <Button size="sm" onClick={copy}>
+          <div className={styles.row}>
+            <span className={styles.fieldLabel}>{codeFor(map, layout)}</span>
+            <Button size="sm" icon={<Icon name="copy" />} onClick={copy}>
               复制赛道码
             </Button>
             <div className={styles.codeGroup}>
-              <Input size="sm" aria-label="朋友的赛道码" placeholder="朋友的赛道码" value={inputCode} maxLength={6} onChange={(e) => setInputCode(e.target.value)} />
+              <Input size="sm" aria-label="朋友的赛道码" placeholder="朋友的赛道码" value={inputCode} maxLength={7} onChange={(e) => setInputCode(e.target.value)} />
               <Button
                 size="sm"
                 disabled={!decodeLayout(inputCode)}
                 onClick={() => {
                   const value = decodeLayout(inputCode);
                   if (!value) return;
-                  applyLayout(value);
+                  applyLayout(value.layout, value.map);
                   setInputCode('');
-                  setMessage('已装好朋友的赛道。');
+                  setMessage('已装好朋友的赛道：' + MAPS[value.map].name + '。');
                 }}
               >
                 套用赛道码
               </Button>
             </div>
           </div>
-          {message && <p role="status">{message}</p>}
-          <Button variant="primary" disabled={paused} onClick={() => start()}>开始比赛</Button>
+          {message && (
+            <p className={styles.muted} role="status">
+              {message}
+            </p>
+          )}
+          <div className={styles.actions}>
+            <Button variant="primary" disabled={paused} onClick={() => start()}>
+              开始比赛
+            </Button>
+            <Button onClick={toMenu}>完成改装</Button>
+          </div>
         </div>
       )}
 
-      {!racing && !waiting && !finished && !workshop && <div className={scene.sheet}>
-        <h2>书桌巡回赛</h2>
-        <p><span className={styles.touchHint}>按住赛道加速，左右拖动切线。另一只手按漂移，松开冲刺。</span>
-          <span className={styles.keys}>方向键驾驶，空格漂移，P 暂停。</span></p>
-        {best !== null && <small>本场地最佳 {timeLabel(best)}</small>}
-        <div className={scene.actions}><Button variant="primary" disabled={paused} onClick={() => start()}>开始比赛</Button>
-          <Button onClick={garage}>改装赛道</Button></div>
-      </div>}
+      {hud.phase === 'ready' && !workshop && (
+        <div className={styles.panel}>
+          <div className={styles.panelHead}>
+            <h2 className={styles.title}>玩具车俱乐部</h2>
+            <span className={styles.muted}>4 车同场 · 前三名解锁下一张地图</span>
+          </div>
+          <div className={styles.maps} role="group" aria-label="选择地图">
+            {MAPS.map((m, i) => {
+              const lockedMap = i > progress.unlocked;
+              const bg = MAP_THEMES[m.id];
+              return (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={styles.mapCard}
+                  aria-pressed={i === mapIdx}
+                  disabled={lockedMap || paused}
+                  style={{ '--map-accent': m.accent, '--map-bg': bg.border } as CSSProperties}
+                  onClick={() => chooseMap(i)}
+                >
+                  <svg className={styles.thumb} viewBox="0 0 1000 580" aria-hidden="true">
+                    <path d={thumbnails[i]} fill="none" stroke={bg.edge} strokeWidth={128} strokeLinejoin="round" />
+                    <path d={thumbnails[i]} fill="none" stroke={bg.asphalt} strokeWidth={108} strokeLinejoin="round" />
+                    <path d={thumbnails[i]} fill="none" stroke={m.accent} strokeWidth={10} strokeDasharray="34 30" strokeLinejoin="round" />
+                  </svg>
+                  <span className={styles.mapName}>{m.name}</span>
+                  <span className={styles.mapMeta}>
+                    <span>{m.laps} 圈</span>
+                    <Stars value={progress.stars[m.id] ?? 0} />
+                  </span>
+                  {lockedMap && (
+                    <span className={styles.lock}>
+                      <Icon name="lock" />
+                      {MAPS[i - 1].name}
+                      <br />
+                      进入前三解锁
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <p className={styles.muted}>
+            {map.subtitle}
+            {best !== null && ' · 本赛道最佳 ' + timeLabel(best)}
+          </p>
+          <div className={styles.tips}>
+            <span className={`${styles.tip} ${styles.keys}`}>
+              <b>方向键 / WASD</b> 驾驶
+            </span>
+            <span className={`${styles.tip} ${styles.keys}`}>
+              <b>空格</b> 漂移，松开冲刺
+            </span>
+            <span className={`${styles.tip} ${styles.keys}`}>
+              <b>Shift</b> 氮气
+            </span>
+            <span className={`${styles.tip} ${styles.touchHint}`}>
+              <b>左下方向盘</b> 转向，自动油门
+            </span>
+            <span className={`${styles.tip} ${styles.touchHint}`}>
+              <b>转弯时按住漂移</b> 攒火花再松开
+            </span>
+            <span className={styles.tip}>
+              <b>电池</b> 充能氮气
+            </span>
+          </div>
+          <div className={styles.actions}>
+            <Button variant="primary" icon={<Icon name="play-circle-filled" />} disabled={paused} onClick={() => start()}>
+              开始比赛
+            </Button>
+            <Button icon={<Icon name="setting" />} onClick={garage}>
+              改装赛道
+            </Button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -16,7 +16,7 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'toy-club',
     title: '玩具车俱乐部',
-    tagline: '在书桌上搭赛道，开着遥控车去试圈',
+    tagline: '三张桌面赛道，漂移、氮气，和对手抢名次',
     href: '/games/toy-club',
     tone: 'info',
     layout: 'wide',
@@ -168,7 +168,7 @@ export function readLocalGameSummary(): LocalGameSummary {
 }
 
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
-  if (id === 'toy-club') return '自搭赛道';
+  if (id === 'toy-club') return '4 车竞速';
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';

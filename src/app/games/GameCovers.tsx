@@ -179,7 +179,7 @@ function OrbitCover() {
 function StickCover() {
   return (
     <div className={styles.coverStage} aria-hidden="true">
-      <svg viewBox="0 0 320 176" className={styles.coverSvg} fill="none">
+      <svg viewBox="0 0 320 176" preserveAspectRatio="xMidYMid slice" className={styles.coverSvg} fill="none">
         <defs>
           <linearGradient id="stick-cover-sky" x1="0" y1="0" x2="0" y2="176" gradientUnits="userSpaceOnUse">
             <stop stopColor="#2B193D" />
@@ -200,8 +200,8 @@ function StickCover() {
         {/* Pillars */}
         <rect x="44" y="114" width="56" height="62" rx="4" fill="#1F1326" />
         <rect x="45" y="114" width="54" height="2" rx="1" fill="rgba(255,172,126,0.5)" />
-        <rect x="206" y="114" width="58" height="62" rx="4" fill="#1F1326" />
-        <rect x="207" y="114" width="56" height="2" rx="1" fill="rgba(255,172,126,0.5)" />
+        <rect x="202" y="114" width="66" height="62" rx="4" fill="#1F1326" />
+        <rect x="203" y="114" width="64" height="2" rx="1" fill="rgba(255,172,126,0.5)" />
         {/* Red heart bullseye */}
         <g className={styles.stickHeart}>
           <rect x="228" y="114" width="14" height="4" rx="2" fill="#FF4757" />

@@ -1,4 +1,4 @@
-import { TABLE_HEIGHT as H, TABLE_WIDTH as W, positionAt, type Point, type Race, type Track } from './race';
+import { GROOVE, ROAD_HALF, TABLE_HEIGHT as H, TABLE_WIDTH as W, positionAt, type MapDef, type MapId, type Track } from './race';
 
 // Pigments, line widths and fillets in this module belong to the illustrated
 // tabletop, printed kit and toy bodies. Page chrome uses the site theme.
@@ -8,8 +8,7 @@ const ink = '#243d44',
   paper = '#fff1cb',
   tomato = '#ec6048',
   brass = '#f5bf51';
-const graphite = '#344b53',
-  ice = '#9ce6da';
+const graphite = '#344b53';
 
 function shape(c: Pen, color: string, vertices: number[][]) {
   c.fillStyle = color;
@@ -42,79 +41,6 @@ function label(c: Pen, text: string, x: number, y: number, size: number, color: 
   c.font = weight + ' ' + size + 'px Arial, sans-serif';
   c.fillStyle = color;
   c.fillText(text, x, y);
-}
-function pencil(c: Pen, x: number, y: number, angle: number, length: number, color: string) {
-  c.save();
-  c.translate(x, y);
-  c.rotate(angle);
-  round(c, 1, 4, length, 11, 2, '#0003');
-  round(c, 0, 0, length, 10, 2, color);
-  c.fillStyle = '#fff5';
-  c.fillRect(0, 1, length - 18, 2.5);
-  c.fillStyle = '#0002';
-  c.fillRect(0, 7, length - 15, 3);
-  shape(c, '#e5b887', [
-    [0, 0],
-    [-19, 5],
-    [0, 10]
-  ]);
-  shape(c, ink, [
-    [-13, 3],
-    [-19, 5],
-    [-13, 7]
-  ]);
-  round(c, length - 10, 0, 11, 10, 2, '#eba897');
-  for (let i = 0; i < 4; i++) stroke(c, [length - 17 + i * 2, 0], [length - 17 + i * 2, 10], 2, i % 2 ? '#dfd8b8' : '#99a09b');
-  c.restore();
-}
-function tapeRoll(c: Pen, x: number, y: number, r: number, color: string) {
-  c.save();
-  c.translate(x, y);
-  c.fillStyle = '#0002';
-  c.beginPath();
-  c.ellipse(4, 8, r + 1, r * 0.84, 0, 0, TAU);
-  c.fill();
-  c.scale(1, 0.82);
-  const ring = (yy: number, outer: number, inner: number, col: string) => {
-    c.beginPath();
-    c.arc(0, yy, outer, 0, TAU);
-    c.arc(0, yy, inner, 0, TAU, true);
-    c.fillStyle = col;
-    c.fill();
-  };
-  ring(5, r, r * 0.54, '#8d795e');
-  ring(0, r, r * 0.53, color);
-  ring(0, r * 0.6, r * 0.5, '#f0d7ac');
-  c.beginPath();
-  c.arc(0, 0, r - 2, Math.PI, 1.8 * Math.PI);
-  c.strokeStyle = '#fff6';
-  c.lineWidth = 1.3;
-  c.stroke();
-  c.restore();
-}
-function mug(c: Pen) {
-  c.save();
-  c.translate(957, 29);
-  c.rotate(-0.44);
-  c.shadowColor = '#392c3466';
-  c.shadowBlur = 10;
-  c.shadowOffsetY = 10;
-  round(c, 30, -13, 38, 29, 13, '#547b7a');
-  circle(c, 0, 0, 49, '#597f82');
-  c.shadowColor = 'transparent';
-  round(c, 43, -6, 16, 13, 6, '#bb956b');
-  circle(c, -2, -3, 45, '#c8d6bb');
-  circle(c, -3, -4, 39, '#728f82');
-  circle(c, -3, -3, 36, '#593d32');
-  circle(c, -3, -3, 31, '#725043');
-  c.beginPath();
-  c.arc(-3, -4, 27, -2.9, -0.8);
-  c.lineWidth = 2.5;
-  c.strokeStyle = '#deb995';
-  c.stroke();
-  circle(c, 15, 12, 3, '#b98c6b');
-  circle(c, 20, 8, 1.5, '#d2a685');
-  c.restore();
 }
 function clip(c: Pen, x: number, y: number, a: number) {
   c.save();
@@ -197,15 +123,8 @@ function background(c: Pen) {
   label(c, 'DESK SERIES     SCALE 1:64', 225, 230, 9, '#e8e9c2');
   c.restore();
   booklet(c);
-  pencil(c, 392, 326, 2.95, 110, '#edba50');
-  pencil(c, 375, 341, 3.0, 88, '#c9614a');
-  tapeRoll(c, 722, 285, 37, '#eeaa80');
-  tapeRoll(c, 757, 318, 22, '#c1b685');
   clip(c, 400, 283, 0.52);
   clip(c, 708, 357, -1.04);
-  mug(c);
-  pencil(c, 722, 18, -0.08, 137, '#587d84');
-  pencil(c, 705, 35, -0.06, 133, '#e6aa44');
   // Cropped graph-paper pad and folded corner at the desk edge.
   c.save();
   c.translate(55, 548);
@@ -220,14 +139,6 @@ function background(c: Pen) {
     [52, -12]
   ]);
   c.restore();
-  c.save();
-  c.translate(946, 526);
-  c.rotate(0.33);
-  round(c, -58, -21, 116, 42, 7, '#47576550');
-  round(c, -59, -25, 116, 41, 7, '#dc947b');
-  round(c, -33, -26, 70, 42, 2, '#e8d9ba');
-  label(c, 'SOFT', -26, 0, 15, ink, 900);
-  c.restore();
   const light = c.createLinearGradient(0, 0, 470, 540);
   light.addColorStop(0, '#ffe4a721');
   light.addColorStop(0.7, '#fff0');
@@ -235,19 +146,128 @@ function background(c: Pen) {
   c.fillRect(0, 0, W, H);
 }
 
+function tiles(c: Pen, size: number, base: string, grout: string) {
+  c.fillStyle = base;
+  c.fillRect(0, 0, W, H);
+  for (let x = 0; x <= W; x += size) stroke(c, [x, 0], [x, H], 2, grout);
+  for (let y = 0; y <= H; y += size) stroke(c, [0, y], [W, y], 2, grout);
+}
+function kitchen(c: Pen) {
+  tiles(c, 58, '#e8eef0', '#cfd8dc');
+  // Gingham cloth under the track.
+  c.save();
+  c.translate(500, 300);
+  c.rotate(0.03);
+  round(c, -440, -232, 880, 470, 14, '#00000014');
+  round(c, -446, -240, 880, 470, 14, '#fbf4e8');
+  c.beginPath();
+  c.roundRect(-446, -240, 880, 470, 14);
+  c.clip();
+  for (let x = -446; x < 440; x += 34) {
+    c.fillStyle = '#e8574a33';
+    c.fillRect(x, -240, 17, 470);
+  }
+  for (let y = -240; y < 230; y += 34) {
+    c.fillStyle = '#e8574a33';
+    c.fillRect(-446, y, 880, 17);
+  }
+  c.restore();
+  // A spoon left on the cloth; the board, fruit and glass are 3D props.
+  c.save();
+  c.translate(950, 70);
+  c.rotate(0.6);
+  round(c, -6, -2, 90, 9, 4, '#0002');
+  round(c, -8, -6, 90, 9, 4, '#c9cfd3');
+  c.beginPath();
+  c.ellipse(-22, -2, 22, 14, 0, 0, TAU);
+  c.fillStyle = '#d7dde0';
+  c.fill();
+  c.restore();
+  const light = c.createLinearGradient(0, 0, W, H);
+  light.addColorStop(0, '#fff8e01a');
+  light.addColorStop(1, '#30405010');
+  c.fillStyle = light;
+  c.fillRect(0, 0, W, H);
+}
+function playroom(c: Pen) {
+  const floor = c.createLinearGradient(0, 0, W, H);
+  floor.addColorStop(0, '#c99b6d');
+  floor.addColorStop(1, '#a87a55');
+  c.fillStyle = floor;
+  c.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 46) stroke(c, [0, y], [W, y], 1.5, '#6a44391f');
+  // Round braided rug.
+  c.save();
+  c.translate(510, 300);
+  c.scale(1.75, 1);
+  const rings = ['#5a4b9a', '#f4c95d', '#ef7a85', '#62b6a5', '#f6eee0', '#8f7bd8', '#f4c95d', '#ef7a85', '#62b6a5'];
+  rings.forEach((col, i) => {
+    c.beginPath();
+    c.arc(0, 0, 270 - i * 30, 0, TAU);
+    c.fillStyle = col;
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, 270 - i * 30 - 2, 0, TAU);
+    c.strokeStyle = '#00000018';
+    c.setLineDash([5, 6]);
+    c.lineWidth = 2;
+    c.stroke();
+    c.setLineDash([]);
+  });
+  c.restore();
+  // Star sticker in the infield.
+  c.save();
+  c.translate(500, 300);
+  c.rotate(0.2);
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 18 : 42;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  c.closePath();
+  c.fillStyle = '#ffe17a';
+  c.fill();
+  c.lineWidth = 3;
+  c.strokeStyle = '#e2a93b';
+  c.stroke();
+  c.restore();
+}
+
+export type MapTheme = {
+  background: (c: Pen) => void;
+  border: string;
+  edge: string;
+  asphalt: string;
+  asphaltShade: string;
+  kerb: string;
+  groove: string;
+  /** Room colours around the table in the 3D view. */
+  sky: string;
+  floor: string;
+  tableEdge: string;
+};
+export const MAP_THEMES: Record<MapId, MapTheme> = {
+  desk: { background, border: '#42625e', edge: '#e5d4a6', asphalt: graphite, asphaltShade: '#35474b', kerb: tomato, groove: '#20343b', sky: '#f3e3c8', floor: '#9c7253', tableEdge: '#8a5f40' },
+  kitchen: { background: kitchen, border: '#6b3b31', edge: '#fff4dc', asphalt: '#3f4250', asphaltShade: '#353845', kerb: '#e0873a', groove: '#262833', sky: '#e3eef1', floor: '#c4cfd3', tableEdge: '#9aa8ae' },
+  playroom: { background: playroom, border: '#2e2a5a', edge: '#ffe9a8', asphalt: '#47406f', asphaltShade: '#3c3660', kerb: '#ef7a85', groove: '#2a2548', sky: '#f1e6f7', floor: '#8f6647', tableEdge: '#7a5238' }
+};
+
 function gate(c: Pen, track: Track, d: number) {
   const p = positionAt(track, d);
   c.save();
   c.translate(p.x, p.y);
   c.rotate(p.angle);
-  for (let y = -4; y < 4; y++)
+  const rows = Math.ceil((ROAD_HALF * 2) / 8);
+  for (let y = 0; y < rows; y++)
     for (let x = 0; x < 2; x++) {
       c.fillStyle = (x + y) % 2 ? paper : '#253e47';
-      c.fillRect(x * 8 - 8, y * 8, 8.4, 8.4);
+      c.fillRect(x * 8 - 8, -ROAD_HALF + y * 8, 8.4, Math.min(8.4, ROAD_HALF * 2 - y * 8));
     }
+  // Gantry posts and a banner.
   for (const sign of [-1, 1]) {
-    round(c, -5, sign * 46 - 4, 10, 9, 2, '#263f42');
-    circle(c, 0, sign * 46 - 2, 3, brass);
+    round(c, -6, sign * (ROAD_HALF + 8) - 5, 12, 11, 2, '#263f42');
+    circle(c, 0, sign * (ROAD_HALF + 8) - 0.5, 3.4, brass);
   }
   c.restore();
 }
@@ -285,21 +305,21 @@ function drawSlot(c: Pen, track: Track, index: number) {
       [-11, -3]
     ]);
   } else if (slot.item === 'T') {
-    shape(c, '#cfaa4c', [
-      [-25, -16],
-      [-22, -13],
-      [-21, -17],
-      [22, -17],
-      [25, 16],
-      [-21, 17]
+    shape(c, '#e8bf4f', [
+      [-25, -18],
+      [-22, -15],
+      [-21, -19],
+      [22, -19],
+      [25, 18],
+      [-21, 19]
     ]);
     for (let i = 0; i < 3; i++)
       shape(c, '#684e39', [
-        [-17 + i * 12, -11],
-        [-11 + i * 12, -11],
+        [-17 + i * 12, -12],
+        [-11 + i * 12, -12],
         [-4 + i * 12, 0],
-        [-11 + i * 12, 11],
-        [-17 + i * 12, 11],
+        [-11 + i * 12, 12],
+        [-17 + i * 12, 12],
         [-10 + i * 12, 0]
       ]);
   } else if (slot.item === 'S') {
@@ -323,174 +343,122 @@ function drawSlot(c: Pen, track: Track, index: number) {
   }
   c.restore();
 }
-export function paintTable(c: Pen, track: Track, workshop = false, selected = 0) {
-  background(c);
+function drawHazard(c: Pen, track: Track, hazard: Track['hazards'][number]) {
+  const p = positionAt(track, hazard.distance, hazard.lane);
+  c.save();
+  c.translate(p.x, p.y);
+  c.rotate(p.angle);
+  if (hazard.kind === 'puddle') {
+    c.fillStyle = '#f2a53a99';
+    c.beginPath();
+    c.ellipse(0, 0, 24, 17, 0.3, 0, TAU);
+    c.ellipse(14, 8, 10, 8, 0, 0, TAU);
+    c.ellipse(-16, -8, 9, 7, 0, 0, TAU);
+    c.fill();
+    c.fillStyle = '#ffe2a855';
+    c.beginPath();
+    c.ellipse(-5, -5, 9, 4, 0.3, 0, TAU);
+    c.fill();
+  } else {
+    // Contact shadow; the brick itself is a 3D model.
+    round(c, -16, -18, 34, 38, 5, '#00000033');
+  }
+  c.restore();
+}
+export function paintTable(c: Pen, map: MapDef, track: Track, workshop = false, selected = 0) {
+  const theme = MAP_THEMES[map.id];
+  theme.background(c);
   const road = new Path2D();
   track.samples.forEach((s, i) => (i ? road.lineTo(s.x, s.y) : road.moveTo(s.x, s.y)));
   road.closePath();
   c.lineJoin = 'round';
   c.save();
-  c.translate(2, 6);
-  c.strokeStyle = '#153c3f75';
-  c.lineWidth = 86;
+  c.translate(3, 8);
+  c.strokeStyle = '#10202a66';
+  c.lineWidth = ROAD_HALF * 2 + 18;
   c.stroke(road);
   c.restore();
   for (const [width, color] of [
-    [85, '#42625e'],
-    [82, '#e5d4a6'],
-    [73, '#35474b'],
-    [69, graphite]
+    [ROAD_HALF * 2 + 16, theme.border],
+    [ROAD_HALF * 2 + 11, theme.edge],
+    [ROAD_HALF * 2 + 2, theme.asphaltShade],
+    [ROAD_HALF * 2 - 4, theme.asphalt]
   ] as const) {
     c.lineWidth = width;
     c.strokeStyle = color;
     c.stroke(road);
   }
-  for (let d = 0; d < track.length; d += 13) {
+  // Apex kerbs on the inside of every bend.
+  for (let d = 0; d < track.length; d += 14) {
     const p = positionAt(track, d),
       next = positionAt(track, d + 8);
     const curve = Math.sin(next.angle - p.angle);
-    if (Math.abs(curve) > 0.05 && Math.floor(d / 13) % 2 === 0) {
-      const edge = curve > 0 ? 38.5 : -38.5;
+    if (Math.abs(curve) > 0.045) {
+      const edge = (curve > 0 ? 1 : -1) * (ROAD_HALF + 2.5);
       const a = positionAt(track, d, edge),
-        b = positionAt(track, d + 12, edge);
-      stroke(c, [a.x, a.y], [b.x, b.y], 4.5, tomato);
+        b = positionAt(track, d + 13, edge);
+      stroke(c, [a.x, a.y], [b.x, b.y], 6.5, Math.floor(d / 14) % 2 ? theme.kerb : '#fbf3e4');
     }
   }
+  // Dashed centre line between the grooves.
+  c.save();
+  c.setLineDash([16, 18]);
+  c.lineWidth = 2;
+  c.strokeStyle = '#ffffff2e';
+  c.stroke(road);
+  c.restore();
   for (const side of [-1, 1]) {
     const slotPath = new Path2D();
     track.samples.forEach((s, i) => {
-      const x = s.x - Math.sin(s.angle) * side * 13,
-        y = s.y + Math.cos(s.angle) * side * 13;
+      const x = s.x - Math.sin(s.angle) * side * GROOVE,
+        y = s.y + Math.cos(s.angle) * side * GROOVE;
       if (i) slotPath.lineTo(x, y);
       else slotPath.moveTo(x, y);
     });
     slotPath.closePath();
-    c.strokeStyle = '#20343b';
-    c.lineWidth = 2.8;
+    c.strokeStyle = theme.groove;
+    c.lineWidth = 3;
     c.stroke(slotPath);
-    c.strokeStyle = '#53676a';
-    c.lineWidth = 0.65;
+    c.strokeStyle = '#ffffff22';
+    c.lineWidth = 0.7;
     c.stroke(slotPath);
   }
-  for (let d = 55; d < track.length; d += 81) {
-    const a = positionAt(track, d, -35),
-      b = positionAt(track, d, 35);
-    stroke(c, [a.x, a.y], [b.x, b.y], 1, '#1c333a99');
-    circle(c, a.x, a.y, 1.5, '#c5c3a6');
-    circle(c, b.x, b.y, 1.5, '#c5c3a6');
+  // Rivets where the printed kit pieces join.
+  for (let d = 55; d < track.length; d += 90) {
+    const a = positionAt(track, d, -ROAD_HALF + 4),
+      b = positionAt(track, d, ROAD_HALF - 4);
+    stroke(c, [a.x, a.y], [b.x, b.y], 1, '#00000033');
+    circle(c, a.x, a.y, 1.6, '#d5d2b6');
+    circle(c, b.x, b.y, 1.6, '#d5d2b6');
   }
   gate(c, track, 0);
+  track.hazards.forEach((h) => drawHazard(c, track, h));
   track.slots.forEach((_, i) => drawSlot(c, track, i));
   if (workshop)
     track.slots.forEach((s, i) => {
       const p = positionAt(track, s.distance, s.lane);
-      circle(c, p.x, p.y - 36, i === selected ? 15 : 12, i === selected ? brass : paper);
+      circle(c, p.x, p.y - 38, i === selected ? 17 : 13, '#00000033');
+      circle(c, p.x, p.y - 40, i === selected ? 17 : 13, i === selected ? brass : paper);
       c.save();
       c.textAlign = 'center';
-      label(c, String(i + 1), p.x, p.y - 31, 15, ink, 900);
+      label(c, String(i + 1), p.x, p.y - 34, 16, ink, 900);
       c.restore();
     });
 }
 
-function toy(c: Pen, p: Point & { angle: number }, color: string, number: string, yaw: number, lift: number, boost: boolean) {
-  c.save();
-  c.translate(p.x, p.y);
-  c.rotate(p.angle + yaw);
-  c.fillStyle = '#10273166';
-  c.beginPath();
-  c.ellipse(1 + lift * 0.3, 3 + lift, 18 + lift * 0.1, 9.7, 0, 0, TAU);
-  c.fill();
-  c.translate(-lift * 0.1, -lift * 0.5);
-  c.scale(1 + lift * 0.016, 1 + lift * 0.016);
-  if (boost) {
-    shape(c, '#e8a247aa', [
-      [-16, -4],
-      [-33, 0],
-      [-16, 4]
-    ]);
-    shape(c, paper, [
-      [-16, -2],
-      [-26, 0],
-      [-16, 2]
-    ]);
+/** Compact track outline for the minimap and map picker. */
+export function trackPath(track: Track, scale = 1, step = 4) {
+  const path = new Path2D();
+  for (let i = 0; i < track.samples.length; i += step) {
+    const s = track.samples[i];
+    if (i) path.lineTo(s.x * scale, s.y * scale);
+    else path.moveTo(s.x * scale, s.y * scale);
   }
-  for (const x of [-10, 8]) for (const y of [-8, 5]) round(c, x - 4, y, 8, 4, 1.4, '#162831');
-  round(c, -16, -6.8, 33, 14, 4.6, color);
-  shape(c, '#fff4', [
-    [-13, -5],
-    [10, -5],
-    [15, -3],
-    [6, -3],
-    [-13, -3]
-  ]);
-  shape(c, '#24434d', [
-    [-8, -5],
-    [4, -5],
-    [8, -3.2],
-    [8, 3.2],
-    [4, 5],
-    [-8, 5]
-  ]);
-  shape(c, '#bde0d3', [
-    [3, -4],
-    [6.5, -2.5],
-    [6.5, 2.5],
-    [3, 4]
-  ]);
-  round(c, -7, -4.8, 8, 9.6, 2, color);
-  circle(c, -2.7, 0, 3.8, paper);
-  c.save();
-  c.translate(-2.8, 0);
-  c.rotate(Math.PI / 2);
-  c.textAlign = 'center';
-  label(c, number, 0, 2.6, 7, ink, 900);
-  c.restore();
-  c.fillStyle = paper;
-  c.fillRect(9, -1.8, 7.1, 2.5);
-  round(c, 13, -5.2, 3.5, 2.7, 1, '#fcdf9c');
-  round(c, 13, 2.4, 3.5, 2.7, 1, '#fcdf9c');
-  round(c, -16, -8, 3.2, 16, 1.3, '#182e36');
-  c.restore();
+  path.closePath();
+  return path;
 }
-
-export function drawRace(
-  c: Pen,
-  cached: HTMLCanvasElement,
-  track: Track,
-  race: Race,
-  view: { x: number; y: number; width: number; height: number },
-  w: number,
-  h: number,
-  trail: Point[]
-) {
-  c.save();
-  c.scale(w / view.width, h / view.height);
-  c.translate(-view.x, -view.y);
-  c.drawImage(cached, 0, 0, W, H);
-  const player = positionAt(track, race.distance, race.lane);
-  if (trail.length > 1) {
-    c.beginPath();
-    c.moveTo(trail[0].x, trail[0].y);
-    trail.slice(1).forEach((p) => c.lineTo(p.x, p.y));
-    c.lineWidth = 3.5;
-    c.strokeStyle = '#18293280';
-    c.stroke();
-  }
-  const rival = positionAt(track, race.rival, -10 + Math.sin(race.rival * 0.008) * 5);
-  toy(c, rival, ice, '8', 0, 0, false);
-  toy(c, player, tomato, '7', race.yaw, Math.sin((Math.PI * race.jump) / 0.7) * 12, race.boost > 0.05);
-  if (race.drift > 0.42 && race.phase === 'racing') {
-    for (let i = 0; i < 4; i++) {
-      const t = (race.elapsed * 6 + i * 0.23) % 1;
-      const a = player.angle + Math.PI + (i - 1.5) * 0.26;
-      stroke(
-        c,
-        [player.x + Math.cos(a) * (14 + t * 8), player.y + Math.sin(a) * (14 + t * 8)],
-        [player.x + Math.cos(a) * (18 + t * 9), player.y + Math.sin(a) * (18 + t * 9)],
-        1.8,
-        brass
-      );
-    }
-  }
-  c.restore();
+export function trackSvg(track: Track, step = 6) {
+  let d = '';
+  for (let i = 0; i < track.samples.length; i += step) d += (i ? 'L' : 'M') + track.samples[i].x.toFixed(0) + ' ' + track.samples[i].y.toFixed(0);
+  return d + 'Z';
 }
