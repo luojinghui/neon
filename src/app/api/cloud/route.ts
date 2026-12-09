@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import path from 'path';
 import fs from 'fs/promises';
 import { cloudPasswordQuery } from '@/server/models/cloudPassword';
+import { randomInt } from 'crypto';
 
 const UPLOAD_DIR = path.join(process.cwd(), 'upload');
 
@@ -11,10 +12,16 @@ async function ensureUploadDir() {
   await fs.mkdir(UPLOAD_DIR, { recursive: true });
 }
 
-async function getPassword() {
-  const password = Math.random().toString(36).substring(2, 4);
+/** Optional passwordLength (2-4); anything else keeps the legacy 2-character code. */
+function getPasswordLength(value: unknown) {
+  const length = Number(value);
+  return Number.isInteger(length) && length >= 2 && length <= 4 ? length : 2;
+}
+
+async function getPassword(length = 2): Promise<string> {
+  const password = randomInt(36 ** length).toString(36).padStart(length, '0');
   const isExist = await CloudMessage.findOne({ password: cloudPasswordQuery(password) });
-  if (isExist) return getPassword();
+  if (isExist) return getPassword(length);
   return password;
 }
 
@@ -52,6 +59,7 @@ export async function POST(request: Request) {
   const contentType = request.headers.get('content-type') || '';
 
   let text = '';
+  let passwordLength = 2;
   const fileRecords: Array<{
     fileId: string;
     fileName: string;
@@ -66,6 +74,7 @@ export async function POST(request: Request) {
     const formData = await request.formData();
 
     text = (formData.get('text') as string) || '';
+    passwordLength = getPasswordLength(formData.get('passwordLength'));
 
     const relativePaths = formData.getAll('relativePaths') as string[];
     const files = formData.getAll('files') as File[];
@@ -92,6 +101,7 @@ export async function POST(request: Request) {
   } else {
     const body = await request.json();
     text = body.text || '';
+    passwordLength = getPasswordLength(body.passwordLength);
   }
 
   const hasText = !!text.trim();
@@ -103,7 +113,7 @@ export async function POST(request: Request) {
 
   const messageId = new mongoose.Types.ObjectId().toString();
   const expireAt = new Date(Date.now() + CLOUD_MESSAGE_LIFETIME_MS);
-  const password = await getPassword();
+  const password = await getPassword(passwordLength);
 
   let messageType: 'text' | 'file' | 'mixed' = 'text';
   if (hasText && hasFiles) messageType = 'mixed';
