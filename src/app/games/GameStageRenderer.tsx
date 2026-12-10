@@ -43,14 +43,12 @@ const PoolGame = dynamic(() => import('./pool/PoolGame').then((m) => m.PoolGame)
   loading: GameLoading
 });
 
-const ToyClub = dynamic(() => import('./toy-club/ToyClubGame'), { ssr: false, loading: GameLoading });
 
 export function GameStageRenderer({
   gameId,
   ...props
 }: EmbeddedGameProps & { gameId: GameId }) {
   switch (gameId) {
-    case 'toy-club': return <ToyClub {...props} />;
     case 'meow':
       return <MeowGame {...props} />;
     case 'blocks':

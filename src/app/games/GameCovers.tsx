@@ -1,7 +1,6 @@
 'use client';
 
 import type { GameId } from './catalog';
-import Image from 'next/image';
 import styles from './games-hub.module.css';
 
 /**
@@ -14,14 +13,6 @@ export function GameCover({ id }: { id: GameId }) {
   if (id === 'stick') return <StickCover />;
   if (id === 'orbit') return <OrbitCover />;
   if (id === 'arena') return <ArenaCover />;
-  if (id === 'toy-club') {
-    const cover = `/game-covers/${id}.webp`;
-    return (
-      <div className={styles.coverStage} aria-hidden="true">
-        <Image src={cover} alt="" fill unoptimized className="object-cover" />
-      </div>
-    );
-  }
   return <BlocksCover />;
 }
 

@@ -1,4 +1,4 @@
-export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena' | 'toy-club';
+export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
 
@@ -13,15 +13,6 @@ export interface GameMeta {
 }
 
 export const GAMES_CATALOG: GameMeta[] = [
-  {
-    id: 'toy-club',
-    title: '玩具车俱乐部',
-    tagline: '三张桌面赛道，漂移、氮气，和对手抢名次',
-    href: '/games/toy-club',
-    tone: 'info',
-    layout: 'wide',
-    ranked: false
-  },
   {
     id: 'pool',
     title: '中式八球',
@@ -168,7 +159,6 @@ export function readLocalGameSummary(): LocalGameSummary {
 }
 
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
-  if (id === 'toy-club') return '4 车竞速';
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
