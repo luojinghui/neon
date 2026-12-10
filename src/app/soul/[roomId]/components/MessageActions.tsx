@@ -1,13 +1,12 @@
 'use client';
 
-import { Popover } from '@/components/ui/popover';
+import { Dropdown, type DropdownGroup, type DropdownItem } from '@/components/ui/dropdown';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import styles from './chat-menus.module.css';
 
-import { Popconfirm } from '@/components/ui/popconfirm';
 import { useConfirm } from '@/components/ui/confirm';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { soulChat } from '../../core';
 import { useSoulStore } from '../../store';
 import type { MessageType } from './types';
@@ -48,7 +47,6 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
   const canFinishGame = isLocal && ((game?.kind === 'rps' && game.status === 'waiting') || (game?.kind === 'draw' && game.status === 'playing'));
   const modal = useConfirm();
   const [open, setOpen] = useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [replyPending, setReplyPending] = useState(false);
   const [pendingEmoji, setPendingEmoji] = useState('');
   const [replyError, setReplyError] = useState('');
@@ -57,10 +55,7 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
   const canDownload = hasAttachment && ['image', 'gif', 'file'].includes(messageType);
   const canShare = canDownload && !direct;
 
-  const close = () => {
-    setDeleteConfirmOpen(false);
-    setOpen(false);
-  };
+  const close = () => setOpen(false);
 
   const reply = async (emoji: string) => {
     if (replyPendingRef.current || !connected || !canAccess || isSending) return;
@@ -96,15 +91,8 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
     finally { gamePendingRef.current = false; setGamePending(false); }
   };
 
-  const actions: ReactNode[] = [];
-  if (game) {
-    actions.push(<button type="button" key="resend" disabled={gameDisabled} className={styles.actionButton} onClick={() => void runGame()}><Icon name={gamePending ? 'loading' : 'reload'} size={18} /><span>{game.kind === 'score' ? '去玩' : game.kind === 'imposter' ? '再开一局' : '重新发送'}</span></button>);
-    if (canFinishGame) actions.push(<button type="button" key="finish" disabled={gameDisabled} className={styles.actionButton} onClick={() => void runGame(true)}><Icon name="check" size={18} /><span>{game.kind === 'draw' ? '揭晓答案' : '取消邀请'}</span></button>);
-  }
-  if (canCopy) actions.push(<button type="button" key="copy" className={styles.actionButton} onClick={() => { soulChat.copyMessage(messageId); close(); }}><Icon name="copy" size={18} /><span>复制</span></button>);
-  if (canDownload) actions.push(<button type="button" key="download" className={styles.actionButton} onClick={() => { soulChat.downloadMessage(messageId); close(); }}><Icon name="download" size={18} /><span>下载</span></button>);
+  const offline = !connected || !canAccess;
   const publishToMoments = (ids: string[]) => {
-    close();
     modal.confirm({
       title: ids.length > 1 ? `把这 ${ids.length} 条投进星河？` : '把这条消息投进星河？',
       content: '会按聊天里从上到下的顺序公开。图片会带上，文件、语音和投票会写成文字。',
@@ -113,51 +101,61 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
       onOk: () => soulChat.shareToMoments(ids)
     });
   };
-  actions.push(<button type="button" key="moment" className={styles.actionButton} onClick={() => publishToMoments([messageId])}><Icon name="heart" size={18} /><span>投到星河</span></button>);
-  actions.push(<button type="button" key="select" className={styles.actionButton} onClick={() => { close(); useSoulStore.getState().startShareSelection(messageId); }}><Icon name="check" size={18} /><span>多选分享</span></button>);
-  if (canShare) actions.push(<button type="button" key="share" className={styles.actionButton} onClick={() => { void soulChat.shareMessage(messageId); close(); }}><Icon name="share" size={18} /><span>分享</span></button>);
-  if (canPin && !game) actions.push(<button type="button" key="pin" disabled={!connected || !canAccess} className={styles.actionButton} onClick={() => { void soulChat.pinMessage(messageId, !pinned); close(); }}><Icon name="environment" size={18} /><span>{pinned ? '取消置顶' : '置顶'}</span></button>);
-  if (isLocal) actions.push(<button type="button" key="recall" disabled={!connected || !canAccess} className={styles.actionButton} onClick={() => { void soulChat.recallMessage(messageId); close(); }}><Icon name="rollback" size={18} /><span>撤回</span></button>);
-  if (canDelete && !isLocal) actions.push(
-    <Popconfirm key="delete" open={deleteConfirmOpen} title="删除这条消息？" description="删除后，所有成员都会同步移除。" okText="删除" cancelText="取消" placement="top" fitViewport boundaryPadding={12}
-      onOpenChange={setDeleteConfirmOpen} onConfirm={() => { void soulChat.deleteMessage(messageId); close(); }} onCancel={() => setDeleteConfirmOpen(false)}>
-      <button type="button" className={styles.actionButton} onClick={() => setDeleteConfirmOpen(true)}><Icon name="delete" size={18} /><span>删除</span></button>
-    </Popconfirm>
-  );
-  const actionRows = Array.from({ length: Math.ceil(actions.length / 5) }, (_, index) => actions.slice(index * 5, index * 5 + 5));
+  const confirmDelete = () => modal.confirm({
+    title: '删除这条消息？',
+    content: '删除后，所有成员都会同步移除。',
+    okText: '删除',
+    cancelText: '取消',
+    okButtonProps: { danger: true },
+    onOk: () => soulChat.deleteMessage(messageId)
+  });
 
-  const content = (
-    <div className={styles.messageMenu} onClick={(event) => event.stopPropagation()}>
-      {actions.length > 0 && <div className={styles.actionRows} role="group" aria-label="消息操作">{actionRows.map((row, index) => <div key={index} className={styles.actionRow}>{row}</div>)}</div>}
-      {gameError && <p role="alert" className={styles.error}>{gameError}</p>}
-      {!isLocal && <div className={actions.length ? styles.quickReplySection : undefined}>
-        <div className={styles.quickReplies} role="group" aria-label="选择表情回复" aria-busy={replyPending}>
-          {quickReplies.map(({ emoji, label }) => <button type="button" key={emoji} aria-label={`用${label}${emoji}回复此条消息`} aria-busy={replyPending && pendingEmoji === emoji || undefined} disabled={!connected || !canAccess || isSending || replyPending} onClick={() => void reply(emoji)} className={styles.replyButton}>{replyPending && pendingEmoji === emoji ? <Icon name="loading" size={18} /> : emoji}</button>)}
-        </div>
-        {replyError && <p role="alert" className={styles.error}>{replyError}</p>}
-      </div>}
-    </div>
-  );
+  const gameActions: DropdownItem[] = [];
+  if (game) {
+    // Game actions report failures inside the menu, so they close it themselves on success.
+    gameActions.push({ key: 'resend', icon: <Icon name={gamePending ? 'loading' : 'reload'} />, label: game.kind === 'score' ? '去玩' : game.kind === 'imposter' ? '再开一局' : '重新发送', disabled: gameDisabled, keepOpen: true, onClick: () => void runGame() });
+    if (canFinishGame) gameActions.push({ key: 'finish', icon: <Icon name="check" />, label: game.kind === 'draw' ? '揭晓答案' : '取消邀请', disabled: gameDisabled, keepOpen: true, onClick: () => void runGame(true) });
+  }
+  const commonActions: DropdownItem[] = [];
+  if (canCopy) commonActions.push({ key: 'copy', icon: <Icon name="copy" />, label: '复制', onClick: () => soulChat.copyMessage(messageId) });
+  if (canDownload) commonActions.push({ key: 'download', icon: <Icon name="download" />, label: '下载', onClick: () => soulChat.downloadMessage(messageId) });
+  if (canShare) commonActions.push({ key: 'share', icon: <Icon name="share" />, label: '分享', onClick: () => void soulChat.shareMessage(messageId) });
+  commonActions.push({ key: 'moment', icon: <Icon name="heart" />, label: '星河', onClick: () => publishToMoments([messageId]) });
+  commonActions.push({ key: 'select', icon: <Icon name="check" />, label: '分享', onClick: () => useSoulStore.getState().startShareSelection(messageId) });
+  if (canPin && !game) commonActions.push({ key: 'pin', icon: <Icon name="environment" />, label: pinned ? '取消置顶' : '置顶', disabled: offline, onClick: () => void soulChat.pinMessage(messageId, !pinned) });
+  const dangerActions: DropdownItem[] = [];
+  if (isLocal) dangerActions.push({ key: 'recall', icon: <Icon name="rollback" />, label: '撤回', danger: true, disabled: offline, onClick: () => void soulChat.recallMessage(messageId) });
+  if (canDelete && !isLocal) dangerActions.push({ key: 'delete', icon: <Icon name="delete" />, label: '删除', danger: true, onClick: confirmDelete });
+  // One compact row under the emoji, sharing their six-column grid; destructive actions stay last and red.
+  const actionGroup: DropdownGroup = { type: 'group', key: 'actions', layout: 'icons', columns: 6, items: [...gameActions, ...commonActions, ...dangerActions] };
+
+  const header = (!isLocal || gameError) ? <div className={styles.messageMenuHeader}>
+    {!isLocal && <div className={styles.quickReplies} role="group" aria-label="选择表情回复" aria-busy={replyPending}>
+      {quickReplies.map(({ emoji, label }) => {
+        const pending = replyPending && pendingEmoji === emoji;
+        return <Button key={emoji} variant="ghost" data-ui-surface="" className={styles.replyButton} aria-label={`用${label}${emoji}回复此条消息`}
+          aria-busy={pending || undefined} disabled={offline || isSending || replyPending} onClick={() => void reply(emoji)}>
+          {pending ? <Icon name="loading" size={18} /> : <span aria-hidden="true">{emoji}</span>}
+        </Button>;
+      })}
+    </div>}
+    {replyError && <p role="alert" className={styles.error}>{replyError}</p>}
+    {gameError && <p role="alert" className={styles.error}>{gameError}</p>}
+  </div> : undefined;
 
   return (
-    <><Popover
+    <><Dropdown
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
         if (nextOpen) { setReplyError(''); setGameError(''); }
-        if (!nextOpen) {
-          setDeleteConfirmOpen(false);
-        }
       }}
-      content={content}
-      trigger="click"
       placement="top"
-      width="max-content"
-      fitViewport
-      boundaryPadding={12}
-      radius="lg"
-      arrow={false}
-      bodyStyle={{ padding: 0 }}
+      aria-label="消息操作"
+      header={header}
+      items={[actionGroup]}
+      divided={false}
+      className={styles.messageMenu}
     >
       <Button size="sm" variant="ghost" iconOnly
         type="button"
@@ -168,7 +166,7 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
       >
         <Icon name="ellipsis" />
       </Button>
-    </Popover>
+    </Dropdown>
     {setup && <GameSetupModal key={setup} kind={setup} onClose={() => setSetup(null)} />}
     </>
   );

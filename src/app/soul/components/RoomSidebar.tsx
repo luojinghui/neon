@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Popover } from '@/components/ui/popover';
+import { Dropdown } from '@/components/ui/dropdown';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { soulChat, type ChatRoom } from '../core';
@@ -153,13 +153,12 @@ export function RoomSidebar({ activeId, className = '' }: Props) {
                 </Link>
                 {room.isOwner && (
                   <div className="absolute right-2 top-1/2 hidden -translate-y-1/2 group-focus-within:block group-hover:block">
-                    <Popover trigger="click" placement="bottomRight" open={menuId === room.id} onOpenChange={(open) => setMenuId(open ? room.id : '')}
-                      content={<div className="grid p-1" aria-label="星球管理">
-                        <Button variant="ghost" icon={<Icon name="edit" />} onClick={() => { setMenuId(''); setForm(room); }}>编辑星球</Button>
-                        <Button variant="ghost" icon={<Icon name="trash" />} onClick={() => { setMenuId(''); setFailure(''); setDeleting(room); }}>删除星球</Button>
-                      </div>}>
-                      <Button size="sm" variant="outline" iconOnly icon={<Icon name="more" />} aria-label={`管理星球：${room.name}`} aria-haspopup="dialog" aria-expanded={menuId === room.id} />
-                    </Popover>
+                    <Dropdown placement="bottomRight" open={menuId === room.id} onOpenChange={(open) => setMenuId(open ? room.id : '')} aria-label="星球管理" items={[
+                      { key: 'edit', icon: <Icon name="edit" />, label: '编辑星球', onClick: () => setForm(room) },
+                      { key: 'delete', icon: <Icon name="trash" />, label: '删除星球', danger: true, onClick: () => { setFailure(''); setDeleting(room); } }
+                    ]}>
+                      <Button size="sm" variant="outline" iconOnly icon={<Icon name="more" />} aria-label={`管理星球：${room.name}`} aria-expanded={menuId === room.id} />
+                    </Dropdown>
                   </div>
                 )}
               </li>

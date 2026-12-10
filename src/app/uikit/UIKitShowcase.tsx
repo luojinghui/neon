@@ -67,6 +67,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
   const [modalOpen, setModalOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [dropdownPinned, setDropdownPinned] = useState(true);
   const [saving, setSaving] = useState(false);
   const [noticeVisible, setNoticeVisible] = useState(true);
   const main = useRef<HTMLElement>(null);
@@ -204,7 +205,25 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
             <Example title="文字提示" name="Tooltip"><div className={styles.row}><Tooltip title="这里是提示内容"><Button>悬停或聚焦</Button></Tooltip><Tooltip title="禁用按钮的说明"><Button disabled>禁用提示</Button></Tooltip></div></Example>
             <Example title="气泡卡片" name="Popover"><div className={styles.row}><Popover trigger="click" open={popoverOpen} onOpenChange={setPopoverOpen} title="气泡卡片" content={<div className={styles.stack}><p>在浮层里放置内容与操作。</p><Tooltip title="关闭当前浮层"><Button onClick={() => setPopoverOpen(false)}>完成</Button></Tooltip></div>}><Button>打开气泡卡片</Button></Popover></div></Example>
             <Example title="气泡确认" name="Popconfirm"><div className={styles.row}><Popconfirm title="确认执行这个操作？" okText="确认" cancelText="取消" onConfirm={() => setStatus('已确认操作')}><Button>打开气泡确认</Button></Popconfirm></div></Example>
-            <Example title="下拉菜单" name="Dropdown"><div className={styles.row}><Dropdown items={[{ key: 'copy', label: '复制', icon: <Icon name="copy" />, onClick: () => message.success('已复制') }, { key: 'delete', label: '删除', icon: <Icon name="trash" />, danger: true, onClick: () => message.warning('已删除') }]}><Button iconOnly aria-label="更多操作" icon={<Icon name="more" />} /></Dropdown></div></Example>
+            <Example title="下拉菜单" name="Dropdown"><div className={styles.row}>
+              <Dropdown items={[{ key: 'copy', label: '复制', icon: <Icon name="copy" />, onClick: () => message.success('已复制') }, { key: 'delete', label: '删除', icon: <Icon name="trash" />, danger: true, onClick: () => message.warning('已删除') }]}><Button iconOnly aria-label="更多操作" icon={<Icon name="more" />} /></Dropdown>
+              <Dropdown aria-label="消息操作" items={[
+                { type: 'group', key: 'quick', layout: 'icons', items: [
+                  { key: 'copy', label: '复制', icon: <Icon name="copy" />, onClick: () => message.success('已复制') },
+                  { key: 'share', label: '分享', icon: <Icon name="share" />, onClick: () => setStatus('点击了分享') },
+                  { key: 'download', label: '下载', icon: <Icon name="download" />, onClick: () => setStatus('点击了下载') },
+                  { key: 'star', label: '收藏', icon: <Icon name="star" />, onClick: () => setStatus('点击了收藏') }
+                ] },
+                { type: 'group', key: 'view', title: '显示', items: [
+                  { key: 'pin', label: '置顶', icon: <Icon name="environment" />, checked: dropdownPinned, keepOpen: true, onClick: () => setDropdownPinned(v => !v) },
+                  { key: 'link', label: '复制链接', icon: <Icon name="link" />, extra: '⌘L', description: '生成可分享的地址', onClick: () => message.success('链接已复制') }
+                ] },
+                { type: 'group', key: 'danger', items: [
+                  { key: 'edit', label: '编辑', icon: <Icon name="edit" />, onClick: () => setStatus('点击了编辑') },
+                  { key: 'delete', label: '删除', icon: <Icon name="trash" />, danger: true, onClick: () => message.warning('已删除') }
+                ] }
+              ]}><Button icon={<Icon name="more" />}>分组与图标</Button></Dropdown>
+            </div></Example>
             <Example title="抽屉" name="Drawer"><div className={styles.row}><Button onClick={() => setDrawerOpen(true)}>打开抽屉</Button></div></Example>
             <Example title="对话框" name="Modal"><div className={styles.row}><Button onClick={() => setModalOpen(true)}>打开对话框</Button></div></Example>
             <Example title="提醒弹窗" name="AlertDialog"><div className={styles.row}><Button onClick={() => setAlertOpen(true)}>打开提醒弹窗</Button></div></Example>

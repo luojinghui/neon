@@ -1,19 +1,27 @@
-.messageMenu { min-width: 0; width: max-content; max-width: 100%; padding: 2px; }
-.actionRows { display: flex; max-width: 100%; flex-direction: column; align-items: flex-start; gap: 0; }
-.actionRow { display: flex; max-width: 100%; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0; }
-.actionRow > * { min-width: 0; max-width: 100%; flex: none; }
-/* Native buttons: a quiet social-style menu with tight, even padding. */
-.actionButton, .replyButton { display: inline-flex; border: 0; background: transparent; color: hsl(var(--foreground)); font: inherit; cursor: pointer; transition: background-color 0.15s; -webkit-tap-highlight-color: transparent; }
-.actionButton:hover:not(:disabled), .replyButton:hover:not(:disabled) { background: hsl(var(--surface-hover)); }
-.actionButton:active:not(:disabled), .replyButton:active:not(:disabled) { background: hsl(var(--surface-inset)); }
-.actionButton:disabled, .replyButton:disabled { cursor: default; opacity: 0.45; }
-.actionButton:focus-visible, .replyButton:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
-.actionRow .actionButton { min-width: 3rem; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--radius-md); padding: 6px 8px 5px; }
-.actionButton > span:last-child { font-size: 0.6875rem; line-height: 1rem; white-space: nowrap; color: hsl(var(--foreground-secondary)); }
-.quickReplySection { margin-top: 0.125rem; border-top: 1px solid hsl(var(--border)); padding-top: 0.125rem; }
-.quickReplies { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0; }
-.quickReplies .replyButton { width: 2.125rem; height: 2.125rem; flex: none; align-items: center; justify-content: center; border-radius: var(--radius-md); padding: 0; font-size: 1.25rem; line-height: 1; }
-.error { margin: 0.5rem 0.25rem; color: hsl(var(--danger)); font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
+/* Actions: one small, quiet row that reuses the emoji capsule's six columns so icons sit right under the emoji. */
+.messageMenu [data-layout='icons'] > [role='group'] { grid-template-columns: repeat(6, minmax(2.75rem, 1fr)); gap: .125rem; padding: .25rem .1875rem 0; }
+.messageMenu.messageMenu [data-layout='icons'] [data-dropdown-item][data-ui-button] { gap: .1875rem; padding: .375rem 0 .3125rem; border-radius: var(--radius-md); background: transparent; box-shadow: none; }
+.messageMenu.messageMenu [data-layout='icons'] [data-dropdown-item][data-ui-button] > span:first-child { font-size: 1.125rem; }
+.messageMenu.messageMenu [data-layout='icons'] [data-dropdown-item][data-ui-button] > span:last-child { overflow: visible; font-size: .6875rem; line-height: .875rem; }
+@media (hover: hover) and (pointer: fine) {
+  .messageMenu.messageMenu [data-layout='icons'] [data-dropdown-item][data-ui-button]:hover { background: hsl(var(--foreground) / .06); }
+  .messageMenu.messageMenu [data-layout='icons'] [data-dropdown-item][data-ui-button][data-tone='danger']:hover { background: hsl(var(--danger-soft)); }
+}
+/* Message menu header: a compact capsule of emoji reactions above the grouped action list. */
+.messageMenuHeader { display: grid; gap: .375rem; }
+.quickReplies { display: grid; grid-template-columns: repeat(6, minmax(2.75rem, 1fr)); justify-items: center; align-items: center; gap: .125rem; padding: .1875rem; border-radius: 9999px; background: hsl(var(--foreground) / .05); box-shadow: inset 0 0 0 .5px hsl(var(--foreground) / .06); }
+:global(.dark) .quickReplies { background: hsl(0 0% 100% / .06); box-shadow: inset 0 0 0 .5px hsl(0 0% 100% / .07); }
+/* Circles of fixed size; hover only changes the fill (no scaling), so emoji glyphs never re-rasterize or jitter. */
+.quickReplies .replyButton[data-ui-button] { display: inline-flex; flex: none; width: 2.25rem; height: 2.25rem; min-height: 0; align-items: center; justify-content: center; padding: 0; border-radius: 9999px; font-size: 1.25rem; line-height: 1; transition: background-color 140ms ease; }
+.quickReplies .replyButton[data-ui-button]:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.quickReplies .replyButton[data-ui-button]:active:not(:disabled) { background: hsl(var(--foreground) / .1); }
+.quickReplies .replyButton[data-ui-button]:disabled { opacity: .45; }
+@media (hover: hover) and (pointer: fine) {
+  .quickReplies .replyButton[data-ui-button]:hover:not(:disabled) { background: hsl(var(--foreground) / .08); }
+  :global(.dark) .quickReplies .replyButton[data-ui-button]:hover:not(:disabled) { background: hsl(0 0% 100% / .12); }
+}
+@media (prefers-reduced-motion: reduce) { .quickReplies .replyButton[data-ui-button] { transition: none; } }
+.error { margin: 0 .25rem; color: hsl(var(--danger)); font-size: var(--font-size-caption); line-height: var(--line-height-caption); }
 .gameMenu { min-width: 0; width: 100%; padding: 8px; display: flex; flex-direction: column; gap: 10px; }
 .gameGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gameTile { display: flex; flex-direction: column; align-items: stretch; gap: .375rem; min-width: 0; }

@@ -243,7 +243,35 @@ UIKit 与公共组件已接入这些字号角色，新功能沿用同一套定�
 | --- | --- | --- |
 | `Tag` `Badge` `Skeleton` `Spin` `Space` | `@/components/ui/display` | Tag 的 `color` 接受 `success / processing / error / warning / accent`，并兼容 `green / blue / red / gold / purple` 别名 |
 | `Table` | `@/components/ui/table` | 支持 columns（`render`、`ellipsis`、`fixed: 'right'`）、`scroll.x`、`pagination`（传 `total` 为服务端分页）、`expandable`、`locale.emptyText` |
-| `Dropdown` | `@/components/ui/dropdown` | `items` + `trigger` + `placement`，基于 Popover 与 Menu |
+| `Dropdown` | `@/components/ui/dropdown` | 玻璃质感操作菜单，支持分组与横向图标按钮，详见下方“下拉菜单” |
 | `Drawer` | `@/components/ui/drawer` | `placement` 为 `bottom / right / left`，与 Modal 共用层级、滚动锁定与 Esc 处理 |
 | `QRCode` | `@/components/ui/qrcode` | 输出内联 SVG；为保证扫码对比度，默认黑底白码，可用 `color` / `bgColor` 覆盖 |
 | `message` / `useMessage` | `@/components/ui/message` | 全局轻提示，`success / error / warning / info / loading`；`MessageHost` 已挂在主题包装器中 |
+
+## 下拉菜单
+
+`Dropdown` 是业务“更多操作”菜单的统一实现：半透明磨砂玻璃面板、发丝级描边与分层阴影，深浅模式和“降低透明度”自动适配。菜单为 `role="menu"`，打开后聚焦首项，支持方向键、Home/End，Esc 关闭；选择后默认自动关闭。
+
+```tsx
+import { Dropdown } from '@/components/ui/dropdown';
+
+<Dropdown aria-label="消息操作" items={[
+  { type: 'group', key: 'quick', layout: 'icons', items: [            // 横向图标按钮
+    { key: 'copy', label: '复制', icon: <Icon name="copy" />, onClick: copy },
+    { key: 'share', label: '分享', icon: <Icon name="share" />, onClick: share }
+  ] },
+  { type: 'group', key: 'view', title: '显示', items: [               // 带标题的列表分组
+    { key: 'pin', label: '置顶', icon: <Icon name="environment" />, checked: pinned, keepOpen: true, onClick: togglePin },
+    { key: 'link', label: '复制链接', description: '生成可分享的地址', extra: '⌘L', onClick: copyLink }
+  ] },
+  { key: 'delete', label: '删除', icon: <Icon name="trash" />, danger: true, onClick: remove } // 散项自动成组
+]}>
+  <Button iconOnly aria-label="更多操作" icon={<Icon name="more" />} />
+</Dropdown>
+```
+
+- `items` 可混合普通项与 `{ type: 'group' }`；相邻普通项自动合成一组，组间自动加分隔线。
+- 分组：`title` 可选；`layout: 'list'`（默认）或 `'icons'`（横向图标按钮，默认按数量最多 4 列；显式 `columns` 为固定列数，不足一行时保持网格左对齐，超出换行）。
+- 菜单项：`icon`、`label`、`description`、`extra`（快捷键/数值）、`danger`、`disabled`、`checked`（显示勾选，`menuitemcheckbox`）、`href`（真实链接）、`keepOpen`（选择后不关闭）。
+- 浮层：`trigger`（默认 click）、`placement`（默认 bottomRight）、`open` / `defaultOpen` / `onOpenChange`、`disabled`、`header`、`divided`（是否显示组间分隔线，默认 true）、`width`。触发元素自动获得 `aria-haspopup="menu"`。
+- `Menu` / `Menu.Item` 保留给常驻列表（设置页、侧栏），浮层里的操作菜单统一使用 `Dropdown`；带表单、表情回复、确认框等复杂内容的浮层继续用 `Popover`。

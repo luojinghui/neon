@@ -138,6 +138,19 @@ function resolver(values: Map<string, string>) {
     }
     // Resolve the palette's numeric HSL offsets without evaluating arbitrary CSS.
     return (result + value.slice(cursor)).replace(
+      // Unitless arithmetic such as calc(23 * 0 + 248): only numbers and + - * are evaluated.
+      /calc\(\s*([-+]?(?:\d*\.)?\d+(?:\s+[-+*]\s+[-+]?(?:\d*\.)?\d+)+)\s*\)/g,
+      (_expression, body: string) => {
+        const tokens = body.trim().split(/\s+/);
+        const terms: number[] = [Number(tokens[0])];
+        for (let index = 1; index < tokens.length; index += 2) {
+          const operand = Number(tokens[index + 1]);
+          if (tokens[index] === '*') terms[terms.length - 1] *= operand;
+          else terms.push(tokens[index] === '+' ? operand : -operand);
+        }
+        return `${Number(terms.reduce((sum, term) => sum + term, 0).toFixed(6))}`;
+      }
+    ).replace(
       /calc\(\s*([-+]?(?:\d*\.)?\d+)(%?)\s+([+-])\s+([-+]?(?:\d*\.)?\d+)(%?)\s*\)/g,
       (expression, left: string, leftUnit: string, operator: string, right: string, rightUnit: string) => {
         if (leftUnit !== rightUnit) return expression;

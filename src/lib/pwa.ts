@@ -2,7 +2,7 @@
 // the actual CSS background after hydration, including the selected skin.
 export const PWA_THEME_COLORS = {
   light: '#fbf9f7',
-  dark: '#2c2926'
+  dark: '#1f1f21'
 } as const;
 
 export const PWA_NAME = 'Soul星球';

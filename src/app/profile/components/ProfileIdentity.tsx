@@ -1,10 +1,11 @@
 'use client';
 
 import { Popover } from '@/components/ui/popover';
+import { Dropdown } from '@/components/ui/dropdown';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { CameraOutlined, CheckOutlined, CloseOutlined, EditOutlined, LoadingOutlined, PictureOutlined, PlusOutlined } from '@ant-design/icons';
+import { CameraOutlined, CheckOutlined, CloseOutlined, EditOutlined, LoadingOutlined, PictureOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 
 import Image from 'next/image';
 import { useRef, useState } from 'react';
@@ -139,18 +140,18 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
           <ImagePreview images={[{ id: 'avatar', url: getProfileAvatar(profile), name: `${profile.name}的头像` }]} imageId="avatar" className="relative h-full w-full" title="头像">
             <Image src={getProfileAvatar(profile)} alt={`${profile.name}的头像`} fill sizes="120px" priority unoptimized className="profile-avatar-image" />
           </ImagePreview>
-          {canEdit && <Popover
-            trigger="click"
+          {canEdit && <Dropdown
             placement="bottomLeft"
+            aria-label="头像操作"
             open={appearance === 'avatar'}
             onOpenChange={(open) => setAppearance(open ? 'avatar' : null)}
-            content={<div className="profile-avatar-options">
-              <Button variant="ghost" type="button" disabled={busy} className="profile-media-option" onClick={() => avatarInput.current?.click()}><CameraOutlined />上传新头像</Button>
-              <Button variant="ghost" type="button" disabled={busy || !profile.avatarUrl} className="profile-media-option" onClick={() => void save({ avatarUrl: '' })}>恢复默认头像</Button>
-            </div>}
+            items={[
+              { key: 'upload', icon: <CameraOutlined />, label: '上传新头像', disabled: busy, onClick: () => avatarInput.current?.click() },
+              { key: 'reset', icon: <UndoOutlined />, label: '恢复默认头像', disabled: busy || !profile.avatarUrl, onClick: () => void save({ avatarUrl: '' }) }
+            ]}
           >
             <Button variant="outline" iconOnly type="button" className="profile-avatar-edit" disabled={controlsDisabled} aria-label="更换头像" title="更换头像"><CameraOutlined /></Button>
-          </Popover>}
+          </Dropdown>}
         </div>
         <div className="profile-name-block">
           {editing === 'name' ? fieldEditor('name', '个人名称') : <div className="profile-name-line">
