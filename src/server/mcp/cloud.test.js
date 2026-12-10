@@ -45,6 +45,7 @@ test('云传保留图文与多附件，生成可查看密码和安全文件链�
   assert.equal(result.text, text);
   assert.equal(result.expiresAt, '2026-11-04T10:00:00.000Z');
   assert.equal(result.viewUrl, 'https://neon.example/cloud?pwd=ab12');
+  assert.equal(result.copyText, '云传查看密码：ab12\n链接：https://neon.example/cloud?pwd=ab12');
   assert.equal(result.files.length, 2);
   assert.match(result.files[0].url, /^https:\/\/neon\.example\/api\/cloud\/file\/[a-f0-9]{24}$/);
   assert.equal(result.files[1].relativePath, '文档/资料.txt');
@@ -215,7 +216,8 @@ test('广场沿用仓库上传和有效期，并仅返回公开字段', async t 
   const result = await f.publishPlaza({ text: '公开图文', files: [{ name: '图片.png', mimeType: 'image/png', buffer: Buffer.from('png') }] });
   assert.equal(called, true);
   assert.equal(result.expiresAt, '2026-10-30T10:00:00.000Z');
-  assert.equal(result.viewUrl, `https://neon.example/cloud/plaza/${id}`);
+  assert.equal(result.viewUrl, `https://neon.example/cloud?tab=plaza&id=${id}`);
+  assert.equal(result.copyText, result.viewUrl);
   assert.equal(result.files[0].url, `https://neon.example/api/cloud/plaza/file/${id}`);
   for (const secret of ['password', 'authorId', 'clientId', 'deleteToken', 'storagePath']) assert.equal(JSON.stringify(result).includes(secret), false);
 });

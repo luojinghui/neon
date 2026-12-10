@@ -11,7 +11,7 @@ const { readMcpConfig } = require('./settings');
 const UUID = '11111111-1111-4111-8111-111111111111';
 const OTHER_UUID = '22222222-2222-4222-8222-222222222222';
 const file = { id: 'file1', name: 'notes.txt', mimeType: 'text/plain', size: 5, url: 'https://neon.example/api/file1', relativePath: 'notes.txt', type: 'file' };
-const cloud = { messageId: 'cloud1', password: 'abcd', text: '正文', files: [file], expiresAt: '2026-11-01T00:00:00.000Z', viewUrl: 'https://neon.example/cloud?pwd=abcd' };
+const cloud = { messageId: 'cloud1', password: 'abcd', text: '正文', files: [file], expiresAt: '2026-11-01T00:00:00.000Z', viewUrl: 'https://neon.example/cloud?pwd=abcd', copyText: '云传查看密码：abcd\n链接：https://neon.example/cloud?pwd=abcd' };
 
 async function fixture(t) {
   const calls = [];
@@ -34,7 +34,7 @@ async function fixture(t) {
     },
     momentService: { async publishMoment(input) {
       calls.push(input);
-      return { id: 'moment1', text: input.text, media: [], attachments: [file], author: { userId: 'public1', name: '作者' }, createdAt: '2026-10-28T00:00:00.000Z', viewUrl: 'https://neon.example/moments?moment=moment1', apiUrl: 'https://neon.example/api/moments/moment1' };
+      return { id: 'moment1', text: input.text, media: [], attachments: [file], author: { userId: 'public1', name: '作者' }, createdAt: '2026-10-28T00:00:00.000Z', viewUrl: 'https://neon.example/moments/moment1', copyText: 'https://neon.example/moments/moment1', apiUrl: 'https://neon.example/api/moments/moment1' };
     } }
   };
   const app = express();
@@ -77,6 +77,7 @@ test('真实 HTTP 客户端发现四工具并执行图文发布、密码查询�
     assert.notEqual(result.isError, true);
     assert.equal(calls.at(-1).files[0].buffer.toString(), 'hello');
     assert.ok(result.structuredContent.viewUrl);
+    assert.ok(result.structuredContent.copyText.includes(result.structuredContent.viewUrl));
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   }
   const read = await connection.callTool({ name: 'read_cloud', arguments: { password: 'ABCD', includeFileContent: true } });

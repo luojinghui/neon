@@ -62,7 +62,9 @@ function createCloudService(options = {}) {
     expiresAt: new Date(record.expireAt).toISOString(),
     text: record.content || '',
     files: publicFiles(record.files),
-    viewUrl: url(`/cloud?pwd=${encodeURIComponent(record.password)}`)
+    viewUrl: url(`/cloud?pwd=${encodeURIComponent(record.password)}`),
+    // 与网站「复制链接」一致，供 AI 原样交给用户复制。
+    copyText: `云传查看密码：${record.password}\n链接：${url(`/cloud?pwd=${encodeURIComponent(record.password)}`)}`
   });
 
   async function publishCloud(input) {
@@ -189,12 +191,15 @@ function createCloudService(options = {}) {
       arrayBuffer: async () => file.buffer
     }));
     const item = await plazaRepository.create(text, uploads, files.map(file => file.relativePath || file.name));
+    // 与网站广场卡片「复制链接」使用同一规范地址。
+    const viewUrl = url(`/cloud?tab=plaza&id=${encodeURIComponent(item.messageId)}`);
     return {
       messageId: item.messageId,
       expiresAt: new Date(item.expireAt).toISOString(),
       text: item.content || '',
       files: publicFiles(item.files, true),
-      viewUrl: url(`/cloud/plaza/${encodeURIComponent(item.messageId)}`)
+      viewUrl,
+      copyText: viewUrl
     };
   }
 

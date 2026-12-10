@@ -23,6 +23,7 @@ function createMomentService(options = {}) {
         else files.push(file);
       }
       const moment = await repository.createMoment({ ownerUuid, text: input.text }, { media, files });
+      const viewUrl = absolute(`/moments/${moment.id}`);
       return {
         id: moment.id,
         text: moment.text,
@@ -30,7 +31,9 @@ function createMomentService(options = {}) {
         attachments: moment.attachments.map((file) => ({ ...file, url: absolute(file.url) })),
         author: { userId: profile.userId, name: profile.name },
         createdAt: moment.createdAt,
-        viewUrl: absolute(`/moments/${moment.id}`),
+        viewUrl,
+        // 与星河「复制链接」一致。
+        copyText: viewUrl,
         apiUrl: absolute(`/api/moments/${moment.id}`)
       };
     }

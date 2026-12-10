@@ -35,4 +35,4 @@ $ pnpm build
 
 ## MCP
 
-- 用户只需个人中心 UUID，配置 `https://luojh.com/mcp` 即可使用四个工具，见 [MCP 集成指南](public/mcp-integration.md)；网站部署说明见 [MCP 接入与部署](docs/mcp.md)。
+- 用户只需个人中心 UUID，配置 `https://luojh.com/mcp` 即可使用云传、广场、星河四个工具，发布后返回可复制链接，见 [MCP 集成指南](public/mcp.md)；网站部署说明见 [MCP 接入与部署](docs/mcp.md)。

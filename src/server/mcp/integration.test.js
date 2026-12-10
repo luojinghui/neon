@@ -134,7 +134,8 @@ integration('只配置 UUID 的真实 HTTP MCP 客户端完成四工具图文附
   assert.equal(moment.author.userId, profile.userId);
   assert.equal(moment.media.length, 1);
   assert.equal(moment.attachments.length, 1);
-  assert.equal(new URL(moment.viewUrl).searchParams.get('moment'), moment.id);
+  assert.equal(new URL(moment.viewUrl).pathname, `/moments/${moment.id}`);
+  assert.equal(moment.copyText, moment.viewUrl);
   const reloaded = new MomentRepository({ dataFile: moments.dataFile, uploadDirectory: moments.uploadDirectory });
   assert.equal(reloaded.getMoment(moment.id).ownerUuid, ownerUuid);
   const attachment = reloaded.getFileAttachment(moment.id, moment.attachments[0].id);
