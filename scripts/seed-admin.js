@@ -78,7 +78,7 @@ async function main() {
         sessionExpiresAt: null
       }
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
   const databaseName = mongoose.connection.db?.databaseName || 'unknown';
   console.log(`Admin ${admin.username} is ready in ${databaseName}.`);

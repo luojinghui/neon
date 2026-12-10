@@ -118,7 +118,7 @@ class PlazaRepository {
 
   async remove(messageId) {
     if (!ID_PATTERN.test(messageId)) throw new PlazaError('分享链接无效');
-    const record = await this.model.findOneAndUpdate({ messageId, deletedAt: null }, { $set: { deletedAt: new Date(this.now()) } }, { new: true }).lean();
+    const record = await this.model.findOneAndUpdate({ messageId, deletedAt: null }, { $set: { deletedAt: new Date(this.now()) } }, { returnDocument: 'after' }).lean();
     if (record) {
       // A failed physical deletion must not make the card visible again. The cleaner retries it.
       await this.purge(record).catch(error => console.error('Plaza file cleanup will retry:', error.code || error.message));
