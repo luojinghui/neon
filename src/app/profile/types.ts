@@ -41,7 +41,13 @@ export function getBannerPreset(id: string) {
   return BANNER_PRESETS.find((preset) => preset.id === id) || BANNER_PRESETS[0];
 }
 
+const DEFAULT_AVATAR_STYLE = 'croodles';
+const DEFAULT_AVATAR_BACKGROUNDS = 'ffd6e0,ffe9b8,d4f4dd,d6e9ff,e8dcff';
+
+export function getDefaultAvatar(seed: string): string {
+  return `https://api.dicebear.com/9.x/${DEFAULT_AVATAR_STYLE}/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${DEFAULT_AVATAR_BACKGROUNDS}`;
+}
+
 export function getProfileAvatar(profile: Pick<PublicProfile, 'avatarUrl' | 'publicKey' | 'userId'>): string {
-  if (profile.avatarUrl) return profile.avatarUrl;
-  return `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(profile.publicKey || profile.userId)}`;
+  return profile.avatarUrl || getDefaultAvatar(profile.publicKey || profile.userId);
 }
