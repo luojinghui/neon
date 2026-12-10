@@ -912,7 +912,6 @@ export function PoolTable({
           <div
             className={styles.fineWheel}
             role="slider"
-            tabIndex={0}
             aria-label="微调瞄准"
             aria-valuemin={-180}
             aria-valuemax={180}
@@ -939,7 +938,6 @@ export function PoolTable({
             data-pulling={pulling || charging || undefined}
             data-level={pullPower > 0 ? powerLevel : undefined}
             role="slider"
-            tabIndex={0}
             aria-label="蓄力拉杆"
             aria-valuemin={0}
             aria-valuemax={100}

@@ -256,7 +256,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
   const handleStart = useCallback(() => {
     setNewBest(false);
     engineRef.current?.start();
-    canvasRef.current?.focus({ preventScroll: true });
+    (document.activeElement as HTMLElement | null)?.blur();
     syncSnapshot();
   }, [syncSnapshot]);
 
@@ -442,7 +442,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
           onPointerUp={onCanvasPointerUp}
           onPointerCancel={onCanvasPointerUp}
           onLostPointerCapture={onCanvasPointerUp}
-          tabIndex={0} aria-label="双轨跃迁，轻点换轨，滑动冲刺。空格换轨，Shift 冲刺。"
+          aria-label="双轨跃迁，轻点换轨，滑动冲刺。空格换轨，Shift 冲刺。"
           onContextMenu={(e) => e.preventDefault()}
         />
 

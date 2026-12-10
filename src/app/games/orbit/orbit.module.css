@@ -281,7 +281,6 @@
 .stageWrap { width: 100%; min-width: 0; height: var(--game-height, min(68dvh, 38rem)); aspect-ratio: auto; }
 .energy { position: absolute; bottom: .8rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .4rem; color: hsl(var(--primary)); pointer-events: none; }
 .energy progress { width: 5rem; height: .45rem; accent-color: hsl(var(--primary)); }
-.canvas:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -3px; }
 @media (max-width: 640px), (pointer: coarse) and (max-height: 640px) {
   .stageWrap { border-radius: 0; }
   .hud, .hudStats { gap: .25rem; }

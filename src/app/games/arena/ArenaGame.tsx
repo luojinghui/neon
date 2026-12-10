@@ -265,7 +265,7 @@ export function ArenaGame({
     joystickRef.current.moveX = 0;
     joystickRef.current.moveY = 0;
     engine.start();
-    canvasRef.current?.focus({ preventScroll: true });
+    (document.activeElement as HTMLElement | null)?.blur();
     syncSnapshot();
   }, [syncSnapshot]);
 
@@ -676,7 +676,7 @@ export function ArenaGame({
           onPointerDown={onCanvasPointerDown}
           onPointerMove={onCanvasPointerMove}
           onPointerUp={onCanvasPointerUp}
-          tabIndex={0} aria-label="霓虹特工战场"
+          aria-label="霓虹特工战场"
           onLostPointerCapture={onCanvasPointerUp}
           onPointerCancel={onCanvasPointerUp}
           onPointerLeave={onCanvasPointerLeave}

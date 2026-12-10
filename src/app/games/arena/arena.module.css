@@ -282,7 +282,6 @@
 .hudRight { background: hsl(var(--surface)); border-radius: var(--radius-md); pointer-events: auto; }
 .desktopBar { position: absolute; bottom: .5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 98%; }
 .overlayCard { max-height: 100%; overflow: auto; }
-.canvas:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -3px; }
 @media (max-width: 640px), (pointer: coarse) {
   .desktopBar { display: none; }
   .touchControls { display: block; }
