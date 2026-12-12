@@ -25,6 +25,7 @@ type Props = {
 
 export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props) {
   const [editing, setEditing] = useState<EditableField | null>(null);
+  const [showEdits, setShowEdits] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -111,7 +112,7 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
     </form>
   );
 
-  return <>
+  return <div className="profile-header" data-show-edits={showEdits}>
     <div className="profile-cover">
       <ProfileBannerView banner={profile.banner} className="h-full" />
       {canEdit && <Popover
@@ -124,7 +125,7 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
           <p>选一种心情，装点你的主页</p>
           <div className="profile-cover-presets">
             {BANNER_PRESETS.map((preset) => <Button variant="ghost" key={preset.id} type="button" disabled={busy} aria-label={`使用${preset.label}背景`} aria-pressed={profile.banner.type === 'preset' && profile.banner.value === preset.id} onClick={() => void save({ banner: { type: 'preset', value: preset.id } })}>
-              <span className={`bg-gradient-to-br ${preset.className}`} />{preset.label}
+              <ProfileBannerView banner={{ type: 'preset', value: preset.id }} />{preset.label}
             </Button>)}
           </div>
           <Button variant="ghost" type="button" className="profile-media-option" disabled={busy} onClick={() => bannerInput.current?.click()}><PictureOutlined />上传自己的封面</Button>
@@ -162,6 +163,11 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
           {editing === 'userId' ? fieldEditor('userId', '专属 ID') : <div className="profile-handle"><span>@{profile.userId}</span>{editButton('userId', '编辑专属 ID')}</div>}
         </div>
         <div className="profile-primary-action">
+          {canEdit && <Button variant="ghost" iconOnly className="profile-toggle-edits"
+            aria-label="编辑资料" aria-pressed={showEdits} disabled={controlsDisabled}
+            onClick={() => setShowEdits(!showEdits)}>
+            {showEdits ? <CheckOutlined /> : <EditOutlined />}
+          </Button>}
           {canEdit && <Button variant="primary" type="button" className="profile-compose" onClick={onCompose}><PlusOutlined />写星河</Button>}
           {!isOwner && !profile.isSystem && <ContactActions key={profile.publicKey} contact={profile} />}
         </div>
@@ -181,5 +187,5 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
       <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => void upload(event.target.files?.[0], 'avatar')} />
       <input ref={bannerInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => void upload(event.target.files?.[0], 'banner')} />
     </>}
-  </>;
+  </div>;
 }

@@ -5,7 +5,7 @@ import { Icon } from '@/components/ui/icon';
 import { Tabs } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { buttonClassName } from '@/components/ui/button-styles';
-import { CheckOutlined, CopyOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -48,7 +48,6 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [activeSection, setActiveSection] = useState<'profile' | 'moments' | 'messages' | 'friends'>(() => resolveProfileSection(requestedSection, false));
   const unread = useSocialStore(countUnread);
   const friendCount = useSocialStore((state) => state.favorites.length);
@@ -104,14 +103,6 @@ export default function ProfilePage() {
     };
   }, [publicKey, returnTo, router, userId, requestedSection]);
 
-  const copyProfileLink = async () => {
-    if (!profile) return;
-    const url = new URL(createProfileHref(profile.userId, { publicKey: profile.publicKey }), window.location.origin).href;
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
-
   const ownerUserId = profile?.userId;
   const loadMoments = useCallback(async () => {
     if (!ownerUserId || momentsInFlight.current) return;
@@ -153,16 +144,6 @@ export default function ProfilePage() {
         right={
           <div className="flex items-center gap-2">
             <ProfileShortcut returnTo={returnTo} />
-            {profile && !loading && (
-              <Button variant="outline" iconOnly
-                type="button"
-                onClick={() => void copyProfileLink()}
-                aria-label={copied ? '个人主页链接已复制' : '复制个人主页链接'}
-                title={copied ? '已复制' : '分享个人主页'}
-              >
-                {copied ? <CheckOutlined className="text-success" /> : <CopyOutlined />}
-              </Button>
-            )}
             <ThemeToggle />
           </div>
         }

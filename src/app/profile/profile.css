@@ -73,3 +73,24 @@
   .profile-details { grid-template-columns: 1fr; gap: 20px; padding-top: 22px; }
   .profile-footnote { margin-top: 19px; }
 }
+
+.profile-toggle-edits { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .profile-header :is(.profile-cover-edit, .profile-avatar-edit, .profile-edit-trigger) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .profile-header .profile-cover:hover .profile-cover-edit,
+  .profile-header .profile-avatar:hover .profile-avatar-edit,
+  .profile-header :is(.profile-name-line, .profile-handle, .profile-bio-display):hover .profile-edit-trigger,
+  .profile-header :is(.profile-cover-edit, .profile-avatar-edit, .profile-edit-trigger):is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .profile-toggle-edits { display: inline-flex; margin-right: 6px; }
+  .profile-header[data-show-edits="false"] :is(.profile-cover-edit, .profile-avatar-edit, .profile-edit-trigger) {
+    display: none;
+  }
+}
