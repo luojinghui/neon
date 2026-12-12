@@ -12,7 +12,7 @@ const view = (p) => p.locator('[data-cloud-view=relay]');
 const wait = (p, text) => view(p).getByText(text, { exact: false }).first().waitFor({ timeout: 25000 });
 const write = async (p, text) => {
   await p.getByRole('textbox', { name: '接力内容' }).fill(text);
-  await button(p, '共享').click();
+  await button(p, '发送').click();
 };
 const errors = [];
 (async () => {
@@ -69,6 +69,11 @@ const errors = [];
     await wait(a, '本机 · 工作电脑');
     const b = await device(390, true);
     await Promise.all([a, b].map((p) => wait(p, '已直连 1 / 1')));
+    const devices = view(b).getByRole('button', { name: /连接设备/ });
+    assert.equal(await devices.getAttribute('aria-expanded'), 'false');
+    assert(await view(a).getByText('暂无共享内容').isVisible());
+    assert(await button(b, '发送').isDisabled());
+    await devices.press('Enter');
     await wait(b, '工作电脑');
     await view(b)
       .getByRole('button', { name: /修改本机名称/ })
@@ -76,6 +81,10 @@ const errors = [];
     await b.getByRole('textbox', { name: '本机名称' }).fill('随身手机');
     await button(b, '保存').click();
     await wait(a, '随身手机');
+    await b.getByRole('dialog').waitFor({ state: 'detached' });
+    await shot(b, 'room-devices');
+    await devices.click();
+    assert.equal(await devices.getAttribute('aria-expanded'), 'false');
     await write(a, 'history before join');
     await wait(b, 'history before join');
     const c = await device(320);
@@ -138,10 +147,44 @@ const errors = [];
     await shot(c, 'preview');
     await c.keyboard.press('Escape');
     await c.locator('dialog').waitFor({ state: 'detached' });
+    for (const p of pages) {
+      const rows = await view(p)
+        .getByRole('article')
+        .evaluateAll((items) => items.map((e) => e.getBoundingClientRect().top));
+      assert(rows.length >= 7 && rows.every((y, i) => !i || y > rows[i - 1]), 'History must remain a single ordered list');
+      const panel = await view(p).getByRole('region', { name: '局域网接力' }).boundingBox();
+      const sender = await view(p).getByRole('region', { name: '发送内容' }).boundingBox();
+      assert(p === a ? panel.x + panel.width <= sender.x && Math.abs(panel.y - sender.y) < 1 : panel.y + panel.height <= sender.y);
+    }
     await shot(a, 'room');
     await shot(b, 'room-mobile');
     await shot(c, 'room-narrow');
-    assert(Math.abs((await button(c, '共享').boundingBox()).y - (await button(c, '文件').boundingBox()).y) < 5);
+    assert(Math.abs((await button(c, '发送').boundingBox()).y - (await button(c, '文件').boundingBox()).y) < 5);
+    const original = view(a).getByRole('article').filter({ hasText: 'history before join' });
+    await button(original, '更多操作').click();
+    await a.getByRole('menuitem', { name: '置顶', exact: true }).click();
+    await view(c).getByRole('article').first().getByText('history before join').waitFor();
+    await button(original, '更多操作').click();
+    await a.getByRole('menuitem', { name: '移除', exact: true }).click();
+    await view(c).getByText('history before join').waitFor({ state: 'detached' });
+    const longName = '很长的文件名称'.repeat(12) + '.txt';
+    await view(a)
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: Buffer.from('example') });
+    await wait(c, longName);
+    await write(b, 'https://example.com/' + 'a'.repeat(150));
+    await wait(c, 'a'.repeat(150));
+    const longLink = view(c).getByRole('link', { name: 'https://example.com/' + 'a'.repeat(150) });
+    assert.equal(await longLink.getAttribute('href'), 'https://example.com/' + 'a'.repeat(150));
+    assert((await longLink.boundingBox()).height < 32);
+    assert((await view(c).getByText(longName).boundingBox()).height < 50);
+    await shot(c, 'long-content');
+    assert(
+      await view(c)
+        .getByRole('article')
+        .evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1))
+    );
     await a.close();
     await wait(c, '已直连 1 / 1');
     await write(b, 'still connected');

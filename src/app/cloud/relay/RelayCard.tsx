@@ -1,7 +1,8 @@
+import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { Dropdown } from '@/components/ui/dropdown';
+import { splitTextLinks } from '../components/textLinks';
 import LinkifiedText from '../components/LinkifiedText';
 import { isImage, type Entry, type RelayMesh } from './mesh';
 import styles from './relay.module.css';
@@ -30,13 +31,69 @@ export function RelayCard({ item, mesh, own, copy, edit }: Props) {
   const source = mesh.room?.members.find((member) => member.id === item.by)?.name || item.name;
   const preview = () => mesh.download(item, true);
 
+  const url = useMemo(() => {
+    if (!text || /\s/.test(text.trim())) return;
+    const parts = splitTextLinks(text.trim());
+    return parts.length === 1 ? parts[0].href : undefined;
+  }, [text]);
+  const kind = file ? 'file' : url ? 'link' : 'file-text';
+
   return (
-    <Card padding="sm" bodyClassName={styles.item}>
-      <div className={styles.line}>
-        {item.pin && <span className={styles.pin}>置顶</span>}
-        <span className={styles.truncate}>{own ? '本机' : source}</span>
-        <time dateTime={new Date(item.time).toISOString()}>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>
-        <div className={styles.end} />
+    <article className={styles.item}>
+      {image ? (
+        <div className={styles.thumbnail}>
+          <Button
+            variant="ghost"
+            data-ui-surface
+            aria-label={'预览图片：' + file.file}
+            aria-haspopup="dialog"
+            disabled={!available || (!!transfer && !transfer.paused)}
+            onClick={preview}
+          >
+            {file.thumbnail ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={file.thumbnail} alt="" loading="lazy" />
+            ) : (
+              <Icon name="eye" size="lg" />
+            )}
+          </Button>
+        </div>
+      ) : (
+        <span className={styles.tile} data-kind={kind}>
+          <Icon name={kind} size="lg" />
+        </span>
+      )}
+      <div className={styles.details}>
+        {file ? (
+          <div className={styles.filename} title={file.file} data-selectable>
+            {file.file}
+          </div>
+        ) : text ? (
+          <div className={styles.value} data-url={url ? '' : undefined} data-selectable>
+            {url ? (
+              <a href={url} target="_blank" rel="noopener noreferrer" title={text}>
+                {text}
+              </a>
+            ) : (
+              <LinkifiedText text={text} />
+            )}
+          </div>
+        ) : (
+          <span className={styles.status}>{available ? '同步中…' : '等待源设备连接'}</span>
+        )}
+        <div className={styles.meta}>
+          {item.pin && <span className={styles.pin}>置顶</span>}
+          {file && <span>{sizeLabel(file.size)}</span>}
+          <span className={styles.truncate}>{own ? '本机' : source}</span>
+          <time dateTime={new Date(item.time).toISOString()}>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>
+        </div>
+        {file && (!available || transfer) && (
+          <div role="status" className={styles.progress}>
+            {!available ? '源设备离线' : transfer && (transfer.paused ? '已暂停 ' : '接收中 ') + Math.floor((100 * transfer.offset) / (file.size || 1)) + '%'}
+          </div>
+        )}
+      </div>
+      <div className={styles.controls}>
         {file ? (
           <Button
             size="sm"
@@ -59,47 +116,6 @@ export function RelayCard({ item, mesh, own, copy, edit }: Props) {
           <Button size="sm" variant="ghost" aria-label="更多操作" icon={<Icon name="ellipsis" />} />
         </Dropdown>
       </div>
-      {file ? (
-        <div className={styles.file}>
-          {image ? (
-            <div className={styles.thumbnail}>
-              <Button
-                variant="ghost"
-                data-ui-surface
-                aria-label={'预览图片：' + file.file}
-                aria-haspopup="dialog"
-                disabled={!available || (!!transfer && !transfer.paused)}
-                onClick={preview}
-              >
-                {file.thumbnail ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={file.thumbnail} alt="" loading="lazy" />
-                ) : (
-                  <Icon name="eye" size="lg" />
-                )}
-              </Button>
-            </div>
-          ) : (
-            <span className={styles.tile}>
-              <Icon name="file" size="lg" />
-            </span>
-          )}
-          <div className={styles.details}>
-            <div data-selectable>{file.file}</div>
-            <div className={styles.status}>
-              {sizeLabel(file.size)}
-              {!available && ' · 源设备离线'}
-              {transfer && ' · ' + (transfer.paused ? '已暂停 ' : '') + Math.floor((100 * transfer.offset) / (file.size || 1)) + '%'}
-            </div>
-          </div>
-        </div>
-      ) : text ? (
-        <div className={styles.value} data-selectable>
-          <LinkifiedText text={text} />
-        </div>
-      ) : (
-        <span className={styles.status}>{available ? '同步中…' : '等待源设备连接'}</span>
-      )}
-    </Card>
+    </article>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useId, useEffect, useReducer, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -70,6 +70,8 @@ function RelayPanel() {
   const [searching, setSearching] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
   const [code, setCode] = useState('');
+  const devicesId = useId();
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('正在连接…');
@@ -86,6 +88,7 @@ function RelayPanel() {
     const stopProbes = watchLocalPeers(socket);
     const clear = () => {
       mesh.close();
+      setExpanded(false);
       setDraft('');
       setPanel(null);
       setCode('');
@@ -99,6 +102,7 @@ function RelayPanel() {
     });
     socket.on('room', (next: Room | null) => {
       if (next?.id !== mesh.room?.id) {
+        setExpanded(false);
         setPanel((current) => (current === 'rename' ? current : null));
         setDraft('');
         setCode('');
@@ -205,6 +209,9 @@ function RelayPanel() {
     if (code.length === 6 && !status) socket.emit('join', code);
   }
 
+  const failed = others.some((member) => mesh.links.get(member.id)?.state === 'failed');
+  const mode = room?.local ? '局域网接力' : '私密接力';
+  const summary = failed ? '连接异常' : !others.length ? mode : direct < others.length ? '连接中' : `${room?.local ? '局域网' : '私密'} · ${direct} 台`;
   const identityButton = (
     <Button
       variant="ghost"
@@ -221,7 +228,7 @@ function RelayPanel() {
   );
 
   return (
-    <div className={styles.relay}>
+    <div className={room ? styles.workspace : styles.relay}>
       {!room ? (
         <Card as="section" bodyClassName={styles.lobby}>
           <div className={styles.art} aria-hidden />
@@ -263,151 +270,181 @@ function RelayPanel() {
         </Card>
       ) : (
         <>
-          <Card as="section" bodyClassName={styles.room}>
+          <Card as="section" bodyClassName={styles.room} aria-label={mode}>
             <div className={styles.banner}>
-              <h1>{room.local ? '局域网接力' : '私密接力'}</h1>
-              <Button variant="ghost" size="sm" aria-label="复制配对码" onClick={() => copy(room.code)}>
-                配对码 <b className={styles.code}>{room.code}</b>
-                <Icon name="copy" size="sm" />
-              </Button>
+              <h1>{mode}</h1>
+              <span className={styles.toggle}>
+                <Button variant="ghost" size="sm" aria-controls={devicesId} aria-expanded={expanded} aria-label={`连接设备，${summary}`} onClick={() => setExpanded(!expanded)}>
+                  <span className={styles.dot} data-state={failed ? 'failed' : direct ? 'ready' : 'pending'} />
+                  {summary}
+                  <Icon name="down" size="sm" className={expanded ? styles.up : undefined} />
+                </Button>
+              </span>
+              <div className={styles.art} aria-hidden />
+              <div className={styles.pairing}>
+                <Button variant="ghost" size="sm" aria-label="复制配对码" onClick={() => copy(room.code)}>
+                  <span className={styles.codeLabel}>配对码</span>
+                  <b className={styles.code}>{room.code}</b>
+                  <Icon name="copy" size="sm" />
+                </Button>
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
-                className={styles.end}
+                aria-label="退出"
+                title="退出接力"
+                icon={<Icon name="logout" />}
                 onClick={() => {
                   auto.current = false;
                   setSearching(false);
                   socket.emit('leave');
                 }}
-              >
-                退出
-              </Button>
+              />
             </div>
-            <div className={styles.members}>
+            <div id={devicesId} className={styles.members} data-expanded={expanded}>
               {identityButton}
               {others.map((m) => {
                 const state = mesh.links.get(m.id)?.state;
-                return state === 'failed' ? (
-                  <Button key={m.id} size="sm" icon={<Icon name="refresh" />} onClick={() => mesh.retry(m.id)}>
-                    <span className={styles.truncate}>{m.name}</span> 重试
-                  </Button>
-                ) : (
-                  <span key={m.id} className={styles.peer}>
+                return (
+                  <div key={m.id} className={styles.peer}>
                     {glyph(m)}
-                    <span className={styles.truncate}>{m.name}</span>
-                    {state === 'ready' ? <Icon name="check-circle" tone="success" label="已连接" /> : <Icon name="loading" label="连接中" />}
-                  </span>
+                    <span title={m.name} className={styles.truncate}>
+                      {m.name}
+                    </span>
+                    {state === 'failed' ? (
+                      <Button size="sm" icon={<Icon name="refresh" />} onClick={() => mesh.retry(m.id)}>
+                        重试
+                      </Button>
+                    ) : state === 'ready' ? (
+                      <span className={styles.dot} data-state="ready" role="img" aria-label="已连接" />
+                    ) : (
+                      <Icon name="loading" label="连接中" />
+                    )}
+                  </div>
                 );
               })}
-              <span className={others.length ? 'sr-only' : styles.status} role="status">
-                {others.length ? `已直连 ${direct} / ${others.length}` : room.local ? '等待同网设备' : '等待其他设备输入配对码'}
-              </span>
             </div>
-            <div
-              className={styles.composer}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (Array.from(e.dataTransfer.items).some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
-                  message.info('请用「文件夹」选择目录');
-                  return;
-                }
-                if (e.dataTransfer.files.length) void shareFiles(Array.from(e.dataTransfer.files));
-                else if (e.dataTransfer.getData('text/plain')) void mesh.publish(e.dataTransfer.getData('text/plain'));
-              }}
-            >
-              <Textarea
-                ref={editor}
-                aria-label="接力内容"
-                placeholder="输入文字、粘贴或拖入文件"
-                rows={2}
-                autoSize={{ minRows: 2, maxRows: 6 }}
-                size="lg"
-                variant="borderless"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-                onPaste={(e) => {
-                  const files = Array.from(e.clipboardData.files);
-                  const text = e.clipboardData.getData('text/plain');
-                  if (files.length) {
-                    e.preventDefault();
-                    void shareFiles(files);
-                  } else if (!draft && text.trim()) {
-                    e.preventDefault();
-                    void mesh.publish(text);
-                  }
-                }}
-              />
-              <div className={styles.line}>
-                <input
-                  hidden
-                  type="file"
-                  multiple
-                  ref={picker}
-                  onChange={(e) => {
-                    void shareFiles(Array.from(e.target.files || []));
-                    e.target.value = '';
-                  }}
-                />
-                <input
-                  hidden
-                  type="file"
-                  multiple
-                  ref={folder}
-                  {...{ webkitdirectory: '' }}
-                  onChange={(e) => {
-                    void shareFiles(Array.from(e.target.files || []), true);
-                    e.target.value = '';
-                  }}
-                />
-                <Button variant="ghost" size="sm" loading={busy} onClick={() => picker.current?.click()}>
-                  <span className={styles.toolIcon}>
-                    <Icon name="paperclip" />
-                  </span>
-                  文件
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    if (folder.current && 'webkitdirectory' in folder.current) folder.current.click();
-                    else message.info('请先压缩文件夹');
-                  }}
-                >
-                  文件夹
-                </Button>
-                <Button variant="ghost" size="sm" onClick={paste}>
-                  <span className={styles.toolIcon}>
-                    <Icon name="copy" />
-                  </span>
-                  粘贴发送
-                </Button>
-                <Button variant="primary" className={styles.end} disabled={!draft.trim()} onClick={submit}>
-                  共享
-                </Button>
-              </div>
-            </div>
+            <span className={others.length ? 'sr-only' : styles.waiting} role="status">
+              {others.length ? `已直连 ${direct} / ${others.length}` : room.local ? '等待同网设备' : '等待其他设备输入配对码'}
+            </span>
           </Card>
-          <div className={styles.feed} aria-live="polite">
-            {[...room.items]
-              .sort((a, b) => Number(b.pin) - Number(a.pin))
-              .map((item) => (
-                <RelayCard
-                  key={item.id}
-                  item={item}
-                  mesh={mesh}
-                  own={item.by === socket.id}
-                  copy={copy}
-                  edit={(props) => socket.emit('edit', { room: room.id, id: item.id, ...props })}
+          <div className={styles.sharing}>
+            <Card as="section" aria-label="发送内容" bodyClassName={styles.editor}>
+              <div
+                className={styles.composer}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (Array.from(e.dataTransfer.items).some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
+                    message.info('请用「文件夹」选择目录');
+                    return;
+                  }
+                  if (e.dataTransfer.files.length) void shareFiles(Array.from(e.dataTransfer.files));
+                  else if (e.dataTransfer.getData('text/plain')) void mesh.publish(e.dataTransfer.getData('text/plain'));
+                }}
+              >
+                <Textarea
+                  ref={editor}
+                  aria-label="接力内容"
+                  placeholder="输入文字或链接，拖入文件"
+                  rows={2}
+                  autoSize={{ minRows: 2, maxRows: 6 }}
+                  size="lg"
+                  variant="borderless"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      submit();
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const files = Array.from(e.clipboardData.files);
+                    const text = e.clipboardData.getData('text/plain');
+                    if (files.length) {
+                      e.preventDefault();
+                      void shareFiles(files);
+                    } else if (!draft && text.trim()) {
+                      e.preventDefault();
+                      void mesh.publish(text);
+                    }
+                  }}
                 />
-              ))}
+                <div className={styles.toolbar}>
+                  <input
+                    hidden
+                    type="file"
+                    multiple
+                    ref={picker}
+                    onChange={(e) => {
+                      void shareFiles(Array.from(e.target.files || []));
+                      e.target.value = '';
+                    }}
+                  />
+                  <input
+                    hidden
+                    type="file"
+                    multiple
+                    ref={folder}
+                    {...{ webkitdirectory: '' }}
+                    onChange={(e) => {
+                      void shareFiles(Array.from(e.target.files || []), true);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Button variant="ghost" size="sm" loading={busy} onClick={() => picker.current?.click()}>
+                    <span className={styles.toolIcon}>
+                      <Icon name="paperclip" />
+                    </span>
+                    文件
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      if (folder.current && 'webkitdirectory' in folder.current) folder.current.click();
+                      else message.info('请先压缩文件夹');
+                    }}
+                  >
+                    文件夹
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={paste}>
+                    <span className={styles.toolIcon}>
+                      <Icon name="copy" />
+                    </span>
+                    粘贴发送
+                  </Button>
+                  <Button variant="primary" className={styles.end} disabled={!draft.trim()} onClick={submit}>
+                    发送
+                  </Button>
+                </div>
+              </div>
+            </Card>
+            <Card as="section" aria-label="共享记录" bodyClassName={styles.history}>
+              <h2>共享记录{room.items.length > 0 && <span>{room.items.length}</span>}</h2>
+              <div aria-live="polite">
+                {!room.items.length && (
+                  <div className={styles.blank}>
+                    <Icon name="inbox" size={32} />
+                    暂无共享内容
+                  </div>
+                )}
+                {[...room.items]
+                  .sort((a, b) => Number(b.pin) - Number(a.pin))
+                  .map((item) => (
+                    <RelayCard
+                      key={item.id}
+                      item={item}
+                      mesh={mesh}
+                      own={item.by === socket.id}
+                      copy={copy}
+                      edit={(props) => socket.emit('edit', { room: room.id, id: item.id, ...props })}
+                    />
+                  ))}
+              </div>
+            </Card>
           </div>
           {mesh.preview && <ImageViewer images={[mesh.preview]} currentIndex={0} onSelect={() => {}} onClose={() => mesh.closePreview()} />}
         </>
