@@ -58,36 +58,66 @@ async function command(c, action, data, response = 'room', match) {
   return next;
 }
 
-test('nearby requires consent, same network and mutual visibility, trust is opt-in', async (t) => {
+async function probe(a, b) {
+  const pair = Promise.all([event(a, 'probe'), event(b, 'probe')]);
+  a.emit('discover', true);
+  b.emit('discover', true);
+  const [first, second] = await pair;
+  assert.equal(first.id, second.id);
+  assert.notEqual(first.token, second.token);
+  return [first, second];
+}
+
+test('local discovery joins after both peers exchange nonces, rename synchronizes, explicit leave stops discovery', async (t) => {
+  const { client } = await fixture(t);
+  const a = await client('a'),
+    b = await client('b'),
+    c = await client('c', '192.0.2.2');
+  const unexpected = [];
+  c.on('probe', () => unexpected.push('foreign probe'));
+  c.emit('discover', true);
+  const [first, second] = await probe(a, b);
+  const rooms = [];
+  a.on('room', (r) => rooms.push(r));
+  a.emit('probeSignal', first);
+  b.emit('probeSignal', first);
+  c.emit('probeSignal', second);
+  await command(b, 'join', '000000', 'notice');
+  assert.equal(rooms.length, 0);
+  const room = await command(a, 'probeSignal', second);
+  assert.equal(room.local, true);
+  assert.equal(room.members.length, 2);
+  const renamed = await command(b, 'rename', '   my\n phone   ', 'room', (r) => r.members.some((m) => m.name === 'my phone'));
+  assert.equal(renamed.id, room.id);
+  assert.match(await command(b, 'rename', '  ', 'notice'), /名称/);
+  await command(a, 'leave');
+  a.on('probe', () => unexpected.push('rejoined'));
+  const d = await client('d');
+  await command(d, 'discover', true, 'probe');
+  await command(a, 'join', '000000', 'notice');
+  assert.deepEqual(unexpected, []);
+});
+
+test('creating a code cancels pending local checks and prevents same-network access without the code', async (t) => {
   const { client } = await fixture(t);
   const a = await client('a'),
     b = await client('b');
-  await client('c', '192.0.2.2');
-  await client('d', undefined, { visible: false });
-  const nearby = await command(a, 'refresh', null, 'nearby');
-  assert.deepEqual(
-    nearby.map((m) => m.name),
-    ['b']
-  );
-  assert.equal(nearby[0].key, undefined);
-  assert.match(await command(a, 'group', [b.id], 'notice'), /信任/);
-  let invite = event(b, 'invite');
-  a.emit('pair', b.id);
-  const denied = event(a, 'notice', (text) => text.includes('拒绝'));
-  b.emit('answer', { token: (await invite).token, accept: false });
-  await denied;
-  invite = event(b, 'invite');
-  a.emit('pair', b.id);
-  const room = await command(b, 'answer', { token: (await invite).token, accept: true });
-  assert.equal(room.members.length, 2);
-  assert.ok(room.members.every((m) => !m.saved));
-  await command(a, 'trust', [room.members.find((m) => m.name === 'b').key]);
-  const mutual = await command(b, 'trust', [room.members.find((m) => m.name === 'a').key], 'room', (r) => r.members.some((m) => m.trusted));
-  assert.ok(mutual.members.find((m) => m.name === 'a').trusted);
-  await command(a, 'leave');
-  await command(b, 'leave');
-  const next = await command(a, 'group', [b.id]);
-  assert.notEqual(next.id, room.id);
+  const [first, second] = await probe(a, b);
+  const room = await command(a, 'create');
+  assert.equal(room.local, false);
+  let leaked = false;
+  a.on('probe', () => {
+    leaked = true;
+  });
+  b.on('room', () => {
+    leaked = true;
+  });
+  b.emit('probeSignal', first);
+  a.emit('probeSignal', second);
+  b.emit('discover', true);
+  assert.match(await command(b, 'join', '000000', 'notice'), /无效/);
+  assert.equal(leaked, false);
+  assert.equal((await command(b, 'join', room.code)).id, room.id);
 });
 
 test('shared code, scoped signaling and history survive creator leaving, last departure destroys room', async (t) => {
@@ -104,7 +134,7 @@ test('shared code, scoped signaling and history survive creator leaving, last de
   const received = [];
   b.on('signal', (data) => received.push(data));
   outside.emit('signal', { room: id, to: b.id, signal: { retry: true } });
-  await command(outside, 'refresh', null, 'nearby');
+  await command(outside, 'join', '000000', 'notice');
   const signal = event(b, 'signal', (data) => data.from === a.id);
   a.emit('signal', { room: id, to: b.id, signal: { retry: true } });
   await signal;
@@ -123,30 +153,27 @@ test('shared code, scoped signaling and history survive creator leaving, last de
   assert.match(await command(outside, 'join', code, 'notice'), /过期/);
 });
 
-test('expired codes cannot be used, losing discovery does not kick established members', async (t) => {
+test('expired codes are rejected, existing members stay connected and room size is limited', async (t) => {
   const { client, advance } = await fixture(t);
-  const a = await client('a'),
-    b = await client('b'),
-    c = await client('c');
+  const a = await client('a');
   const room = await command(a, 'create');
-  await command(b, 'join', room.code);
-  assert.deepEqual(await command(a, 'visible', false, 'nearby'), []);
+  for (const name of ['b', 'c', 'd', 'e', 'f']) await command(await client(name), 'join', room.code);
+  const outside = await client('outside');
+  assert.match(await command(outside, 'join', room.code, 'notice'), /已满/);
   advance(601000);
-  assert.match(await command(c, 'join', room.code, 'notice'), /过期/);
-  assert.equal((await command(b, 'trust', [])).members.length, 2);
+  assert.match(await command(outside, 'join', room.code, 'notice'), /过期/);
+  assert.equal((await command(a, 'rename', 'host', 'room', (r) => r.members[0].name === 'host')).members.length, 6);
 });
 
-test('pairing consent is bound to the original group and a room accepts at most six devices', async (t) => {
-  const { client } = await fixture(t);
-  const a = await client('a'),
-    b = await client('b'),
-    c = await client('c');
-  const { code } = await command(a, 'create');
-  const invite = event(b, 'invite');
-  a.emit('pair', b.id);
-  const { token } = await invite;
-  await command(c, 'join', code);
-  assert.match(await command(b, 'answer', { token, accept: true }, 'notice'), /失效/);
-  for (const name of ['d', 'e', 'f', 'g']) await command(await client(name), 'join', code);
-  assert.match(await command(b, 'join', code, 'notice'), /已满/);
+test('code attempts are limited across sockets on the same network', async (t) => {
+  const { client, advance } = await fixture(t);
+  const room = await command(await client('host'), 'create');
+  for (const name of ['one', 'two']) {
+    const peer = await client(name);
+    for (let i = 0; i < 5; i++) assert.match(await command(peer, 'join', '000000', 'notice'), /无效/);
+  }
+  const next = await client('next');
+  assert.match(await command(next, 'join', room.code, 'notice'), /次数/);
+  advance(61000);
+  assert.equal((await command(next, 'join', room.code)).id, room.id);
 });

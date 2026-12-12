@@ -1,3 +1,4 @@
+import { PageZoomGuard } from '@/components/PageZoomGuard';
 import type { Metadata, Viewport } from 'next';
 import { cn } from '@/utils/cn';
 import { Suspense } from 'react';
@@ -51,6 +52,7 @@ export default function RootLayout({
     <html lang="zh-CN" suppressHydrationWarning>
       <body suppressHydrationWarning className={cn('font-sans antialiased bg-background text-foreground')}>
         <script dangerouslySetInnerHTML={{ __html: skinBootScript }} />
+        <PageZoomGuard />
         <Suspense fallback={null}>
           <ClientThemeWrapper><SocialProvider /><PushNotifications />{children}</ClientThemeWrapper>
         </Suspense>

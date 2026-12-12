@@ -1,4 +1,4 @@
-const { randomInt, randomUUID, createHash } = require('node:crypto');
+const { randomInt, randomUUID } = require('node:crypto');
 const { isIP } = require('node:net');
 const { DEFAULT_STUN_URL } = require('../../constants/webrtc');
 
@@ -7,7 +7,7 @@ const CODE_TTL = 10 * 60_000;
 const ITEM_TTL = 24 * 60 * 60_000;
 const uuid = (value) => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 
-// A common egress is only a discovery hint. Never grant access based on it.
+// A common egress only selects candidates for the local WebRTC check.
 function network(socket) {
   let ip = socket.handshake.address.replace(/^::ffff:/, '');
   if (ip === '127.0.0.1' || ip === '::1') {
@@ -33,30 +33,48 @@ function mountRelay(io, now = Date.now) {
     .split(',')
     .map((x) => x.trim())
     .filter((x) => /^stuns?:\S+$/.test(x));
-  const visible = (a, b) => a !== b && a.net && a.net === b.net && a.visible && b.visible;
-  const trusted = (a, b) => a.trust.has(b.key) && b.trust.has(a.key);
-  const describe = (a, b) => ({
-    id: b.socket.id,
-    name: b.name,
-    kind: b.kind,
-    trusted: trusted(a, b),
-    saved: a.trust.has(b.key),
-    ...(a.room && a.room === b.room ? { key: b.key } : {})
-  });
-  function compatible(a, b) {
-    return trusted(a, b) && [...((a.room || b.room)?.members || [])].every((m) => trusted(m, a.room ? b : a));
-  }
-  function nearby(a) {
-    const list = [];
-    for (const b of clients.values()) {
-      if (!visible(a, b) || (a.room && a.room === b.room) || (a.room && b.room)) continue;
-      list.push({ ...describe(a, b), trusted: compatible(a, b), count: b.room?.members.size || 0 });
-      if (list.length >= 60) break;
+  const deviceName = (value) =>
+    typeof value === 'string'
+      ? value
+          .replace(/[\p{C}]/gu, '')
+          .trim()
+          .slice(0, 24)
+      : '';
+  const probes = new Map();
+
+  // A code-only room and members who joined by code never advertise access.
+  // Both peers must return the OTHER nonce, exchanged over a host-only channel.
+  function finish(probe) {
+    if (!probes.delete(probe.id)) return;
+    clearTimeout(probe.timer);
+    for (const peer of probe.peers) {
+      peer.probes.delete(probe);
+      peer.socket.emit('probeEnd', probe.id);
     }
-    a.socket.emit('nearby', list);
   }
-  function refresh(net) {
-    for (const p of clients.values()) if (net === p.net) nearby(p);
+  function stopLocal(p) {
+    p.local = false;
+    for (const probe of p.probes) finish(probe);
+  }
+  function discover(p) {
+    if (!p.net || p.room) return;
+    stopLocal(p);
+    p.local = true;
+    const tried = new Set();
+    for (const b of clients.values()) {
+      if (p === b || !b.local || p.net !== b.net || b.probes.size >= LIMIT || b.room?.members.size >= LIMIT) continue;
+      if (b.room && tried.has(b.room)) continue;
+      if (b.room) tried.add(b.room);
+      const probe = { id: randomUUID(), peers: [p, b], tokens: [randomUUID(), randomUUID()], verified: new Set() };
+      probe.timer = setTimeout(() => finish(probe), 10000);
+      probe.timer.unref();
+      probes.set(probe.id, probe);
+      probe.peers.forEach((peer, index) => {
+        peer.probes.add(probe);
+        peer.socket.emit('probe', { id: probe.id, token: probe.tokens[index], offer: index === 0 });
+      });
+      if (p.probes.size >= LIMIT) break;
+    }
   }
   function rotate(room) {
     let code;
@@ -75,46 +93,38 @@ function mountRelay(io, now = Date.now) {
       codes.delete(room.code);
       return;
     }
-    for (const a of members)
-      a.socket.emit('room', {
-        id: room.id,
-        code: room.code,
-        members: members.map((b) => describe(a, b)),
-        items: room.items
-      });
+    const snapshot = {
+      id: room.id,
+      code: room.code,
+      local: room.local,
+      members: members.map(({ socket, name, kind }) => ({ id: socket.id, name, kind })),
+      items: room.items
+    };
+    for (const a of members) a.socket.emit('room', snapshot);
   }
-  function join(room, additions) {
+  function join(room, additions, local = false) {
     if (additions.some((p) => p.room) || (room?.members.size || 0) + additions.length > LIMIT) return false;
     if (!room) {
-      room = { id: randomUUID(), members: new Set(), items: [] };
+      room = { id: randomUUID(), local, members: new Set(), items: [] };
       rotate(room);
     }
     for (const p of additions) {
       room.members.add(p);
       p.room = room;
-      p.invite = null;
+      if (!local) stopLocal(p);
     }
     sync(room);
-    for (const net of new Set([...room.members].map((p) => p.net))) refresh(net);
     return true;
   }
   function leave(p) {
+    stopLocal(p);
     const room = p.room;
-    p.invite = null;
     p.room = null;
     if (room) {
       room.members.delete(p);
       p.socket.emit('room', null);
       sync(room);
-      for (const net of new Set([...room.members].map((b) => b.net))) refresh(net);
     }
-    refresh(p.net);
-  }
-  // An invitation is only valid for the exact group that was shown at the time.
-  const groupKey = (p) => (p.room ? [p.room.id, ...[...p.room.members].map((m) => m.socket.id)].join(':') : null);
-  function pair(a, b) {
-    if (!visible(a, b) || (a.room && b.room)) return false;
-    return a.room ? join(a.room, [b]) : b.room ? join(b.room, [a]) : join(null, [a, b]);
   }
   ns.use((socket, next) => {
     const { origin, host } = socket.handshake.headers;
@@ -130,20 +140,14 @@ function mountRelay(io, now = Date.now) {
   });
   ns.on('connection', (socket) => {
     const auth = socket.handshake.auth;
-    const key = createHash('sha256').update(auth.secret).digest('hex');
     const p = {
       socket,
-      key,
       net: network(socket),
       room: null,
-      invite: null,
-      trust: new Set(),
-      name:
-        String(auth.name || '设备')
-          .replace(/[\p{C}]/gu, '')
-          .slice(0, 24) || '设备',
-      kind: ['phone', 'tablet'].includes(auth.kind) ? auth.kind : 'computer',
-      visible: auth.visible !== false
+      local: false,
+      probes: new Set(),
+      name: deviceName(auth.name) || '设备',
+      kind: ['phone', 'tablet'].includes(auth.kind) ? auth.kind : 'computer'
     };
     clients.set(socket.id, p);
     const warn = (reason) => socket.emit('notice', reason);
@@ -163,20 +167,47 @@ function mountRelay(io, now = Date.now) {
         handler(data);
       });
     }
-    function trust(list) {
-      p.trust = new Set(Array.isArray(list) ? list.slice(0, 40).filter((k) => typeof k === 'string' && /^[a-f0-9]{64}$/.test(k)) : []);
-    }
-    trust(auth.trust);
-    listen('trust', 20, (list) => {
-      trust(list);
+    listen('rename', 20, (value) => {
+      const name = deviceName(value);
+      if (!name) return warn('请输入本机名称');
+      p.name = name;
       sync(p.room);
-      refresh(p.net);
     });
-    listen('visible', 10, (on) => {
-      p.visible = on === true;
-      refresh(p.net);
+    listen('discover', 10, (enabled) => {
+      if (enabled === true) discover(p);
+      // A simultaneous automatic match must not override explicit code entry.
+      else if (p.local && p.room) leave(p);
+      else stopLocal(p);
     });
-    listen('refresh', 10, () => nearby(p));
+    listen('probeSignal', 150, (data) => {
+      const probe = probes.get(data?.id);
+      if (!probe || !p.probes.has(probe)) return;
+      const other = probe.peers.find((peer) => peer !== p);
+      if (typeof data.token === 'string') {
+        if (data.token !== probe.tokens[probe.peers.indexOf(other)]) return;
+        probe.verified.add(p);
+        if (probe.verified.size !== 2) return;
+        finish(probe);
+        if (p.room && other.room) return;
+        const room = p.room || other.room;
+        if (
+          !join(
+            room,
+            probe.peers.filter((peer) => !peer.room),
+            true
+          )
+        )
+          return warn('房间已满');
+        return;
+      }
+      if (JSON.stringify(data).length > 24000) return;
+      const { description, candidate } = data;
+      if (typeof description?.sdp === 'string' && description.sdp.length < 16000) {
+        other.socket.emit('probeSignal', { id: probe.id, description });
+      } else if (typeof candidate?.candidate === 'string' && candidate.candidate.length < 1000) {
+        other.socket.emit('probeSignal', { id: probe.id, candidate });
+      }
+    });
     listen('create', 5, () => {
       if (!p.room) join(null, [p]);
     });
@@ -196,43 +227,6 @@ function mountRelay(io, now = Date.now) {
         return warn('配对码无效或已过期');
       }
       if (!join(room, [p])) warn('房间已满，最多 6 台设备');
-    });
-    listen('pair', 8, (id) => {
-      const b = clients.get(id);
-      if (p.room && p.room === b?.room) return;
-      if (!b || !visible(p, b) || (p.room && b.room)) return warn('设备状态已变化，请刷新');
-      if (compatible(p, b)) {
-        if (!pair(p, b)) warn('房间已满');
-        return;
-      }
-      if (b.invite?.until > now()) return warn('对方正在处理连接请求');
-      const token = randomUUID();
-      b.invite = { id: socket.id, token, from: groupKey(p), to: groupKey(b), until: now() + 30_000 };
-      b.socket.emit('invite', { token, device: describe(b, p), count: p.room?.members.size || 0 });
-      socket.emit('waiting', b.socket.id);
-    });
-    listen('answer', 12, (data) => {
-      const ask = p.invite;
-      if (!ask || ask.token !== data?.token) return warn('请求已失效');
-      p.invite = null;
-      const a = clients.get(ask.id);
-      if (!a || ask.until <= now() || ask.from !== groupKey(a) || ask.to !== groupKey(p)) {
-        a?.socket.emit('notice', '设备状态有变化，请重新配对');
-        return warn('请求已失效');
-      }
-      if (data.accept !== true) return a.socket.emit('notice', '对方拒绝了配对');
-      if (!pair(a, p)) {
-        warn('配对失败，请刷新设备');
-        a.socket.emit('notice', '配对失败，请刷新设备');
-      }
-    });
-    listen('group', 6, (ids) => {
-      if (!Array.isArray(ids) || !ids.length || ids.length > LIMIT) return;
-      const targets = [...new Set(ids)].map((id) => clients.get(id));
-      if (p.room && targets.every((b) => b?.room === p.room)) return;
-      if (!targets.every((b) => b && !b.room && visible(p, b) && compatible(p, b))) return warn('已信任设备状态有变化，请刷新');
-      if (!targets.every((a) => targets.every((b) => a === b || trusted(a, b)))) return warn('设备之间尚未互相信任，请逐台邀请');
-      if (!join(p.room, p.room ? targets : [p, ...targets])) warn('房间已满，最多 6 台设备');
     });
     listen('signal', 300, (data) => {
       const b = clients.get(data?.to);
@@ -276,7 +270,6 @@ function mountRelay(io, now = Date.now) {
       leave(p);
     });
     socket.emit('ready', { stun });
-    refresh(p.net);
   });
   const timer = setInterval(() => {
     for (const [bucket, rate] of attempts) if (rate.until <= now()) attempts.delete(bucket);
@@ -289,6 +282,9 @@ function mountRelay(io, now = Date.now) {
     }
   }, 5000);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    for (const probe of probes.values()) finish(probe);
+  };
 }
 module.exports = { mountRelay };

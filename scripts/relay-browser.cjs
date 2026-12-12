@@ -26,8 +26,7 @@ const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
     pages.push(p);
     await p.goto(url.href, { waitUntil: 'domcontentloaded' });
-    await button(p, '创建房间').waitFor();
-    await p.waitForFunction(() => !document.querySelector('[data-cloud-view=relay]').innerText.includes('正在连接'));
+    await view(p).getByRole('heading').first().waitFor({ timeout: 15000 });
     return p;
   }
   async function shot(p, name) {
@@ -41,30 +40,58 @@ const errors = [];
     );
   }
   try {
-    const a = await device(1280),
-      b = await device(390, true),
-      c = await device(320);
-    await wait(a, '局域网设备 · 2');
+    const a = await device(1280);
+    await wait(a, '同一局域网');
     await shot(a, 'lobby');
-    await shot(b, 'mobile');
-    await shot(c, 'narrow');
-    const target = (
-      await view(b)
-        .getByText(/本机 ·/)
-        .first()
-        .innerText()
-    ).split('本机 · ')[1];
-    await view(a).getByText(target, { exact: true }).first().click();
-    await button(b, '同意配对').click();
+    assert.equal(await view(a).evaluate((el) => el.offsetWidth === el.querySelector('section').offsetWidth), true);
+    assert.deepEqual(
+      await a.evaluate(() => {
+        const send = (event) => !document.dispatchEvent(event);
+        return [
+          send(new Event('gesturestart', { cancelable: true })),
+          send(new WheelEvent('wheel', { cancelable: true, ctrlKey: true })),
+          send(new WheelEvent('wheel', { cancelable: true })),
+          send(new KeyboardEvent('keydown', { cancelable: true, metaKey: true, key: '+' })),
+          send(new KeyboardEvent('keydown', { cancelable: true, key: '+' }))
+        ];
+      }),
+      [true, true, false, true, false]
+    );
+    await view(a)
+      .getByRole('button', { name: /修改本机名称/ })
+      .click();
+    const name = a.getByRole('textbox', { name: '本机名称' });
+    await name.fill('   ');
+    assert(await button(a, '保存').isDisabled());
+    await name.fill('工作电脑');
+    await name.press('Enter');
+    await a.reload();
+    await wait(a, '本机 · 工作电脑');
+    const b = await device(390, true);
     await Promise.all([a, b].map((p) => wait(p, '已直连 1 / 1')));
+    await wait(b, '工作电脑');
+    await view(b)
+      .getByRole('button', { name: /修改本机名称/ })
+      .click();
+    await b.getByRole('textbox', { name: '本机名称' }).fill('随身手机');
+    await button(b, '保存').click();
+    await wait(a, '随身手机');
     await write(a, 'history before join');
     await wait(b, 'history before join');
-    const code = (await view(a).getByLabel('复制配对码').innerText()).match(/\d{6}/)[0];
-    await button(c, '输入配对码').click();
-    await c.getByRole('textbox', { name: '配对码' }).fill(code);
-    await button(c, '加入房间').click();
+    const c = await device(320);
     await Promise.all(pages.map((p) => wait(p, '已直连 2 / 2')));
     await wait(c, 'history before join');
+    await write(b, '链接 https://example.org/test?q=1，和 example.com。javascript:alert(1)');
+    await wait(c, '链接');
+    assert.deepEqual(
+      await view(c)
+        .locator('a')
+        .evaluateAll((links) => links.map((a) => [a.href, a.target, a.rel])),
+      [
+        ['https://example.org/test?q=1', '_blank', 'noopener noreferrer'],
+        ['https://example.com/', '_blank', 'noopener noreferrer']
+      ]
+    );
     await c.getByRole('textbox', { name: '接力内容' }).evaluate((el) => {
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', '剪贴板接力');
@@ -79,8 +106,16 @@ const errors = [];
     await view(a).locator('input[type=file]').first().setInputFiles({ name: 'sample.bin', mimeType: 'application/octet-stream', buffer: payload });
     await wait(b, 'sample.bin');
     const dl = b.waitForEvent('download');
-    await button(b, '保存').click();
-    await button(b, '暂停').click();
+    // A loopback transfer may finish before the next automation round trip.
+    await button(b, '保存').evaluate((button) => {
+      const observer = new MutationObserver(() => {
+        if (button.getAttribute('aria-label') !== '暂停') return;
+        observer.disconnect();
+        button.click();
+      });
+      observer.observe(button, { attributes: true, attributeFilter: ['aria-label'] });
+      button.click();
+    });
     await button(b, '继续').click();
     assert(fs.readFileSync(await (await dl).path()).equals(payload), 'File did not match after resuming');
     const folder = path.resolve(output, 'relay-folder');
@@ -92,34 +127,48 @@ const errors = [];
     await button(c, '保存').first().click();
     const contents = require('fflate').unzipSync(fs.readFileSync(await (await zip).path()));
     assert.equal(Buffer.from(contents['relay-folder/hello.txt']).toString(), 'folder contents');
+    const png = fs.readFileSync('public/icons/favicon-32.png');
+    await view(a).locator('input[type=file]').first().setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    await wait(c, 'photo.png');
+    const preview = button(c, '预览图片：photo.png');
+    await preview.locator('img').waitFor();
+    await preview.click();
+    await c.locator('dialog img[src^="blob:"]').first().waitFor();
+    await c.waitForFunction(() => document.querySelector('dialog img')?.naturalWidth > 0);
+    await shot(c, 'preview');
+    await c.keyboard.press('Escape');
+    await c.locator('dialog').waitFor({ state: 'detached' });
     await shot(a, 'room');
     await shot(b, 'room-mobile');
     await shot(c, 'room-narrow');
-    for (const p of [b, c]) {
-      await view(p)
-        .getByRole('button', { name: /电脑 ·/ })
-        .last()
-        .click();
-      await p.getByText('信任此设备', { exact: true }).click();
-      await p.waitForFunction(() => JSON.parse(localStorage.getItem('relay.trust') || '[]').length === 1);
-    }
+    assert(Math.abs((await button(c, '共享').boundingBox()).y - (await button(c, '文件').boundingBox()).y) < 5);
     await a.close();
-    await wait(c, '2 台在线');
+    await wait(c, '已直连 1 / 1');
     await write(b, 'still connected');
     await wait(c, 'still connected');
     await c.getByRole('link', { name: '广场', exact: true }).click();
-    await wait(b, '1 台在线');
+    await wait(b, '等待同网设备');
     await button(b, '退出').click();
-    await button(b, '创建房间').waitFor();
+    await wait(b, '已断开');
+    await button(b, '创建配对码').click();
+    await wait(b, '等待其他设备输入配对码');
+    const code = (await view(b).getByLabel('复制配对码').innerText()).match(/\d{6}/)[0];
     await c.getByRole('link', { name: '接力', exact: true }).click();
+    await wait(c, '同一局域网');
+    await shot(c, 'narrow');
+    await button(c, '输入配对码').click();
+    const input = c.getByRole('textbox', { name: '配对码' });
+    await input.fill('000000');
+    await button(c, '加入').click();
+    await c.getByText('配对码无效或已过期').waitFor();
+    await input.fill(code);
+    await input.press('Enter');
     await Promise.all([b, c].map((p) => wait(p, '已直连 1 / 1')));
     assert.equal(await view(c).getByText('still connected').count(), 0);
-    await write(b, 'trusted reconnect');
-    await wait(c, 'trusted reconnect');
+    await write(b, 'code connection');
+    await wait(c, 'code connection');
     assert.deepEqual(errors, []);
-    console.log(
-      'PASS: discovery, consent, code join, 3-peer DTLS, text history, paste, pause/resume, binary integrity, ZIP, page close, tab exit, mutual trust, reconnect and desktop/390/320 layout'
-    );
+    console.log('PASS: automatic LAN, code isolation, rename, history, links, images, paste, binary pause/resume, ZIP, exit, zoom and desktop/390/320 layout');
   } catch (e) {
     for (const p of pages) if (!p.isClosed()) console.log((await p.locator('body').innerText()).slice(0, 350));
     console.log(errors);

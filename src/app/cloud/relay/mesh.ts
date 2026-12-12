@@ -4,14 +4,10 @@ export type Device = {
   id: string;
   name: string;
   kind: 'phone' | 'tablet' | 'computer';
-  key?: string;
-  saved: boolean;
-  trusted: boolean;
-  count?: number;
 };
 export type Entry = { id: string; by: string; name: string; digest: string; time: number; pin: boolean };
-export type Room = { id: string; code: string; members: Device[]; items: Entry[] };
-export type Content = { text: string } | { file: string; size: number; mime: string };
+export type Room = { id: string; code: string; local: boolean; members: Device[]; items: Entry[] };
+export type Content = { text: string } | { file: string; size: number; mime: string; thumbnail?: string };
 type Link = {
   pc: RTCPeerConnection;
   channel?: RTCDataChannel;
@@ -20,7 +16,7 @@ type Link = {
   timer?: number;
   sending: boolean;
 };
-type Download = { parts: ArrayBuffer[]; offset: number; paused: boolean; timer?: number };
+type Download = { parts: ArrayBuffer[]; offset: number; paused: boolean; preview: boolean; timer?: number };
 type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit; retry?: boolean };
 
 const encoder = new TextEncoder();
@@ -33,6 +29,32 @@ const MAX_BODY = 48 * 1024;
 async function hash(raw: string) {
   const bytes = await crypto.subtle.digest('SHA-256', encoder.encode(raw));
   return Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export const isImage = (mime: string) => /^image\/(png|jpeg|webp|gif|avif|bmp|heic|heif)$/i.test(mime);
+
+// A small inline JPEG travels with the encrypted metadata. Full bytes stay on demand.
+async function thumbnail(file: File) {
+  if (!isImage(file.type) || file.size > 16 * 1024 * 1024) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 240 / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL('image/jpeg', 0.72);
+    return data.length <= 24000 ? data : undefined;
+  } catch {
+    return;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 export function saveFile(file: File) {
@@ -50,6 +72,7 @@ export class RelayMesh {
   links = new Map<string, Link>();
   bodies = new Map<string, Content>();
   files = new Map<string, File>();
+  preview: { id: string; name: string; url: string } | null = null;
   downloads = new Map<string, Download>();
   private pending = new Set<string>();
   private offered = new Map<string, Set<string>>();
@@ -72,6 +95,10 @@ export class RelayMesh {
 
   private forget(id: string) {
     clearTimeout(this.downloads.get(id)?.timer);
+    if (this.preview?.id === id) {
+      URL.revokeObjectURL(this.preview.url);
+      this.preview = null;
+    }
     this.bodies.delete(id);
     this.files.delete(id);
     this.downloads.delete(id);
@@ -235,7 +262,7 @@ export class RelayMesh {
     }
     // The random salt only travels over DTLS. The index cannot reveal guessed short clipboard values.
     const salt = crypto.randomUUID();
-    const body = typeof value === 'string' ? { text: value, salt } : { file: value.name, size: value.size, mime: value.type, salt };
+    const body = typeof value === 'string' ? { text: value, salt } : { file: value.name, size: value.size, mime: value.type, thumbnail: await thumbnail(value), salt };
     const id = crypto.randomUUID();
     const digest = await hash(JSON.stringify(body));
     if (this.room?.id !== room.id || !this.socket.connected) return;
@@ -276,14 +303,18 @@ export class RelayMesh {
       if (typeof body !== 'object' || Array.isArray(body)) return;
       if ('text' in body) {
         if (typeof body.text !== 'string' || 'file' in body) return;
-      } else if (!(
-        typeof body.file === 'string' &&
-        body.file.length <= 512 &&
-        typeof body.mime === 'string' &&
-        Number.isInteger(body.size) &&
-        body.size >= 0 &&
-        body.size <= MAX_FILE
-      ))
+      } else if (
+        !(
+          typeof body.file === 'string' &&
+          body.file.length <= 512 &&
+          typeof body.mime === 'string' &&
+          (body.thumbnail === undefined ||
+            (isImage(body.mime) && typeof body.thumbnail === 'string' && body.thumbnail.length <= 24000 && /^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(body.thumbnail))) &&
+          Number.isInteger(body.size) &&
+          body.size >= 0 &&
+          body.size <= MAX_FILE
+        )
+      )
         return;
       if (this.links.get(from) !== link || (await hash(JSON.stringify(body))) !== item.digest || !this.room?.items.some((i) => i.id === id && i.digest === item.digest)) return;
       this.bodies.set(id, body);
@@ -318,16 +349,31 @@ export class RelayMesh {
     }
   }
 
-  download(item: Entry) {
+  closePreview() {
+    if (this.preview) URL.revokeObjectURL(this.preview.url);
+    this.preview = null;
+    this.update();
+  }
+
+  private display(id: string, file: File) {
+    if (!isImage(file.type)) return;
+    if (this.preview) URL.revokeObjectURL(this.preview.url);
+    this.preview = { id, name: file.name, url: URL.createObjectURL(file) };
+    this.update();
+  }
+
+  download(item: Entry, preview = false) {
     const body = this.bodies.get(item.id);
     if (!body || !('file' in body)) return;
     const local = this.files.get(item.id);
     if (local) {
-      saveFile(local);
+      if (preview) this.display(item.id, local);
+      else saveFile(local);
       return;
     }
     for (const id of this.downloads.keys()) if (id !== item.id) this.pause(id);
-    const d = this.downloads.get(item.id) || { parts: [], offset: 0, paused: false };
+    const d = this.downloads.get(item.id) || { parts: [], offset: 0, paused: false, preview };
+    d.preview = preview;
     d.paused = false;
     this.downloads.set(item.id, d);
     this.pull(item, d);
@@ -341,8 +387,11 @@ export class RelayMesh {
     if (d.offset === body.size) {
       const file = new File(d.parts, body.file.replace(/[\\/]/g, '_'), { type: body.mime });
       this.downloads.delete(item.id);
-      saveFile(file);
-      this.update();
+      if (d.preview) this.display(item.id, file);
+      else {
+        saveFile(file);
+        this.update();
+      }
       return;
     }
     const stall = () => {

@@ -82,7 +82,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 | Radio / Radio.Group | 原生 onChange；Group value/options/name/onChange(event)、appearance="card"，原生方向键互斥选择 |
 | Select | options、value/defaultValue、onChange(value, option)、mode="multiple"、showSearch、allowClear、disabled/loading、required、name |
 
-尺寸 sm / md / lg（兼容 small / middle / large）；触屏输入保留 44px 热区，文字与 placeholder 均采用 body（14px），不因指针类型自动放大。Input/Textarea 的 ref 直接指向原生可编辑元素；className/style 负责容器布局。Input、Textarea、Select 直接使用 surface-inset 作为填充底：浅色是轻柔暖白，不再额外混入文字色加深；深色由模式色阶区分页面、Card 与输入区域。悬停只轻微混色，聚焦保留填充并显示 1px 焦点线；深色焦点线由 border-focus 与 foreground 派生提亮，使橘、蓝、紫皮肤均保持可辨。默认无可见描边，使用处不叠加 border/ring；不支持混色的浏览器保持 surface-inset 与原焦点色。
+尺寸 sm / md / lg（兼容 small / middle / large）；触屏输入保留 44px 热区，文字与 placeholder 默认采用 body（14px）。iOS Safari 上的可编辑控件统一使用 body-lg（16px），避免聚焦时页面自动放大。Input/Textarea 的 ref 直接指向原生可编辑元素；className/style 负责容器布局。Input、Textarea、Select 直接使用 surface-inset 作为填充底：浅色是轻柔暖白，不再额外混入文字色加深；深色由模式色阶区分页面、Card 与输入区域。悬停只轻微混色，聚焦保留填充并显示 1px 焦点线；深色焦点线由 border-focus 与 foreground 派生提亮，使橘、蓝、紫皮肤均保持可辨。默认无可见描边，使用处不叠加 border/ring；不支持混色的浏览器保持 surface-inset 与原焦点色。
 
 ```tsx
 import { Input } from '@/components/ui/input';

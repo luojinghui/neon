@@ -604,3 +604,10 @@
   --foreground-secondary: 205 65% 98%;
   --foreground: 205 65% 98%;
 }
+
+/* iOS Safari zooms the entire page when a small editable field receives focus. */
+@supports (-webkit-touch-callout: none) {
+  body :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']), textarea, select, [contenteditable='true']) {
+    font-size: var(--font-size-body-lg) !important;
+  }
+}
