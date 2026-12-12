@@ -102,7 +102,7 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
     try {
       const result = await bottleAction(action, { id, body: text, reason });
       if (result.item?.roomId) router.push('/soul/' + result.item.roomId);
-      else message.success(action === 'reply' ? '回信已寄出' : action === 'report' ? '已举报并屏蔽' : '已更新漂流记录');
+      else message.success(action === 'reply' ? '回信已寄出' : action === 'report' ? '已举报并屏蔽' : '已更新');
       close();
     } catch (e) {
       message.error(errorText(e));
@@ -120,13 +120,13 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
   const held = item?.state === 'held';
   const waiting = item?.state === 'waiting';
   const canGoBack = mode !== 'detail' || (!initialId && !!id);
-  let title = '漂流记录';
+  let title = '历史';
   if (id) {
     if (!item) title = '漂流瓶';
     else if (mode === 'report') title = '举报并屏蔽';
     else if (held && mode === 'reply') title = '写回信';
-    else if (!item.out) title = '捞到一封信';
-    else title = item.reply ? '收到回信' : '我扔的瓶子';
+    else if (!item.out) title = '捞到的信';
+    else title = item.reply ? '收到回信' : '扔出的信';
   }
   const visible = items?.filter((b) => b.out === out);
   const tab = out ? 'out' : 'in';
@@ -166,12 +166,12 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
             id={panelId}
             panelId={panelId + '-list'}
             data-mode={scene}
-            aria-label="漂流记录"
+            aria-label="漂流瓶历史"
             activeKey={tab}
             onChange={(v) => setOut(v === 'out')}
             items={[
-              { key: 'out', label: '我扔的' },
-              { key: 'in', label: '我捞的' }
+              { key: 'out', label: '扔出' },
+              { key: 'in', label: '捞起' }
             ]}
           />
           <div key={tab} id={panelId + '-list'} role="tabpanel" aria-labelledby={panelId + '-tab-' + tab} className={styles.recordList}>
@@ -183,7 +183,7 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
             {visible?.length === 0 && (
               <div className={styles.placeholder} role="status">
                 <Icon name={out ? 'send' : 'inbox'} size={30} />
-                {out ? '还没扔过瓶子' : '还没捞到瓶子'}
+                暂无记录
               </div>
             )}
             {visible?.map((b) => (
@@ -198,7 +198,7 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
                   }}
                 >
                   <span className="min-w-0 flex-1 text-left">
-                    <span className="block truncate text-foreground">{b.body || (out ? '我扔的瓶子' : '我捞的瓶子')}</span>
+                    <span className="block truncate text-foreground">{b.body || '漂流瓶'}</span>
                     <time className="mt-1 block text-caption font-normal tabular-nums text-foreground-muted" dateTime={new Date(b.updated).toISOString()}>
                       {recordTime.format(b.updated)}
                     </time>
@@ -220,7 +220,7 @@ export function BottleDialog({ initialId, close, scene }: { initialId?: string; 
             </div>
           )
         ) : !item ? (
-          <p className={styles.placeholder}>漂流记录已失效</p>
+          <p className={styles.placeholder}>记录已失效</p>
         ) : (
           <div key={mode} className={styles.detail}>
             {mode === 'report' && (waiting || held) ? (

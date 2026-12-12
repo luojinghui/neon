@@ -55,9 +55,10 @@ export function saveTicket(t: Ticket) {
   g.beginPath();
   g.roundRect(55, 55, 1010, 650, 36);
   g.fill();
+  const fontFamily = getComputedStyle(document.body).fontFamily;
   const label = (text: string, x: number, y: number, size: number, color = '#50352f') => {
     g.fillStyle = color;
-    g.font = `600 ${size}px "PingFang SC",sans-serif`;
+    g.font = `600 ${size}px ${fontFamily}`;
     g.fillText(text, x, y, 910);
   };
   label('NEON   /   星球纪念票', 108, 150, 30, '#bb5224');

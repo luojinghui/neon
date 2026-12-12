@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
-import { Button, buttonClassName } from '@/components/ui/button';
+import { TopBar, TopBarBack } from '@/components/topbar';
+import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { message } from '@/components/ui/message';
@@ -107,22 +107,24 @@ export default function BottlePage() {
   return (
     <main className={`app-screen ${styles.sea} ${day ? 'light' : 'dark'}`} data-day={day}>
       <canvas className={styles.scene} ref={canvas} aria-hidden="true" />
-      <header className={styles.top}>
-        <Link href="/soul" className={buttonClassName({ variant: 'ghost', feedback: 'none' })}>
-          <Icon name="left" />
-          星球
-        </Link>
-        <div className="flex-1" />
-        <Button variant="ghost" feedback="none" icon={<Icon name="history" />} onClick={() => setPanel('history')} disabled={locked}>
-          漂流记录
-        </Button>
-        <Button feedback="none" variant="ghost" icon={<Icon name="info-circle" />} title="玩法" aria-label="玩法" onClick={() => setPanel('rules')} />
-        <Button feedback="none" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} title={switchLabel} aria-label={switchLabel} onClick={() => setDay(!day)} />
-        <ProfileShortcut returnTo="/bottle" />
-      </header>
-      <div className={styles.title} data-casting={motion === 'cast'}>
-        <h1>漂流瓶</h1>
-      </div>
+      <TopBar
+        leading={
+          <div className="flex items-center gap-1">
+            <TopBarBack href="/soul" label="星球列表" />
+            <Button size="sm" variant="ghost" icon={<Icon name="history" size="sm" />} aria-haspopup="dialog" onClick={() => setPanel('history')} disabled={locked}>
+              历史
+            </Button>
+          </div>
+        }
+        middle={<h1 className="text-title font-semibold">漂流瓶</h1>}
+        right={
+          <>
+            <Button size="sm" variant="ghost" icon={<Icon name="info-circle" />} title="玩法" aria-label="玩法" onClick={() => setPanel('rules')} />
+            <Button size="sm" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} title={switchLabel} aria-label={switchLabel} onClick={() => setDay(!day)} />
+            <ProfileShortcut returnTo="/bottle" />
+          </>
+        }
+      />
       <div className={styles.float} data-motion={motion}>
         <Button variant="ghost" data-ui-surface aria-label="捞起海上的漂流瓶" disabled={locked || left?.pick === 0} onClick={() => perform('pick')}>
           <Image priority unoptimized src="/bottle.svg" width={180} height={286} className={styles.glass} alt="" />

@@ -44,7 +44,7 @@ export function lettering(text: string, narrow: boolean) {
   const c = surface(w, h);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.font = '600 60px "Songti SC","Noto Serif CJK SC","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",serif';
+  c.font = `600 60px ${getComputedStyle(document.body).fontFamily}`;
   c.fillStyle = '#ffffff';
   rows.forEach((line, i) => c.fillText(line, w / 2, (i + 0.5) * 84, w - 8));
   const pixels = c.getImageData(0, 0, w, h).data;

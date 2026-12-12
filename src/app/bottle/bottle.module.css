@@ -12,42 +12,10 @@
   height: 100%;
   z-index: -1;
 }
-.top {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  left: 3.5%;
-  right: 3.5%;
-  gap: 0.625rem;
-  z-index: 1;
-  top: max(1.5rem, var(--app-safe-top));
-}
-.title,
-.bottom {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  text-align: center;
-}
-.title {
-  top: 23%;
-}
 .heading,
-.title h1,
 .letter,
 .body {
-  font-family: 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
   font-weight: var(--font-weight-regular);
-}
-.title h1 {
-  font-size: clamp(var(--font-size-display), min(11vw, 6.6dvh), 4rem);
-  line-height: 1.35;
-  letter-spacing: 0.24em;
-  padding-left: 0.24em;
-}
-.title[data-casting='true'] {
-  animation: fade 1.53s ease;
 }
 .float {
   position: absolute;
@@ -124,6 +92,11 @@
   border-radius: 50%;
 }
 .bottom {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  text-align: center;
   bottom: 12%;
   color: hsl(var(--foreground));
   letter-spacing: 0.06em;
@@ -159,12 +132,6 @@
 }
 .letter:focus-visible {
   box-shadow: 0 1px hsl(var(--primary));
-}
-@keyframes fade {
-  20%,
-  65% {
-    opacity: 0;
-  }
 }
 @keyframes bob {
   50% {
@@ -221,26 +188,9 @@
     transform: scale(1.4);
   }
 }
-@media (max-width: 620px) {
-  .top {
-    left: 1.75%;
-    right: 3.75%;
-    gap: 0;
-    top: max(1rem, var(--app-safe-top));
-  }
-  .title {
-    top: 22%;
-  }
-}
 @media (max-height: 640px) {
   .bottom {
     bottom: 10%;
-  }
-  .title {
-    top: 15%;
-  }
-  .top {
-    top: max(0.5rem, var(--app-safe-top));
   }
 }
 @media (max-height: 475px) {
@@ -254,7 +204,6 @@
 @media (prefers-reduced-motion: reduce) {
   .glass,
   .float[data-motion],
-  .title[data-casting='true'],
   .splash,
   .splash::before {
     animation: none;
@@ -270,7 +219,6 @@
   backdrop-filter: blur(10px);
 }
 .editor .letter {
-  font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
   font-size: var(--font-size-body-lg);
   line-height: 2;
   resize: none;
