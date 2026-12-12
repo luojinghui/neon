@@ -25,6 +25,10 @@ $ pnpm build
 
 - 安装配置、主题色、图标生成和设备验收见 [PWA 外观与安装](docs/pwa.md)。
 
+## 云传接力
+
+- 多台设备配对、剪贴板共享、文件直传和网络要求见 [云传接力](docs/cloud-relay.md)。
+
 ## 星球通话
 
 - 音视频模块、交互、TURN 部署和设备验收见 [星球音视频通话](docs/planet-calls.md)。
