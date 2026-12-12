@@ -96,10 +96,23 @@ function pulseTrack() {
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     console.log('preview, share OK');
+    // Check decoded, actually scheduled sounds rather than just asset URLs.
+    await q.addInitScript(() => {
+      window.playedEffects = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer) window.playedEffects.push(this.buffer.duration);
+        return start.apply(this, args);
+      };
+    });
     await load(q, url);
+    assert.deepEqual(await q.evaluate(() => window.playedEffects), []);
     await click(q, '开始观看');
     await q.locator('progress').waitFor();
     await q.waitForTimeout(2100);
+    const sounds = await q.evaluate(() => window.playedEffects);
+    assert.ok(sounds.some((seconds) => seconds > 0.8 && seconds < 1), 'launch sound decoded and played');
+    assert.ok(sounds.some((seconds) => seconds > 2 && seconds < 3), 'field recording decoded and played');
     await shot(q, 'shared');
     console.log('recipient OK');
     await load(p, origin);

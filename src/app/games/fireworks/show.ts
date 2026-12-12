@@ -1,6 +1,7 @@
 export type Point = [number, number];
 export type Show = { text: string; color: string; outline: Point[]; beats: number[] };
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
+export type Shell = Shot & { size: number; formation?: 'image' | 'text' | 'willow' };
 export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string };
 export const missingGlyph = (text: string) => /[^\p{Script=Han}a-zA-Z0-9\p{P}\s~+♡♥]/u.test(text);
 export const duration = 20;
@@ -12,13 +13,41 @@ export const presets = [
 ];
 export const initial: Show = { text: presets[0].text, color: palette[0], outline: [], beats: [] };
 export const melody = Array.from({ length: 32 }, (_, i) => 1 + i * 0.6);
-export function score(show: Show) {
+export function score(show: Show): Shell[] {
   const beats = show.beats.length ? show.beats : melody;
   return [1, 1.6, 2.8, 4, 5.2, 6.4, 7.6, 8.8, 10, 11.2, 13, 14.2, 15.4, 16, 16.6, 17.2, 17.8, 18.4].map((time, i) => {
     const closest = beats.reduce((a, b) => (Math.abs(b - time) < Math.abs(a - time) ? b : a));
     const at = Math.abs(closest - time) < 0.3 ? closest : time;
-    const framing = (time >= 10 && time < 16) || (show.outline.length && time >= 5 && time < 10);
+    // Formation shells share the same timing, light, reflection and sound cue.
+    const formation =
+      time === 5.2 && show.outline.length
+        ? 'image'
+        : time === 10 && show.text.trim()
+          ? 'text'
+          : time === 16.6
+            ? 'willow'
+            : undefined;
+    if (formation)
+      return {
+        at,
+        seed: (i + 1) * 0.043,
+        x: 0.5,
+        y: formation === 'willow' ? 0.295 : 0.338,
+        size: 1.16,
+        color: show.color,
+        formation
+      };
+    const framing = (show.text.trim() && time >= 10 && time < 15) || (show.outline.length && time >= 5 && time < 10);
     const x = framing ? (i % 2 ? 0.87 : 0.13) : [0.31, 0.68, 0.47, 0.2, 0.75, 0.41, 0.57][i % 7];
+    if (time >= 15.4)
+      return {
+        at,
+        seed: (i + 1) * 0.043,
+        color: i % 2 ? palette[5] : show.color,
+        x: i % 2 ? 0.84 : 0.16,
+        y: time < 17 ? 0.42 : 0.51,
+        size: time < 17 ? 0.72 : 0.53
+      };
     return {
       at,
       seed: (i + 1) * 0.043,
