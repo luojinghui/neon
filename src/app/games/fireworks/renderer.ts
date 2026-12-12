@@ -110,7 +110,7 @@ function bloom(
       hot = rand();
     const image = hot < 0.14 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : sprite;
     if (t > life) continue;
-    const alpha = clamp((life - t) * 1.48) * (soft ? 0.53 : 1) * (0.1 + 0.9 * clamp(t * 5));
+    const alpha = clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5));
     const dx = x + vx * length + t * t * radius * 0.026,
       dy = y + vy * length + gravity(t);
     const tail = Math.max(0, t - (finale ? 1.14 : willow ? 0.88 : 0.55) * (0.65 + hot * 0.5));
@@ -127,7 +127,7 @@ function bloom(
     for (let j = 0; j < (willow ? 11 : 6); j++) {
       const u = (j + twinkle) / (willow ? 11 : 6);
       const v = tail * u + t * (1 - u);
-      c.globalAlpha = alpha * (1 - u) * (0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
+      c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
       const px = x + vx * expansion(v) + v * v * radius * 0.026;
       const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
       c.drawImage(image, px - 4, py - 4, 8, 8);
@@ -137,12 +137,12 @@ function bloom(
       const distance = radius * 0.096 * (1 - Math.exp(-3 * elapsed));
       for (let k = 0; k < 6; k++) {
         const a = theta + (k * tau) / 6;
-        c.globalAlpha = alpha * clamp(1 - elapsed) * (0.56 + 0.42 * Math.cos(k + elapsed * 28));
+        c.globalAlpha = alpha * clamp(1 - elapsed) * (soft ? 0.56 : 0.56 + 0.42 * Math.cos(k + elapsed * 28));
         c.drawImage(gold, dx + distance * Math.cos(a) - 4, dy + distance * Math.sin(a) - 4, 8, 8);
       }
     }
     const r = (4.4 + hot * 5.9) * (0.6 + 0.4 * alpha);
-    c.globalAlpha = alpha * (0.83 + 0.17 * Math.sin(t * 28 + twinkle * 67));
+    c.globalAlpha = alpha * (soft ? 0.83 : 0.83 + 0.17 * Math.sin(t * 28 + twinkle * 67));
     c.drawImage(image, dx - r, dy - r, r * 2, r * 2);
   }
   c.globalAlpha = 1;
@@ -202,15 +202,15 @@ export function createScene(canvas: HTMLCanvasElement) {
     [0.783, 0.471, 0.54, 6.2],
     [0.235, 0.38, 0.77, 7.28]
   ];
-  function render(show: Show, time: number | null, clock: number, still: boolean, soft: boolean) {
+  function render(show: Show, time: number | null, clock: number, soft: boolean) {
     if (show !== current) {
       current = show;
       patterns = formations(show, w, h);
       track = score(show);
     }
-    if (!still && clock - last > 0.048 && last > 0) quality = Math.max(0.58, quality - 0.008);
+    if (clock - last > 0.048 && last > 0) quality = Math.max(0.58, quality - 0.008);
     else if (clock - last < 0.028) quality = Math.min(1, quality + 0.002);
-    const ease = soft || still ? 1 : 1 - Math.exp(-18 * (clock - last));
+    const ease = 1 - Math.exp(-18 * (clock - last));
     viewX += (targetX - viewX) * ease;
     viewY += (targetY - viewY) * ease;
     const offsetX = w * viewX,
@@ -222,9 +222,9 @@ export function createScene(canvas: HTMLCanvasElement) {
     sky.globalCompositeOperation = 'lighter';
     const draw = (shell: Shell, t: number) =>
       bloom(sky, w, h, shell, t, particle(shell.color), gold, quality, soft, viewX * 3.9, viewY * 3.9);
-    const resting = time === null || time > duration + 1.95 || still;
+    const resting = time === null || time > duration + 1.95;
     // A new ambient ascent starts at the waterline only after the finale has faded.
-    const idleTime = still ? 1.24 : time === null ? clock % 8.55 : ((time - duration - 1.95) % 8.55) - 0.9;
+    const idleTime = time === null ? clock % 8.55 : ((time - duration - 1.95) % 8.55) - 0.9;
     if (resting) {
       const t = idleTime;
       ambient.forEach(([x, y, size, at], i) => {
@@ -237,7 +237,7 @@ export function createScene(canvas: HTMLCanvasElement) {
           color: [show.color, palette[1], palette[5], palette[2]][i % 4]
         };
         draw(shell, t);
-        if (!still && (time === null || time > duration + 1.95 + 8.55)) draw(shell, t < 4 ? t + 8.55 : t - 8.55);
+        if (time === null || time > duration + 1.95 + 8.55) draw(shell, t < 4 ? t + 8.55 : t - 8.55);
       });
     } else {
       track.forEach((s) => draw(s, time));
@@ -249,7 +249,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         sky.lineWidth = 0.72;
         drawFormation(
           sky,
-          patterns[s.formation],
+          s.formation === 'text' ? patterns.text : patterns.images[s.photo ?? 0],
           time - s.at,
           Math.min(w, h),
           s.formation === 'text',
@@ -261,7 +261,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         sky.restore();
       }
     }
-    if (!still) for (const s of free) draw(s, clock);
+    for (const s of free) draw(s, clock);
     while (free.length && clock - free[0].at > 3.6) free.shift();
     sky.restore();
     scenery(c, offsetX, offsetY);
@@ -275,7 +275,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     // Ripples sample compressed, mirrored strips of the actual sky.
     c.globalCompositeOperation = 'lighter';
 
-    const t = still ? 0 : clock;
+    const t = clock;
     // Light pools under each burst, broken into horizontal glints by the surface.
     const pools = resting
       ? ambient.map(([x, , size, at], i) => ({
@@ -304,7 +304,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       c.globalAlpha = 1;
     };
     pools.forEach((s) => reflect(s, resting ? idleTime : time));
-    if (!still) free.forEach((s) => reflect(s, clock));
+    free.forEach((s) => reflect(s, clock));
     for (let i = 0; i < h - line; i += 1.5) {
       const v = i / (h - line);
       const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);

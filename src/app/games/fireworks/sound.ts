@@ -80,13 +80,14 @@ export class Sound {
     this.voices.clear();
     this.finishMusic();
     const c = this.context;
-    if (!c || !buffer || buffer.duration <= offset) return;
+    if (!c || !buffer || !buffer.duration) return;
     this.music = c.createBufferSource();
     this.music.buffer = buffer;
     const gain = c.createGain();
     gain.gain.value = 0.32;
     this.music.connect(gain).connect(this.notes!);
-    this.music.start(0, offset);
+    this.music.loop = true;
+    this.music.start(0, offset % buffer.duration);
   }
 
   note(i: number) {

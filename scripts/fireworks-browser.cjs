@@ -65,6 +65,8 @@ function pulseTrack() {
     assert.equal(await p.evaluate(() => window.soundStarts), 0);
     await shot(p, 'moved');
     await click(p, '观赏设置');
+    assert.equal(await p.getByRole('switch', { name: '减少闪烁' }).isChecked(), true);
+    assert.equal(await p.getByText('静态观赏').count(), 0);
     await click(p, '视角回正');
     await p.keyboard.press('Escape');
     await p.waitForTimeout(420);
@@ -77,15 +79,28 @@ function pulseTrack() {
     await p.keyboard.press('Escape');
     await p.waitForTimeout(420);
     await click(p, '制作祝福');
+    const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByLabel('想说的话') });
+    assert.equal(
+      await sheet.evaluate((e) => {
+        e.scrollTop = 100;
+        return e.scrollTop;
+      }),
+      0
+    );
     await p.waitForTimeout(550);
+    assert.equal(
+      await sheet.evaluate((e) => e.querySelector('.ui-modal-container').getBoundingClientRect().bottom),
+      844
+    );
+    assert.equal(await p.getByLabel('常用表情').count(), 0);
     await shot(p, 'editor');
     await p.getByLabel('想说的话').fill('花'.repeat(25));
     assert.equal(await btn(p, '分享祝福').isDisabled(), true);
     await p.getByLabel('想说的话').fill('👨‍👩‍👧‍👦'.repeat(24));
     assert.equal(await btn(p, '分享祝福').isEnabled(), true);
-    await p.getByLabel('想说的话').fill('生日快乐🎂');
-    await p.getByLabel('想说的话').press('End');
-    await click(p, '插入❤️');
+    await click(p, '纪念日');
+    assert.equal(await p.getByLabel('想说的话').inputValue(), '岁岁年年，与你共度');
+    await p.getByLabel('想说的话').fill('生日快乐🎂❤️');
     assert.equal(await p.getByLabel('想说的话').inputValue(), '生日快乐🎂❤️');
     await p.getByText('6 / 24', { exact: true }).waitFor();
     const png = await p.evaluate(() => {
@@ -101,28 +116,89 @@ function pulseTrack() {
         );
       }
       c.fill();
-      return canvas.toDataURL().split(',')[1];
+      const encode = () => canvas.toDataURL().split(',')[1];
+      const heart = encode();
+      c.clearRect(0, 0, 200, 200);
+      c.beginPath();
+      c.arc(100, 100, 75, 0, 2 * Math.PI);
+      c.fill();
+      const circle = encode();
+      c.clearRect(0, 0, 200, 200);
+      c.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2,
+          r = i % 2 ? 38 : 92;
+        c.lineTo(100 + Math.cos(a) * r, 100 + Math.sin(a) * r);
+      }
+      c.fill();
+      return [heart, circle, encode()];
     });
-    await p
-      .locator('input[type=file]')
-      .first()
-      .setInputFiles({ name: 'heart.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-    await p.locator('circle[r=".55"]').first().waitFor({ state: 'attached' });
+    const files = png.map((data, i) => ({
+      name: i + '.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(data, 'base64')
+    }));
+    const photos = p.locator('input[type=file]').first();
+    await photos.setInputFiles(files);
+    await btn(p, '照片 3').waitFor();
+    await click(p, '照片 2');
+    await p.getByLabel('轮廓细节').fill('70');
+    await click(p, '照片 3');
+    await click(p, '移除照片');
+    await photos.setInputFiles(files[2]);
+    await btn(p, '照片 3').waitFor();
+    await click(p, '照片 2');
+    assert.equal(await p.getByLabel('轮廓细节').inputValue(), '70');
+    await shot(p, 'photos');
+    await p.setViewportSize({ width: 320, height: 374 });
+    await p.waitForTimeout(350);
+    const geometry = await sheet.evaluate((e) => {
+      const panel = e.querySelector('.ui-modal-container'),
+        body = e.querySelector('.ui-modal-body');
+      e.scrollTop = 100;
+      body.scrollTop = 100;
+      return [
+        e.scrollTop,
+        Math.round(panel.getBoundingClientRect().bottom),
+        body.scrollTop > 0,
+        body.scrollWidth <= body.clientWidth
+      ];
+    });
+    assert.deepEqual(geometry, [0, 374, true, true]);
+    await p.setViewportSize({ width: 390, height: 844 });
     await p.locator('input[type=file]').last().setInputFiles(pulseTrack());
-    await p.getByText('试听分享效果').waitFor();
-    await click(p, '预览 20 秒');
+    await p.getByText('试听').waitFor();
+    await click(p, '预览');
     await p.waitForTimeout(700);
     await click(p, '暂停');
     await p.waitForTimeout(600);
     await click(p, '继续');
-    await p.waitForFunction(() => document.querySelector('progress')?.value > 6.3);
-    await shot(p, 'heart-preview');
-    await p.waitForFunction(() => document.querySelector('progress')?.value > 11.6);
-    await shot(p, 'letters');
+    assert.equal(await p.locator('progress').getAttribute('max'), '60');
+    for (const [at, name] of [
+      [10.3, 'heart-preview'],
+      [23.5, 'circle'],
+      [36.7, 'star'],
+      [47.5, 'letters'],
+      [50.7, 'extended'],
+      [57.3, 'willow']
+    ]) {
+      await p.waitForFunction((t) => document.querySelector('progress')?.value > t, at, { timeout: 22000 });
+      await shot(p, name);
+    }
+    await btn(p, '再看一次').waitFor();
+    await click(p, '返回编辑');
+    await btn(p, '照片 3').waitFor();
     await click(p, '分享祝福');
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
-    console.log('preview, share OK');
+    const snapshot = await (
+      await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
+    ).json();
+    assert.equal(snapshot.show.outlines.length, 3);
+    assert.ok(snapshot.show.beats.at(-1) > 58);
+    assert.equal(snapshot.show.text, '生日快乐🎂❤️');
+    assert.equal(await btn(p, '复制').innerText(), '');
+    console.log('60s, three photos, emoji, preview, share OK');
     // Check decoded, actually scheduled sounds rather than just asset URLs.
     await q.addInitScript(() => {
       window.playedEffects = [];
@@ -205,9 +281,13 @@ function pulseTrack() {
     await q.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     await q.setViewportSize({ width: 752, height: 375 });
     await load(q, origin);
-    await q.getByText('生日快乐，愿你闪闪发光', { exact: true }).waitFor();
+    const frame = () => q.locator('canvas').evaluate((c) => c.toDataURL());
+    const before = await frame();
+    await q.waitForTimeout(450);
+    assert.ok((await frame()) !== before, 'The sky stays animated when reduced motion is preferred');
     await click(q, '观赏设置');
-    assert.equal(await q.getByRole('switch', { name: '静态观赏' }).isChecked(), true);
+    assert.equal(await q.getByRole('switch', { name: '静态观赏' }).count(), 0);
+    assert.equal(await q.getByRole('switch', { name: '减少闪烁' }).isChecked(), true);
     await q.keyboard.press('Escape');
     await q.waitForTimeout(420);
     await q.locator('canvas').focus();

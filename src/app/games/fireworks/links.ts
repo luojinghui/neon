@@ -1,4 +1,4 @@
-import { type LinkRecord, type Show } from './show';
+import { type LinkRecord, type Show, type Point } from './show';
 
 const storage = 'neon:fireworks:records';
 const api = '/api/fireworks/';
@@ -39,5 +39,9 @@ export async function read(id: string) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw Error('链接无效');
   const res = await fetch(api + id, { cache: 'no-store' });
   if (!res.ok) throw Error(res.status === 404 ? '链接已过期或被撤销' : '加载失败，请重试');
-  return res.json() as Promise<{ show: Show; expires: number; kind: LinkRecord['kind'] }>;
+  const entry: { show: Show & { outline?: Point[] }; expires: number; kind: LinkRecord['kind'] } = await res.json();
+  // Keep pre-gallery invitations playable until their normal expiry.
+  const legacy = entry.show.outline;
+  entry.show.outlines ??= legacy?.length ? [legacy] : [];
+  return entry;
 }

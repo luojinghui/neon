@@ -46,6 +46,23 @@ test('a family emoji, a heart and skin tone modifiers each count as one characte
   await assert.rejects(store.create({ kind: 'show', show: { ...show, text: text + '🎂' } }));
 });
 
+test('gallery accepts three ordered outlines and a minute of beats, without mixing formats', async (t) => {
+  const { store } = await fixture(t);
+  const outlines = [[[0, 0]], [[0.5, 0.5]], [[1, 1]]];
+  const scene = { color: show.color, text: show.text, outlines, beats: Array.from({ length: 300 }, (_, i) => i / 5) };
+  const created = await store.create({ kind: 'show', show: scene });
+  assert.deepEqual((await store.read(created.id)).show, scene);
+  for (const extra of [
+    { outlines: [...outlines, [[0, 0]]] },
+    { outlines: [[]] },
+    { outline: [] },
+    { beats: [60] },
+    { outlines: [Array(1401).fill([0, 0])] }
+  ]) {
+    await assert.rejects(store.create({ kind: 'room', show: { ...scene, ...extra } }));
+  }
+});
+
 test('rejects malformed snapshots and does not persist source files', async (t) => {
   const { store } = await fixture(t);
   for (const extra of [
@@ -76,6 +93,20 @@ test('public view, room broadcast, host permissions and revocation', { timeout: 
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   const root = origin + '/api/fireworks/';
+  const gallery = {
+    text: '🎂',
+    color: show.color,
+    outlines: Array(3).fill(Array(1400).fill([0.1234, 0.4321])),
+    beats: [1, 37, 59.9]
+  };
+  const post = await fetch(root, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'show', show: gallery })
+  });
+  assert.equal(post.status, 201);
+  const galleryId = (await post.json()).id;
+  assert.deepEqual((await (await fetch(root + galleryId)).json()).show, gallery);
   const res = await fetch(root, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

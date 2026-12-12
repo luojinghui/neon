@@ -10,17 +10,22 @@ const idPattern = /^[a-f0-9]{32}$/;
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const unit = z.number().min(0).max(1);
 const shot = z.strictObject({ x: unit, y: unit, color });
+const outline = z.array(z.tuple([unit, unit])).max(1400);
 const creation = z.strictObject({
   kind: z.enum(['show', 'room']),
-  show: z.strictObject({
-    text: z.string().refine(validGreeting),
-    color,
-    outline: z.array(z.tuple([unit, unit])).max(1400),
-    beats: z
-      .array(z.number().min(0).lt(20))
-      .max(80)
-      .refine((values) => values.every((v, i) => !i || v - values[i - 1] >= 0.19))
-  })
+  show: z
+    .strictObject({
+      text: z.string().refine(validGreeting),
+      color,
+      // Accept existing single-image clients during rollout, never both formats.
+      outline: outline.optional(),
+      outlines: z.array(outline.min(1)).max(3).optional(),
+      beats: z
+        .array(z.number().min(0).lt(60))
+        .max(300)
+        .refine((values) => values.every((v, i) => !i || v - values[i - 1] >= 0.19))
+    })
+    .refine((s) => (s.outline === undefined) !== (s.outlines === undefined))
 });
 
 function digest(key) {

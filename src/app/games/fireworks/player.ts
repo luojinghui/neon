@@ -1,6 +1,6 @@
 import { createScene } from './renderer';
 import { Sound } from './sound';
-import { duration, initial, melody, score, type Show, type Shot, type Shell } from './show';
+import { duration, initial, rhythm, score, type Show, type Shot, type Shell } from './show';
 
 export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time: number | null) => void) {
   audio.preload();
@@ -8,12 +8,12 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   const epoch = performance.now() / 1000 - 0.95;
   const clock = () => performance.now() / 1000 - epoch;
   let show = initial,
+    beats = rhythm(show),
     track = score(show);
   let start: number | null = null,
     paused: number | null = null,
     previous = -1;
-  let still = false,
-    soft = false,
+  let soft = true,
     local: AudioBuffer | undefined;
   let frame = 0,
     last = -1,
@@ -43,12 +43,12 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   function tick() {
     frame = requestAnimationFrame(tick);
     const now = clock();
-    if (now - last < (still || paused !== null ? 0.12 : 1 / 60 - 0.002)) return;
+    if (now - last < (paused !== null ? 0.12 : 1 / 60 - 0.002)) return;
     last = now;
     const time = start === null ? null : (paused ?? now - start);
     while (bursts.length && bursts[0].at <= now) {
       const burst = bursts.shift()!;
-      if (now - burst.at < 0.25 && paused === null && !still) void audio.effect(false, burst);
+      if (now - burst.at < 0.25 && paused === null) void audio.effect(false, burst);
     }
     if (time !== null && time >= duration) {
       // Let the last sparks and echoes decay under the replay controls.
@@ -65,18 +65,17 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       }
       const due = (at: number) => previous < at && time >= at && time - at < 0.25;
       if (!local)
-        (show.beats.length ? show.beats : melody).forEach((beat, i) => {
+        beats.forEach((beat, i) => {
           if (due(beat)) audio.note(i);
         });
-      if (!still)
-        for (const s of track) {
-          if (due(s.at - 0.9)) void audio.effect(true, s);
-          if (due(s.at)) void audio.effect(false, s);
-        }
+      for (const s of track) {
+        if (due(s.at - 0.9)) void audio.effect(true, s);
+        if (due(s.at)) void audio.effect(false, s);
+      }
       previous = time;
     }
     const afterglow = curtain === null ? null : now - curtain;
-    scene.render(show, afterglow ?? time, now, still, soft);
+    scene.render(show, afterglow ?? time, now, soft);
   }
   tick();
   return {
@@ -85,12 +84,12 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     pan: scene.pan,
     center: scene.center,
     toWorld: scene.toWorld,
-    set(showing: Show, freeze: boolean, reduce: boolean) {
+    set(showing: Show, reduce: boolean) {
       if (showing !== show) {
         show = showing;
         track = score(show);
+        beats = rhythm(show);
       }
-      still = freeze;
       soft = reduce;
     },
     toggle() {
@@ -101,7 +100,6 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       } else play(paused, local);
     },
     fire(shot: Shot, age = 0) {
-      if (still) return;
       const at = clock() + 0.9 - age;
       scene.fire({ ...shot, at });
       const burst = { ...shot, at, size: 0.9 };

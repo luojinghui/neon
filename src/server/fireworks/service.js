@@ -16,7 +16,7 @@ function mountFireworks(app, io, store = createStore()) {
       member.disconnect();
     }
   }
-  api.use(express.json({ limit: '64kb' }), (_req, res, next) => {
+  api.use(express.json({ limit: '192kb' }), (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });

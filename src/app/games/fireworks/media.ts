@@ -1,13 +1,18 @@
 import { characters } from '@/lib/fireworksText';
 import { surface } from './landscape';
-import type { Point } from './show';
+import { duration, type Point } from './show';
 
-export function edges(image: HTMLImageElement, detail: number): Point[] {
+export function thumbnail(image: HTMLImageElement) {
   const scale = 240 / Math.max(image.naturalWidth, image.naturalHeight);
   const w = Math.max(1, Math.round(image.naturalWidth * scale)),
     h = Math.max(1, Math.round(image.naturalHeight * scale));
   const ctx = surface(w, h);
   ctx.drawImage(image, 0, 0, w, h);
+  return ctx;
+}
+
+export function edges(ctx: CanvasRenderingContext2D, detail: number): Point[] {
+  const { width: w, height: h } = ctx.canvas;
   const pixels = ctx.getImageData(0, 0, w, h).data;
   const result: Point[] = [];
   for (let y = 1; y < h - 1; y++)
@@ -17,7 +22,11 @@ export function edges(image: HTMLImageElement, detail: number): Point[] {
       for (let i = p; i < p + 4; i++) {
         delta += Math.abs(pixels[i - 4] - pixels[i + 4]) + Math.abs(pixels[i - w * 4] - pixels[i + w * 4]);
       }
-      if (delta > 350 - detail * 3.25) result.push([(x + (240 - w) / 2) / 240, (y + (240 - h) / 2) / 240]);
+      if (delta > 350 - detail * 3.25)
+        result.push([
+          Math.round(((x + (240 - w) / 2) * 10000) / 240) / 10000,
+          Math.round(((y + (240 - h) / 2) * 10000) / 240) / 10000
+        ]);
     }
   if (result.length < 12) throw Error('未识别到清晰轮廓，请提高细节或更换图片');
   return result.length <= 1400
@@ -65,12 +74,21 @@ export function analyse(buffer: AudioBuffer) {
     step = Math.round(buffer.sampleRate * 0.04);
   const beats: number[] = [];
   let base = 0;
-  for (let i = 0; i < Math.min(data.length, buffer.sampleRate * 20); i += step) {
+  for (let i = 0; i < Math.min(data.length, buffer.sampleRate * duration); i += step) {
     let power = 0;
     for (let j = i; j < Math.min(i + step, data.length); j += 4) power += data[j] * data[j];
     const t = i / buffer.sampleRate;
     if (power > Math.max(step * 0.0002, base * 1.55) && t - (beats.at(-1) ?? -1) > 0.26) beats.push(t);
     base = base * 0.74 + power * 0.26;
   }
-  return beats.length >= 4 ? beats : [];
+  if (beats.length < 4) return [];
+  const loop = beats.slice();
+  for (let start = buffer.duration; start < duration; start += buffer.duration) {
+    for (const beat of loop) {
+      const at = start + beat;
+      if (at >= duration) break;
+      if (at - beats[beats.length - 1] > 0.2) beats.push(at);
+    }
+  }
+  return beats;
 }

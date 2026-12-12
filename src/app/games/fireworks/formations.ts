@@ -28,7 +28,7 @@ function scatter(points: Point[], width: number, spacing: number, text: boolean,
     const key = Math.round(x / spacing) + ',' + Math.round(y / spacing);
     if (cells.has(key)) continue;
     cells.add(key);
-    const release = 3.12 + rand() * 0.46;
+    const release = (text ? 5.12 : 3.12) + rand() * 0.46;
     stars.push({
       pigment: colors?.[i],
       x: x + (rand() - 0.5) * spacing * 0.59,
@@ -57,7 +57,7 @@ export function formations(show: Show, w: number, h: number) {
       true,
       letters.colors
     ),
-    image: scatter(show.outline, outlineWidth, Math.max(4.2, outlineWidth * 0.014), false)
+    images: show.outlines.map((points) => scatter(points, outlineWidth, Math.max(4.2, outlineWidth * 0.014), false))
   };
 }
 
@@ -74,7 +74,7 @@ export function drawFormation(
   pigment: (rgb: string) => HTMLCanvasElement,
   soft: boolean
 ) {
-  if (t < 0 || t > 4.9) return;
+  if (t < 0 || t > (text ? 7.1 : 5.1)) return;
   const size = Math.min(1.25, Math.max(0.78, unit / 650));
   const jitter = text ? 0.54 : 1.55;
   const speed = unit * (text ? 0.084 : 0.11);
@@ -91,7 +91,7 @@ export function drawFormation(
     const y =
       spread * s.y +
       Math.cos(s.phase + age * 2.2) * jitter +
-      unit * 0.003 * (age * age - 4) +
+      unit * (text ? 0.0011 : 0.003) * (age * age - 4) +
       speed * s.fall * drift * drift;
     const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < 0.23 ? gold : sprite;
     // The faster the motion, the longer the luminous trail.
@@ -130,7 +130,7 @@ export function drawFormation(
         }
       }
       if (!text) {
-        c.globalAlpha = alpha * (0.38 + 0.29 * shimmer);
+        c.globalAlpha = alpha * (soft ? 0.38 : 0.38 + 0.29 * shimmer);
         c.drawImage(image, x - vx * 0.52 - k, y + vy * 0.61 - k, 2 * k, 2 * k);
       }
     }

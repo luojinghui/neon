@@ -47,8 +47,7 @@
   padding: 0 0.5rem;
 }
 .header h1,
-.count,
-.static {
+.count {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -57,23 +56,13 @@
 }
 .header h1,
 .card h2,
-.quote,
-.static {
+.quote {
   font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
   font-weight: var(--font-weight-medium);
   font-size: var(--font-size-heading);
   line-height: var(--line-height-heading);
   letter-spacing: 0.16em;
   text-shadow: 0 0 20px hsl(var(--foreground) / 0.42);
-}
-.header h1 span {
-  display: block;
-  margin: 0.4rem -0.5em 0 0;
-  font:
-    var(--font-size-caption)/1 Georgia,
-    serif;
-  letter-spacing: 0.5em;
-  opacity: 0.76;
 }
 .bottom {
   position: absolute;
@@ -199,15 +188,10 @@
   line-height: var(--line-height-caption);
   color: hsl(var(--foreground-secondary));
 }
-.count,
-.static {
+.count {
   top: 32%;
   font-size: var(--font-size-display);
   pointer-events: none;
-}
-.static {
-  width: min(86%, 660px);
-  overflow-wrap: anywhere;
 }
 .invitation {
   position: absolute;
@@ -247,8 +231,10 @@
   padding-top: 0.85rem;
 }
 .original {
-  width: 88px;
-  height: 88px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background-color: hsl(var(--foreground) / 0.42);
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
@@ -290,9 +276,6 @@
   .header h1 {
     font-size: var(--font-size-title);
   }
-  .header h1 span {
-    letter-spacing: 0.28em;
-  }
   .dock {
     gap: 0.2rem;
     padding: 0.4rem;
@@ -314,7 +297,7 @@
     width: 32px;
   }
   .row progress {
-    width: clamp(32px, calc(100vw - 280px), 98px);
+    width: clamp(70px, calc(100vw - 220px), 165px);
   }
 }
 @media (max-height: 540px) {
@@ -344,14 +327,36 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.emoji {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--font-size-title);
-}
 .dot {
   display: block;
 }
 .sky:active {
   cursor: grabbing;
+}
+
+.trace {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.8rem;
+}
+.trace input {
+  width: 100%;
+  min-width: 0;
+  accent-color: hsl(var(--primary));
+}
+.editor {
+  overflow: clip;
+}
+@media (max-width: 640px) {
+  .editor input[type='text'],
+  .editor input:not([type]) {
+    font-size: var(--font-size-body-lg);
+  }
+  .editor .stack {
+    gap: 0.75rem;
+  }
+  .editor .section {
+    padding-top: 0.65rem;
+  }
 }
