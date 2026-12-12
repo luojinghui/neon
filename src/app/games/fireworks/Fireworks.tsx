@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
-import { Button } from '@/components/ui/button';
+import { TopBar } from '@/components/topbar';
+import { Button, buttonClassName } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { Icon } from '@/components/ui/icon';
@@ -18,13 +19,12 @@ import { useViewing } from './useViewing';
 import { initial, palette, duration, type Show, type LinkRecord, type Shot } from './show';
 import styles from './fireworks.module.css';
 
-type Panel = 'edit' | 'show' | 'room' | 'members' | 'options' | 'history' | 'copy' | null;
+type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
 type State = { members: string[]; host: string; start: number; now: number };
 const titles = {
   edit: '制作祝福',
   show: '分享祝福',
-  room: '一起放烟花',
-  members: '我的房间',
+  invite: '邀请对方',
   options: '观赏设置',
   history: '分享记录',
   copy: '链接已生成'
@@ -85,7 +85,7 @@ function Stage({ id }: { id: string }) {
   const [audio] = useState(() => new Sound());
   const [song, setSong] = useState<AudioBuffer>();
   const [show, setShow] = useState<Show>(initial);
-  const [personalColor, setPersonalColor] = useState<string>();
+  const [sync, setSync] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [time, setTime] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
@@ -111,16 +111,14 @@ function Stage({ id }: { id: string }) {
   const playing = time !== null && time < duration;
   const finished = time === duration;
   const editable = !id;
-  const viewing = kind === 'show' && !cover;
-  const viewer = useViewing(paused || panel === 'options');
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paired = !offline && !!room?.host && room.members.length === 2;
+  const viewing = !cover && (kind === 'show' || (together && playing));
+  const viewer = useViewing(paused);
   const [shifted, setShifted] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const color = personalColor ?? show.color;
   const invite = records.find((x) => x.id === id);
 
   function open(next: Panel) {
-    setPaletteOpen(false);
     setError('');
     setPanel(next);
   }
@@ -170,7 +168,6 @@ function Stage({ id }: { id: string }) {
         const elapsed = (state.now - started) / 1000;
         if (elapsed < duration) engine.current?.play(elapsed);
         else setTime(duration);
-        setPaletteOpen(false);
         setPanel(null);
       }
     });
@@ -211,7 +208,7 @@ function Stage({ id }: { id: string }) {
     last.current = Date.now();
     setPlaced(true);
     const [wx, wy] = engine.current.toWorld(x, y);
-    const point = { x: wx, y: wy, color };
+    const point = { x: wx, y: wy, color: show.color };
     if (together) socket.current?.volatile.emit('shot', point);
     else engine.current?.fire({ ...point, at: 0, seed: Math.random() });
   }
@@ -229,7 +226,7 @@ function Stage({ id }: { id: string }) {
     }
   }
   async function remove(item: LinkRecord) {
-    if (!window.confirm(item.kind === 'room' ? '结束房间并永久撤销邀请？' : '确定撤销这条祝福链接？')) return;
+    if (!window.confirm('确定撤销这条链接？')) return;
     setBusy(true);
     try {
       await revoke(item);
@@ -290,6 +287,13 @@ function Stage({ id }: { id: string }) {
       }}
     />
   );
+  function pairStatus() {
+    if (offline) return '正在重连…';
+    if (!room) return '连接中…';
+    if (!paired) return '等待对方加入';
+    if (finished) return '观看结束';
+    return host ? '对方已加入' : '等待对方开场';
+  }
   const title = panel ? titles[panel] : '';
   return (
     <main className={'dark ' + styles.stage}>
@@ -298,7 +302,7 @@ function Stage({ id }: { id: string }) {
         className={styles.sky}
         tabIndex={cover ? -1 : 0}
         aria-label={
-          viewing && playing ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
+          viewing ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
         }
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0 || cover || panel) return;
@@ -315,7 +319,6 @@ function Stage({ id }: { id: string }) {
           if (!d.moved) {
             setShifted(true);
             setPlaced(true);
-            setPaletteOpen(false);
           }
           d.moved = true;
           d.x = e.clientX;
@@ -330,12 +333,8 @@ function Stage({ id }: { id: string }) {
           if (!d || e.pointerId !== d.id) return;
           drag.current = null;
           if (d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
-          if (paletteOpen) {
-            setPaletteOpen(false);
-            return;
-          }
-          if (viewing && playing) {
-            viewer.toggle();
+          if (viewing) {
+            if (!finished) viewer.toggle();
             return;
           }
           const r = e.currentTarget.getBoundingClientRect();
@@ -343,9 +342,8 @@ function Stage({ id }: { id: string }) {
         }}
         onBlur={() => setCursor(undefined)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setPaletteOpen(false);
-          if (viewing && playing) {
-            if (e.key === 'Enter' || e.key === ' ') {
+          if (viewing) {
+            if (!finished && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
               viewer.toggle();
             }
@@ -369,13 +367,14 @@ function Stage({ id }: { id: string }) {
           <Icon name="aim" size="lg" />
         </span>
       )}
-      {!id || together ? (
-        <header className={styles.header}>
-          <div className={styles.row}>
-            <Link href="/games?from=fireworks" aria-label="返回星游">
-              <Icon name="left" />
-            </Link>
-            {editable && (
+      {editable && (
+        <TopBar
+          middle="花火"
+          backHref="/games?from=fireworks"
+          backLabel="星游"
+          right={
+            <>
+              {settings}
               <Button
                 variant="ghost"
                 aria-label="分享记录"
@@ -383,200 +382,139 @@ function Stage({ id }: { id: string }) {
                 icon={<Icon name="history" />}
                 onClick={() => open('history')}
               />
-            )}
-          </div>
-          <h1>花火</h1>
-          <div className={styles.row}>
-            {mute}
-            {settings}
-          </div>
-        </header>
-      ) : null}
+            </>
+          }
+        />
+      )}
       {cover ? (
         <div className={styles.invitation}>
-          <div className={styles.card}>
-            <h2>{failure || (!kind ? '准备中…' : kind === 'room' ? '一起放烟花' : '为你，放一场花火')}</h2>
-            {failure ? (
-              <div className={styles.row}>
-                <Button onClick={() => location.reload()}>重试</Button>
-                <Link href="/games/fireworks">制作祝福</Link>
-              </div>
-            ) : (
-              kind && (
-                <Button
-                  size="lg"
-                  variant="primary"
-                  icon={<Icon name={kind === 'show' ? 'caret-right-filled' : 'team'} />}
-                  onClick={() => {
-                    if (kind === 'show') preview(true);
-                    else audio.unlock();
-                    setCover(false);
-                  }}
-                >
-                  {kind === 'show' ? '开始观看' : '进入房间'}
-                </Button>
-              )
-            )}
-          </div>
+          {failure ? (
+            <div className={styles.card}>
+              <p role="alert">{failure}</p>
+              <Button onClick={() => location.reload()}>重试</Button>
+            </div>
+          ) : !kind ? (
+            <p role="status">准备中…</p>
+          ) : (
+            <Button
+              size="lg"
+              data-pill=""
+              variant="primary"
+              icon={<Icon name="caret-right-filled" />}
+              onClick={() => {
+                if (kind === 'show') preview(true);
+                else audio.unlock();
+                setCover(false);
+              }}
+            >
+              {kind === 'show' ? '开始观看' : '一起看'}
+            </Button>
+          )}
         </div>
       ) : (
         <>
           {time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
           <div className={styles.bottom}>
-            {viewing ? (
-              (viewer.visible || finished) && (
-                <div className={styles.dock}>
-                  {finished ? (
-                    <Button
-                      variant="ghost"
-                      aria-label="再看一次"
-                      title="再看一次"
-                      icon={<Icon name="redo" size="lg" />}
-                      onClick={() => preview(true)}
-                    />
-                  ) : (
-                    <>
-                      {pause}
-                      {mute}
-                      {settings}
-                    </>
-                  )}
-                  {center}
-                  {viewer.fullscreen && (
-                    <Button
-                      variant="ghost"
-                      aria-label="退出全屏"
-                      title="退出全屏"
-                      icon={<Icon name="fullscreen-exit" size="lg" />}
-                      onClick={viewer.exit}
-                    />
-                  )}
-                </div>
-              )
-            ) : (
+            {editable && time === null && (
               <>
-                {together && (!playing || offline) && (
-                  <div className={styles.status} role="status">
-                    {offline
-                      ? '正在重连…'
-                      : !room
-                        ? '连接中…'
-                        : !room.host
-                          ? '等待房主进入'
-                          : host
-                            ? '你是房主'
-                            : '等待房主开场'}
-                  </div>
-                )}
-                {time === null && editable && !placed && !paletteOpen && (
-                  <p className={styles.hint}>轻点燃放 · 拖动环视</p>
-                )}
-                {paletteOpen && !playing && (
-                  <div className={styles.dock}>
-                    <Colors
-                      value={color}
-                      change={(next) => {
-                        if (editable) setShow({ ...show, color: next });
-                        else setPersonalColor(next);
-                        if (palette.includes(next)) setPaletteOpen(false);
-                      }}
-                    />
-                  </div>
-                )}
-                <div className={styles.dock}>
-                  {playing ? (
-                    <div className={styles.row}>
-                      {!together && pause}
-                      <progress max={duration} aria-label="播放进度" value={Math.max(0, time)} />
-                      <small>
-                        {seconds(Math.max(0, time))} / {seconds(duration)}
-                      </small>
-                    </div>
-                  ) : finished && !together ? (
+                {!placed && <p className={styles.hint}>轻点燃放 · 拖动环视</p>}
+                <div className={styles.composer}>
+                  <Colors value={show.color} change={(color) => setShow({ ...show, color })} />
+                  <div className={styles.launch}>
                     <Button
-                      variant="ghost"
-                      aria-label="再看一次"
-                      title="再看一次"
-                      icon={<Icon name="redo" />}
-                      onClick={() => preview(asShared)}
-                    />
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      aria-label="选择颜色"
-                      title="选择颜色"
-                      aria-expanded={paletteOpen}
-                      icon={<span className={styles.dot} style={{ color, backgroundColor: color }} />}
-                      onClick={() => setPaletteOpen(!paletteOpen)}
-                    />
-                  )}
-                  <div className={styles.actions}>
-                    {together ? (
-                      <>
-                        {host && !playing && (
-                          <Button
-                            variant="primary"
-                            aria-label={finished ? '重新开场' : '开始烟花秀'}
-                            icon={<Icon name={finished ? 'redo' : 'caret-right-filled'} />}
-                            disabled={offline}
-                            onClick={() => {
-                              audio.unlock();
-                              socket.current?.emit('start');
-                            }}
-                          >
-                            {finished ? '重播' : '开场'}
-                          </Button>
-                        )}
-                        <Button variant="ghost" icon={<Icon name="team" />} onClick={() => open('members')}>
-                          {room?.members.length || 0} / 8
-                        </Button>
-                      </>
-                    ) : playing || finished ? (
-                      <>
-                        <Button
-                          aria-label="返回编辑"
-                          title="返回编辑"
-                          icon={<Icon name="edit" />}
-                          variant="ghost"
-                          onClick={() => {
-                            reset();
-                            open('edit');
-                          }}
-                        />
-
-                        <Button
-                          aria-label="分享祝福"
-                          title="分享祝福"
-                          icon={<Icon name="share" />}
-                          variant="primary"
-                          onClick={() => {
-                            reset();
-                            open('show');
-                          }}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          variant="ghost"
-                          aria-label="一起放"
-                          title="一起放"
-                          icon={<Icon name="team" size="lg" />}
-                          onClick={() => open('room')}
-                        />
-                        <Button
-                          variant="primary"
-                          aria-label="制作祝福"
-                          icon={<Icon name="heart" />}
-                          onClick={() => open('edit')}
-                        >
-                          制作
-                        </Button>
-                      </>
-                    )}
+                      size="lg"
+                      icon={<Icon name="caret-right-filled" />}
+                      onClick={() => preview()}
+                      disabled={!validGreeting(show.text)}
+                    >
+                      预览
+                    </Button>
+                    <Button size="lg" variant="primary" icon={<Icon name="heart" />} onClick={() => open('edit')}>
+                      制作祝福
+                    </Button>
                   </div>
                 </div>
               </>
+            )}
+            {editable && time !== null && (
+              <div className={styles.composer}>
+                <div className={styles.row}>
+                  {finished ? (
+                    <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
+                  ) : pause}
+                  <progress max={duration} aria-label="播放进度" value={time} />
+                  <small>{seconds(time)}</small>
+                  {mute}
+                  <Button variant="ghost" aria-label="退出预览" title="退出预览" icon={<Icon name="close" />} onClick={reset} />
+                </div>
+                <div className={styles.launch}>
+                  <Button
+                    aria-label="返回编辑"
+                    icon={<Icon name="edit" />}
+                    onClick={() => {
+                      reset();
+                      open('edit');
+                    }}
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    variant="primary"
+                    aria-label="分享祝福"
+                    icon={<Icon name="share" />}
+                    onClick={() => {
+                      reset();
+                      open('show');
+                    }}
+                  >
+                    分享祝福
+                  </Button>
+                </div>
+              </div>
+            )}
+            {together && !playing && (
+              <>
+                <p role="status" className={styles.hint}>
+                  {pairStatus()}
+                </p>
+                <div className={styles.dock}>
+                  <Link href="/games/fireworks" replace className={buttonClassName({ variant: 'ghost' })}>离开</Link>
+                  {host && (
+                    <>
+                      <Button variant="ghost" aria-label="邀请" title="邀请" icon={<Icon name="share" />} onClick={() => open('invite')} />
+                      <Button
+                        variant="primary"
+                        disabled={!paired}
+                        onClick={() => {
+                          audio.unlock();
+                          socket.current?.emit('start');
+                        }}
+                      >
+                        {finished ? '重播' : '开始'}
+                      </Button>
+                    </>
+                  )}
+                  {mute}
+                  {viewer.fullscreen && (
+                    <Button variant="ghost" aria-label="退出全屏" icon={<Icon name="fullscreen-exit" />} onClick={viewer.exit} />
+                  )}
+                </div>
+              </>
+            )}
+            {viewing && (viewer.visible || finished) && (
+              <div className={styles.dock}>
+                {finished ? (
+                  <Button variant="ghost" icon={<Icon name="redo" />} onClick={() => preview(true)}>再看一次</Button>
+                ) : !together && pause}
+                {mute}
+                {center}
+                <Button
+                  variant="ghost"
+                  aria-label={viewer.fullscreen ? '退出全屏' : '全屏'}
+                  icon={<Icon name={viewer.fullscreen ? 'fullscreen-exit' : 'fullscreen'} size="lg" />}
+                  onClick={viewer.fullscreen ? viewer.exit : viewer.enter}
+                />
+              </div>
             )}
           </div>
         </>
@@ -643,15 +581,19 @@ function Stage({ id }: { id: string }) {
                 减少闪烁
                 <Switch aria-label="减少闪烁" checked={soft} onChange={setSoft} />
               </div>
-              {!viewing && shifted && <div className={styles.between}>视角回正{center}</div>}
+              {shifted && <div className={styles.between}>视角回正{center}</div>}
             </>
           )}
-          {(panel === 'show' || panel === 'room') && (
+          {panel === 'show' && (
             <>
-              {panel === 'room' && <p>最多 8 人，由你开场。</p>}
               <p className={styles.quote}>{show.text || '自由烟花秀'}</p>
+              <div className={styles.between}>
+                双人同步观看
+                <Switch aria-label="双人同步观看" checked={sync} disabled={busy} onChange={setSync} />
+              </div>
               <small>
-                链接 30 天内有效，持有者可看祝福{show.outlines.length ? '和轮廓' : ''}。{song && '音乐只分享节拍。'}
+                {sync ? '仅限两人，对方加入后由你开始。' : '对方可随时观看。'}
+                链接 30 天内有效，持有者可查看祝福。{show.outlines.length > 0 && '链接包含照片轮廓。'}{song && '音乐只分享节拍。'}
               </small>
               <div className={styles.row}>
                 <Button
@@ -663,11 +605,12 @@ function Stage({ id }: { id: string }) {
                 />
                 <Button
                   variant="primary"
+                  className="flex-1"
                   loading={busy}
                   disabled={!validGreeting(show.text)}
-                  onClick={() => create(panel)}
+                  onClick={() => create(sync ? 'room' : 'show')}
                 >
-                  {panel === 'room' ? '创建房间' : '生成链接'}
+                  生成链接
                 </Button>
               </div>
             </>
@@ -675,13 +618,13 @@ function Stage({ id }: { id: string }) {
           {panel === 'copy' && record && (
             <>
               <p>
-                {record.kind === 'room' ? '房间邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()}{' '}
+                {record.kind === 'room' ? '双人邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()}{' '}
                 到期
               </p>
               <Invitation id={record.id} />
               {record.kind === 'room' && (
                 <Button variant="primary" onClick={() => location.assign(link(record.id))}>
-                  进入房间
+                  等待对方
                 </Button>
               )}
             </>
@@ -693,7 +636,7 @@ function Stage({ id }: { id: string }) {
                 <div key={item.id} className={styles.section}>
                   <div className={styles.between}>
                     <Link href={link(item.id)}>
-                      {item.kind === 'room' ? '进入房间' : '查看祝福'} · {new Date(item.expires).toLocaleDateString()}{' '}
+                      {item.kind === 'room' ? '双人同看' : '查看祝福'} · {new Date(item.expires).toLocaleDateString()}{' '}
                       到期
                     </Link>
                     <Button
@@ -710,34 +653,7 @@ function Stage({ id }: { id: string }) {
               ))}
             </>
           )}
-          {panel === 'members' && (
-            <>
-              <Invitation id={id} />
-              {room?.members.map((member, i) => (
-                <div key={member} className={styles.between}>
-                  <span>
-                    {member === room.host ? '房主' : '观众 ' + (i + 1)}
-                    {member === socket.current?.id ? '（我）' : ''}
-                  </span>
-                  {host && member !== room.host && (
-                    <Button
-                      size="sm"
-                      aria-label="移出"
-                      title="移出"
-                      icon={<Icon name="user-delete" />}
-                      onClick={() => socket.current?.emit('remove', member)}
-                    />
-                  )}
-                </div>
-              ))}
-              <Link href="/games/fireworks">离开房间</Link>
-              {host && invite && (
-                <Button loading={busy} onClick={() => remove(invite)}>
-                  结束房间并撤销邀请
-                </Button>
-              )}
-            </>
-          )}
+          {panel === 'invite' && <Invitation id={id} />}
           {error && <p role="alert">{error}</p>}
         </div>
       </Modal>

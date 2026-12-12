@@ -44,7 +44,7 @@ function mountFireworks(app, io, store = createStore()) {
   api.delete('/:id', async (req, res, next) => {
     try {
       if (!(await store.revoke(req.params.id, req.get('X-Fireworks-Key')))) return res.sendStatus(403);
-      close(req.params.id, '房主已结束房间');
+      close(req.params.id, '邀请已撤销');
       res.sendStatus(204);
     } catch (error) {
       next(error);
@@ -76,10 +76,11 @@ function mountFireworks(app, io, store = createStore()) {
       rooms.set(id, room);
     }
     if (owner && room.host) {
-      room.host.emit('ended', '房主已在另一窗口进入');
+      room.host.emit('ended', '已在另一窗口打开');
       room.host.disconnect();
     }
-    if (!owner && room.members.size >= 7 + Number(!!room.host)) return reject('房间已满，请稍后重试');
+    // Reserve the creator's seat even when the recipient opens the link first.
+    if (!owner && room.members.size > Number(!!room.host)) return reject('已有一位观众加入');
     room.members.add(socket);
     socket.join(id);
     if (owner) room.host = socket;
@@ -100,7 +101,7 @@ function mountFireworks(app, io, store = createStore()) {
       if (parsed.success) channel.to(id).emit('shot', { ...parsed.data, seed: Math.random(), at: now });
     });
     socket.on('start', () => {
-      if (room.host !== socket || room.start > Date.now() || Date.now() >= room.expires) return;
+      if (room.host !== socket || room.members.size !== 2 || room.start > Date.now() || Date.now() >= room.expires) return;
       room.start = Date.now() + 3000;
       refresh();
     });
@@ -124,7 +125,7 @@ function mountFireworks(app, io, store = createStore()) {
   const timer = setInterval(() => {
     for (const [id, room] of rooms) {
       if (room.expires <= Date.now()) close(id, '邀请已过期');
-      else if (!room.host && room.deadline <= Date.now()) close(id, '本场已结束，房主可用原邀请重开');
+      else if (!room.host && room.deadline <= Date.now()) close(id, '对方暂未加入，请稍后重试');
     }
     for (const [ip, limit] of limits) if (limit.reset <= Date.now()) limits.delete(ip);
   }, 1000);

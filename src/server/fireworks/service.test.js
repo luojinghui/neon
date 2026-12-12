@@ -77,7 +77,7 @@ test('rejects malformed snapshots and does not persist source files', async (t) 
   assert.equal(await store.read('../unknown'), null);
 });
 
-test('public view, room broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
+test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
   const { store } = await fixture(t);
   const app = express();
   const server = http.createServer(app),
@@ -122,10 +122,12 @@ test('public view, room broadcast, host permissions and revocation', { timeout: 
     clients.push(c);
     return c;
   };
+  const guest = connect(id);
+  await once(guest, 'state');
+  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
   const host = connect(id, key);
   assert.equal((await once(host, 'state'))[0].host, host.id);
-  const guest = connect(id);
-  assert.equal((await once(guest, 'state'))[0].members.length, 2);
+  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
   const other = connect((await store.create({ kind: 'room', show })).id);
   await once(other, 'state');
   let leaked = false;
@@ -148,8 +150,8 @@ test('public view, room broadcast, host permissions and revocation', { timeout: 
   host.emit('remove', guest.id);
   await kicked;
   assert.equal(leaked, false);
-  for (let n = 0; n < 7; n++) await once(connect(id), 'state');
-  assert.match((await once(connect(id), 'ended'))[0], /已满/);
+  assert.equal((await once(connect(id), 'state'))[0].members.length, 2);
+  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
   const closed = once(host, 'ended');
   assert.equal((await remove(key)).status, 204);
   await closed;
