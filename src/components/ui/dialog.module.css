@@ -38,6 +38,9 @@
 @media (max-width: 640px) {
   .wrap, .root[data-centered] .wrap { align-items: flex-end; padding: max(0.75rem, env(safe-area-inset-top)) 0 0; }
   .panel, .root[data-centered] .panel { width: 100% !important; max-height: calc(var(--dialog-viewport-height, 100dvh) - max(0.75rem, env(safe-area-inset-top))); padding: 1.125rem 1rem max(1.125rem, env(safe-area-inset-bottom)); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+  /* The entering transform extends below the viewport. Only the sheet body should scroll. */
+  .root[data-mobile-presentation='sheet'] .wrap { overflow: hidden; overflow: clip; }
+  .root[data-mobile-presentation='sheet'] .body { overscroll-behavior-y: none; }
   /* A fast start and soft deceleration give sheets weight without overshoot or bouncing content. */
   .panel, .root[data-centered] .panel { opacity: 1; transform: translate3d(0, 0, 0); transition: transform 420ms cubic-bezier(.16, 1, .3, 1); }
   .root[data-state='prepare'] .panel, .root[data-state='exiting'] .panel { opacity: 1; transform: translate3d(0, calc(100% + 1rem), 0); }

@@ -80,16 +80,20 @@ test('dragging keeps the panel reachable in a shifted visual viewport', () => {
   assert.deepEqual({ ...dialogs.clampDialogDrag({ x: 800, y: 800 }, oversized, viewport) }, { x: -68, y: -18 });
 });
 
-test('nested dialog scroll locks preserve the original body styles until the final release', () => {
+test('nested dialog scroll locks preserve the original viewport and body styles until the final release', () => {
   const doc = { body: { style: { overflow: 'clip', paddingRight: '7px' } },
-    documentElement: { clientWidth: 980 }, defaultView: { innerWidth: 1000, getComputedStyle: () => ({ paddingRight: '7px' }) } };
+    documentElement: { clientWidth: 980, style: { overflow: 'auto', overscrollBehaviorY: 'contain' } }, defaultView: { innerWidth: 1000, getComputedStyle: () => ({ paddingRight: '7px' }) } };
   const first = dialogs.lockDialogScroll(doc);
   const second = dialogs.lockDialogScroll(doc);
   assert.equal(doc.body.style.overflow, 'hidden');
   assert.equal(doc.body.style.paddingRight, '27px');
   first();
+  assert.equal(doc.documentElement.style.overflow, 'hidden');
+  assert.equal(doc.documentElement.style.overscrollBehaviorY, 'none');
   assert.equal(doc.body.style.overflow, 'hidden');
   second();
+  assert.equal(doc.documentElement.style.overflow, 'auto');
+  assert.equal(doc.documentElement.style.overscrollBehaviorY, 'contain');
   assert.equal(doc.body.style.overflow, 'clip');
   assert.equal(doc.body.style.paddingRight, '7px');
 });

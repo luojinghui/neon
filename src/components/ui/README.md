@@ -125,6 +125,8 @@ Modal、AlertDialog、useConfirm 均为原生实现。桌面默认可拖动标�
 
 Modal 保留 open/onCancel/onOk/footer、okText/cancelText、width、confirmLoading、closable、keyboard、mask/maskClosable、destroyOnHidden、afterOpenChange 等属性。draggable 可关闭拖动；mobilePresentation="dialog" 可显式保持手机居中但仍沿用滑入动效（只用于需要该布局的专用编辑器）。移动端 420ms 柔和减速入场、280ms 退出，关闭完成后回焦与解除滚动锁，包含底部安全区与键盘可视视口；减少动态效果偏好下立即切换。styles/classNames 支持 root/mask/wrapper/container/header/title/body/footer 槽位。业务弹窗布局使用 ui-modal-root / ui-modal-wrap / ui-modal-container / ui-modal-header / ui-modal-body / ui-modal-footer，不依赖 ant-modal 类。
 
+手机底部弹窗和底部 Drawer 固定在视口底部，仅超长正文可纵向滚动。标题、底部操作和遮罩不随正文滚动。
+
 弹窗处理焦点圈定、关闭回焦、滚动锁、嵌套 Escape 顺序及异步 onOk 的等待与错误。useConfirm().confirm(options) 返回 destroy()/update(options)，默认继承打开操作所在主题；局部声明的 Modal 跟随 React 位置，也可用 themeSource 指定来源。
 
 Alert 为行内提醒，支持 type="info" | "success" | "warning" | "error"、message/description/showIcon/action/closable；AlertDialog 为可拖动提醒弹窗。
@@ -250,7 +252,7 @@ UIKit 与公共组件已接入这些字号角色，新功能沿用同一套定�
 
 ## 下拉菜单
 
-`Dropdown` 是业务“更多操作”菜单的统一实现：半透明磨砂玻璃面板、发丝级描边与分层阴影，深浅模式和“降低透明度”自动适配。菜单为 `role="menu"`，打开后聚焦首项，支持方向键、Home/End，Esc 关闭；选择后默认自动关闭。
+`Dropdown` 是业务“更多操作”菜单的统一实现：半透明磨砂玻璃面板、发丝级描边与分层阴影，深浅模式和“降低透明度”自动适配。背景模糊和菜单在同一层入场，避免动画结束时底图突然变模糊。菜单为 `role="menu"`，打开后聚焦首项，支持方向键、Home/End，Esc 关闭；选择后默认自动关闭。
 
 ```tsx
 import { Dropdown } from '@/components/ui/dropdown';

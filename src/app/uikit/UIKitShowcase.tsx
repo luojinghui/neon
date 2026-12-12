@@ -74,6 +74,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
   const loadingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const confirm = useConfirm();
   const message = useMessage();
+  const [drawerPlacement, setDrawerPlacement] = useState<'right' | 'bottom'>('right');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => () => { if (loadingTimer.current) clearTimeout(loadingTimer.current); }, []);
@@ -224,7 +225,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
                 ] }
               ]}><Button icon={<Icon name="more" />}>分组与图标</Button></Dropdown>
             </div></Example>
-            <Example title="抽屉" name="Drawer"><div className={styles.row}><Button onClick={() => setDrawerOpen(true)}>打开抽屉</Button></div></Example>
+            <Example title="抽屉" name="Drawer"><div className={styles.row}><Button onClick={() => { setDrawerPlacement('right'); setDrawerOpen(true); }}>打开抽屉</Button><Button onClick={() => { setDrawerPlacement('bottom'); setDrawerOpen(true); }}>底部抽屉</Button></div></Example>
             <Example title="对话框" name="Modal"><div className={styles.row}><Button onClick={() => setModalOpen(true)}>打开对话框</Button></div></Example>
             <Example title="提醒弹窗" name="AlertDialog"><div className={styles.row}><Button onClick={() => setAlertOpen(true)}>打开提醒弹窗</Button></div></Example>
             <Example title="全局确认" name="useConfirm"><div className={styles.row}><Button onClick={() => confirm.confirm({ title: '确认操作？', content: '确认后会显示操作结果。', okText: '确认', cancelText: '取消', themeSource: main.current, onOk: () => setStatus('已确认全局操作') })}>打开全局确认</Button></div></Example>
@@ -255,7 +256,9 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
           </li>)}</ul></Card>
         </Section>
 
-        <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} placement="right" size={360} title="抽屉标题"><p className={styles.note}>右侧、左侧、底部三种方向，共用 Modal 的层级、滚动锁定与 Esc 关闭。</p></Drawer>
+        <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} placement={drawerPlacement} size={360} title="抽屉标题">
+          {drawerPlacement === 'bottom' ? <ol className={styles.stack}>{Array.from({ length: 20 }, (_, i) => <li key={i}>可滚动的正文 · 第 {i + 1} 项</li>)}</ol> : <p className={styles.note}>右侧、左侧、底部三种方向，共用 Modal 的层级、滚动锁定与 Esc 关闭。</p>}
+        </Drawer>
         <Modal title="编辑内容" open={modalOpen} confirmLoading={saving} onCancel={() => setModalOpen(false)} onOk={save} okText="保存" cancelText="取消">
           <div className={styles.stack}><label className={styles.field}><span>名称</span><Input placeholder="输入名称" allowClear focusDecoration={<PlanetIllustration size="sm" />} /></label><Popover trigger="click" content="浮层跟随当前组件的主题。"><Button variant="ghost">查看嵌套浮层</Button></Popover></div>
         </Modal>

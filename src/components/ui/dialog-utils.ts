@@ -17,20 +17,26 @@ export function getDialogFocusable(roots: HTMLElement[]): HTMLElement[] {
     .filter(node => node.tabIndex >= 0 && !node.closest('[inert],[hidden],[aria-hidden="true"]') && node.getClientRects().length > 0);
 }
 
-const locks = new WeakMap<Document, { count: number; overflow: string; paddingRight: string }>();
+const locks = new WeakMap<Document, { count: number; overflow: string; paddingRight: string; rootOverflow: string; rootOverscrollY: string }>();
 export function lockDialogScroll(doc: Document): () => void {
+  const root = doc.documentElement.style;
   let lock = locks.get(doc);
   if (lock) lock.count += 1;
   else {
-    lock = { count: 1, overflow: doc.body.style.overflow, paddingRight: doc.body.style.paddingRight };
+    lock = { count: 1, overflow: doc.body.style.overflow, paddingRight: doc.body.style.paddingRight,
+      rootOverflow: root.overflow, rootOverscrollY: root.overscrollBehaviorY };
     locks.set(doc, lock);
     const gutter = Math.max(0, (doc.defaultView?.innerWidth ?? 0) - doc.documentElement.clientWidth);
     if (gutter) doc.body.style.paddingRight = `${parseFloat(doc.defaultView?.getComputedStyle(doc.body).paddingRight ?? '0') + gutter}px`;
+    root.overflow = 'hidden';
+    root.overscrollBehaviorY = 'none';
     doc.body.style.overflow = 'hidden';
   }
   return () => {
     const current = locks.get(doc);
     if (!current || --current.count > 0) return;
+    root.overflow = current.rootOverflow;
+    root.overscrollBehaviorY = current.rootOverscrollY;
     doc.body.style.overflow = current.overflow;
     doc.body.style.paddingRight = current.paddingRight;
     locks.delete(doc);
