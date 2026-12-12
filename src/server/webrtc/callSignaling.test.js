@@ -52,6 +52,7 @@ async function fixture(t, waitingTimeout) {
         getByUserId: (userId) => profiles.find((profile) => profile.userId === userId),
         getByPublicKey: (key) => profiles.find((profile) => profile.publicKey === key)
       } };
+      if (name === '../together/sessions') return require('../together/sessions');
       if (name === '../webrtc/callSignaling') return { CallSignaling: class extends CallSignaling { constructor(options) { super({ ...options, waitingTimeout, env: {} }); } } };
       throw new Error(`Unexpected dependency ${name}`);
     }

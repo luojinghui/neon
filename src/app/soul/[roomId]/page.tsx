@@ -19,6 +19,7 @@ import { soulChat } from '../core';
 import { useSoulStore } from '../store';
 import { MessageList } from './components/MessageList';
 import { ChatInput } from './components/ChatInput';
+import { Together } from '../together/Together';
 import { ChatToolbar } from './components/ChatToolbar';
 import { Icon } from '@/components/ui/icon';
 import { RoomAccessModal } from './components/RoomAccessModal';
@@ -99,20 +100,22 @@ function ChatRoomPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {accessState === 'granted' && <RoomNoticeBars />}
-        {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入星球…</div> : <div className="flex-1" />}
+        <Together key={params.roomId} roomId={params.roomId} connected={connected && accessState === 'granted'}>
+          {accessState === 'granted' && <RoomNoticeBars />}
+          {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入星球…</div> : <div className="flex-1" />}
 
-        {accessState === 'granted' && (
-          <div className="app-content-width shrink-0 pb-3 pt-2">
-            {direct && room?.peer ? <div className="flex flex-wrap items-center justify-between gap-2"><Link className="text-xs text-primary" href={createProfileHref(room.peer.userId, { publicKey: room.peer.publicKey, returnTo: `/soul/${params.roomId}` })}>查看对方主页</Link><ContactActions contact={room.peer} showMessage={false} /></div> : <RoomCallNotice />}
-            <RoomGameHost roomId={params.roomId} />
-            {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}
-            <Card as="div" padding="sm" bodyWrap={false}>
-              <ChatInput />
-              <ChatToolbar />
-            </Card>
-          </div>
-        )}
+          {accessState === 'granted' && (
+            <div className="app-content-width shrink-0 pb-3 pt-2">
+              {direct && room?.peer ? <div className="flex flex-wrap items-center justify-between gap-2"><Link className="text-xs text-primary" href={createProfileHref(room.peer.userId, { publicKey: room.peer.publicKey, returnTo: `/soul/${params.roomId}` })}>查看对方主页</Link><ContactActions contact={room.peer} showMessage={false} /></div> : <RoomCallNotice />}
+              <RoomGameHost roomId={params.roomId} />
+              {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}
+              <Card as="div" padding="sm" bodyWrap={false}>
+                <ChatInput />
+                <ChatToolbar />
+              </Card>
+            </div>
+          )}
+        </Together>
       </div>
 
       <RoomAccessModal onBack={() => router.replace(direct ? '/profile' : '/soul')} />
