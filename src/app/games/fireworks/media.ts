@@ -1,3 +1,4 @@
+import { characters } from '@/lib/fireworksText';
 import { surface } from './landscape';
 import type { Point } from './show';
 
@@ -25,22 +26,37 @@ export function edges(image: HTMLImageElement, detail: number): Point[] {
 }
 
 export function lettering(text: string, narrow: boolean) {
-  const rows = text.match(narrow ? /.{1,8}/gu : /.{1,12}/gu) || [];
-  const size = 64;
-  const w = size * Math.max(1, ...rows.map((row) => Array.from(row).length)) + 12;
+  const chars = characters(text);
+  const limit = narrow ? 8 : 12;
+  const rows = [];
+  for (let i = 0; i < chars.length; i += limit) rows.push(chars.slice(i, i + limit).join(''));
+  const w = 72 * Math.max(1, Math.min(limit, chars.length)) + 12;
   const h = Math.max(1, rows.length) * 84;
   const c = surface(w, h);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.font = '600 60px "Songti SC","Noto Serif CJK SC",serif';
+  c.font = '600 60px "Songti SC","Noto Serif CJK SC","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",serif';
+  c.fillStyle = '#ffffff';
   rows.forEach((line, i) => c.fillText(line, w / 2, (i + 0.5) * 84, w - 8));
   const pixels = c.getImageData(0, 0, w, h).data;
   const points: Point[] = [];
+  const colors: (string | undefined)[] = [];
+  // Quantise coloured emoji to a tiny sprite palette. Dark details (eyes, mouths)
+  // remain gaps in the sparks. Plain white glyphs follow the selected colour.
   for (let y = 0; y < h; y += 2)
     for (let x = 0; x < w; x += 2) {
-      if (pixels[(y * w + x) * 4 + 3] > 90) points.push([x / w - 0.5, (y - h / 2) / w]);
+      const p = (y * w + x) * 4;
+      if (pixels[p + 3] < 90) continue;
+      const r = pixels[p],
+        g = pixels[p + 1],
+        b = pixels[p + 2];
+      const high = Math.max(r, g, b);
+      if (high < 62) continue;
+      const channel = (n: number) => Math.round((3 * n) / high) * 85;
+      points.push([x / w - 0.5, (y - h / 2) / w]);
+      colors.push(high - Math.min(r, g, b) > 30 ? [channel(r), channel(g), channel(b)].join(',') : undefined);
     }
-  return { points, w, h };
+  return { points, colors, w, h };
 }
 
 // Detect onsets from short-window energy changes. Leave smooth tracks on the fallback tempo.

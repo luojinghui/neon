@@ -38,6 +38,14 @@ test('both kinds last exactly 30 days across reads and restarts', async (t) => {
   for (const { id } of items) assert.equal(await store.read(id), null);
 });
 
+test('a family emoji, a heart and skin tone modifiers each count as one character', async (t) => {
+  const { store } = await fixture(t);
+  const text = '👨‍👩‍👧‍👦❤️👍🏽'.repeat(8);
+  const { id } = await store.create({ kind: 'show', show: { ...show, text } });
+  assert.equal((await store.read(id)).show.text, text);
+  await assert.rejects(store.create({ kind: 'show', show: { ...show, text: text + '🎂' } }));
+});
+
 test('rejects malformed snapshots and does not persist source files', async (t) => {
   const { store } = await fixture(t);
   for (const extra of [

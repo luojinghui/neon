@@ -46,11 +46,32 @@ function pulseTrack() {
   const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const q = await browser.newPage({ viewport: { width: 1200, height: 760 } });
   try {
+    await p.addInitScript(() => {
+      window.soundStarts = 0;
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.soundStarts++;
+        return start.apply(this, args);
+      };
+    });
     await load(p, origin);
     await p.waitForTimeout(120);
     await shot(p, 'mobile');
+    await p.mouse.move(125, 215);
+    await p.mouse.down();
+    await p.mouse.move(295, 540, { steps: 10 });
+    await p.mouse.up();
+    await p.waitForTimeout(350);
+    assert.equal(await p.evaluate(() => window.soundStarts), 0);
+    await shot(p, 'moved');
+    await click(p, '观赏设置');
+    await click(p, '视角回正');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(420);
+    await click(p, '选择颜色');
+    await click(p, '玫瑰粉');
     await p.locator('canvas').tap({ position: { x: 110, y: 150 } });
-    await p.getByText('再点一下', { exact: false }).waitFor();
+    await p.waitForFunction(() => window.soundStarts > 0);
     await click(p, '观赏设置');
     await p.getByRole('switch', { name: '烟花音效' }).locator('..').click();
     await p.keyboard.press('Escape');
@@ -60,7 +81,13 @@ function pulseTrack() {
     await shot(p, 'editor');
     await p.getByLabel('想说的话').fill('花'.repeat(25));
     assert.equal(await btn(p, '分享祝福').isDisabled(), true);
-    await p.getByLabel('想说的话').fill('小雨，生日快乐');
+    await p.getByLabel('想说的话').fill('👨‍👩‍👧‍👦'.repeat(24));
+    assert.equal(await btn(p, '分享祝福').isEnabled(), true);
+    await p.getByLabel('想说的话').fill('生日快乐🎂');
+    await p.getByLabel('想说的话').press('End');
+    await click(p, '插入❤️');
+    assert.equal(await p.getByLabel('想说的话').inputValue(), '生日快乐🎂❤️');
+    await p.getByText('6 / 24', { exact: true }).waitFor();
     const png = await p.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 200;
@@ -107,19 +134,46 @@ function pulseTrack() {
     });
     await load(q, url);
     assert.deepEqual(await q.evaluate(() => window.playedEffects), []);
+    await shot(q, 'cover');
     await click(q, '开始观看');
-    await q.locator('progress').waitFor();
+    await q.waitForFunction(() => !!document.fullscreenElement);
+    assert.equal(await q.locator('header,progress,button:visible').count(), 0);
     await q.waitForTimeout(2100);
     const sounds = await q.evaluate(() => window.playedEffects);
-    assert.ok(sounds.some((seconds) => seconds > 0.8 && seconds < 1), 'launch sound decoded and played');
-    assert.ok(sounds.some((seconds) => seconds > 2 && seconds < 3), 'field recording decoded and played');
+    assert.ok(
+      sounds.some((seconds) => seconds > 0.8 && seconds < 1),
+      'launch sound decoded and played'
+    );
+    assert.ok(
+      sounds.some((seconds) => seconds > 2 && seconds < 3),
+      'field recording decoded and played'
+    );
     await shot(q, 'shared');
-    console.log('recipient OK');
+    await q.mouse.move(440, 330);
+    await q.mouse.down();
+    await q.mouse.move(70, 65, { steps: 6 });
+    await q.mouse.up();
+    assert.equal(await q.locator('button:visible').count(), 0);
+    await q.locator('canvas').click();
+    await click(q, '视角回正');
+    await click(q, '暂停');
+    await click(q, '继续');
+    await btn(q, '暂停').waitFor({ state: 'hidden' });
+    await q.locator('canvas').click();
+    await click(q, '退出全屏');
+    await q.waitForFunction(() => !document.fullscreenElement);
+    await q.addInitScript(() => {
+      Element.prototype.requestFullscreen = () => Promise.reject(new Error('unsupported'));
+    });
+    await load(q, url);
+    await click(q, '开始观看');
+    await q.waitForFunction(() => window.playedEffects.length > 0);
+    assert.equal(await q.locator('header,progress,button:visible').count(), 0);
+    console.log('recipient fullscreen, auto-hide and fallback OK');
     await load(p, origin);
     await click(p, '一起放');
     await click(p, '创建房间');
     const room = await p.getByLabel('邀请链接').inputValue();
-    await click(p, '进入房间');
     await click(p, '进入房间');
     await btn(p, '开始烟花秀').waitFor();
     await load(q, room);
@@ -144,7 +198,7 @@ function pulseTrack() {
     await click(p, '分享记录');
     p.once('dialog', (d) => d.accept());
     await click(p, '撤销');
-    await p.getByText('这里会保留本机创建的有效链接。').waitFor();
+    await p.getByText('暂无有效链接').waitFor();
     await load(q, url);
     await q.getByText('链接已过期或被撤销').waitFor();
     console.log('revoked ok');

@@ -22,9 +22,18 @@ export function glow(c: CanvasRenderingContext2D, x: number, y: number, r: numbe
 
 export const shore = 0.735;
 
-export function landscape(w: number, h: number, scale: number) {
-  const c = surface(w * scale, h * scale);
-  c.scale(scale, scale);
+// Pad each depth plane so that panning never exposes an unpainted edge.
+export function landscape(width: number, height: number, scale: number) {
+  const w = width * 1.24,
+    h = height * 1.24;
+  const layers: { canvas: HTMLCanvasElement; depth: number }[] = [];
+  function plane(depth: number) {
+    const layer = surface(w * scale, h * scale);
+    layer.scale(scale, scale);
+    layers.push({ canvas: layer.canvas, depth });
+    return layer;
+  }
+  let c = plane(0.24);
   const rand = random(0.1987);
   const horizon = h * shore;
   const unit = Math.min(w, h);
@@ -33,7 +42,7 @@ export function landscape(w: number, h: number, scale: number) {
     sky.addColorStop([0, 0.34, 0.68, 0.89, 1][i], color)
   );
   c.fillStyle = sky;
-  c.fillRect(0, 0, w, horizon);
+  c.fillRect(0, 0, w, h);
   c.save();
   c.translate(w * 0.39, horizon);
   c.scale(3, 0.55);
@@ -59,8 +68,8 @@ export function landscape(w: number, h: number, scale: number) {
       c.fillRect(x - 0.25, y - 4, 0.5, 8);
     }
   }
-  const mx = w * 0.823,
-    my = h * 0.174,
+  const mx = w * 0.76,
+    my = h * 0.28,
     mr = Math.max(10, unit * 0.018);
   glow(c, mx, my, mr * 7, '255,214,167', 0.21);
   const moon = surface(mr * 6, mr * 6);
@@ -84,6 +93,7 @@ export function landscape(w: number, h: number, scale: number) {
     glow(c, 0, 0, w * (0.02 + rand() * 0.15), '255,178,186', rand() * 0.085);
     c.restore();
   }
+  c = plane(0.68);
   // Fractal mountain silhouettes. Flatten the central valley to frame the show.
   ['#57415d', '#352e50', '#1d203e', '#10152d', '#080e20'].forEach((color, layer) => {
     c.fillStyle = color;
@@ -102,6 +112,7 @@ export function landscape(w: number, h: number, scale: number) {
     c.lineTo(w, horizon);
     c.fill();
   });
+  c = plane(1.28);
   const lamp = (x: number, y: number, size: number) => {
     const warm = rand() > 0.14;
     glow(c, x, y, size * 7, warm ? '255,153,65' : '115,181,255', 0.36);
@@ -157,5 +168,11 @@ export function landscape(w: number, h: number, scale: number) {
       c.fillRect(x + rand() * (j * 0.3 + 1) - j * 0.15, horizon + j, rand() * (2 + j * 0.07), 0.8);
     }
   }
-  return c.canvas;
+  return (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+    for (const layer of layers) {
+      // The stars move more slowly. Keep the mountains and shoreline joined.
+      const dy = layer === layers[0] ? y * layer.depth : y;
+      ctx.drawImage(layer.canvas, (width - w) / 2 + x * layer.depth, (height - h) * shore + dy, w, h);
+    }
+  };
 }

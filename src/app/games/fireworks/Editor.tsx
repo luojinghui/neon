@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { analyse, edges } from './media';
-import { missingGlyph, initial, palette, presets, melody, type Show } from './show';
+import { characters, validGreeting } from '@/lib/fireworksText';
+import { initial, palette, presets, type Show } from './show';
 import { Sound } from './sound';
 import styles from './fireworks.module.css';
 
@@ -111,9 +112,25 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
       setBusy(false);
     }
   }
-  const length = Array.from(show.text).length;
-  const unsupported = missingGlyph(show.text);
-  const disabled = busy || length > 24 || unsupported;
+  const input = useRef<HTMLInputElement>(null);
+  const length = characters(show.text).length;
+  const valid = validGreeting(show.text);
+  const disabled = busy || !valid;
+  function insert(emoji: string) {
+    const field = input.current;
+    if (!field) return;
+    const from = field.selectionStart ?? show.text.length;
+    const to = field.selectionEnd ?? from;
+    const text = show.text.slice(0, from) + emoji + show.text.slice(to);
+    if (!validGreeting(text)) {
+      setError('祝福最多 24 个字或表情');
+      return;
+    }
+    setError('');
+    patch({ text });
+    field.focus();
+    requestAnimationFrame(() => field.setSelectionRange(from + emoji.length, from + emoji.length));
+  }
   return (
     <div className={styles.stack}>
       <div className={styles.row}>
@@ -135,27 +152,36 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
           </Button>
         ))}
       </div>
-      <label className={styles.field}>
-        想说的话
+      <div className={styles.field}>
         <Input
+          ref={input}
           aria-label="想说的话"
           allowClear
-          placeholder="留空则跳过文字"
+          maxLength={768}
+          placeholder="输入祝福或表情"
           value={show.text}
-          onChange={(e) => patch({ text: e.target.value })}
+          onChange={(e) => {
+            setError('');
+            patch({ text: e.target.value });
+          }}
           suffix={<small>{length} / 24</small>}
         />
-      </label>
-      {(length > 24 || unsupported) && (
-        <p role="alert">{length > 24 ? '祝福最多 24 个字' : '部分字符可能缺字，请使用中英文、数字和常用标点'}</p>
-      )}
+        <div role="group" aria-label="常用表情" className={styles.emoji}>
+          {['❤️', '🎂', '🥰', '🎉', '✨', '🌙'].map((emoji) => (
+            <Button key={emoji} variant="ghost" iconOnly aria-label={'插入' + emoji} onClick={() => insert(emoji)}>
+              {emoji}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {!valid && <p role="alert">{length > 24 ? '祝福最多 24 个字或表情' : '请简化祝福内容'}</p>}
       <div className={styles.between}>
-        烟花颜色
+        配色
         <Colors value={show.color} change={(color) => patch({ color })} />
       </div>
       <div className={styles.section}>
         <div className={styles.between}>
-          图案轮廓
+          轮廓
           <Button size="sm" disabled={busy} icon={<Icon name="picture" />} onClick={() => picture.current?.click()}>
             {image ? '更换图片' : '选择图片'}
           </Button>
@@ -226,11 +252,13 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
             e.target.value = '';
           }}
         />
-        <div className={styles.beats} aria-label="主要节拍">
-          {(show.beats.length ? show.beats : melody).map((t) => (
-            <i key={t} style={{ left: t * 5 + '%' }} />
-          ))}
-        </div>
+        {song && (
+          <div className={styles.beats} aria-label="主要节拍">
+            {show.beats.map((t) => (
+              <i key={t} style={{ left: t * 5 + '%' }} />
+            ))}
+          </div>
+        )}
         {song && (
           <div className={styles.row}>
             <Button variant="ghost" size="sm" disabled={disabled} onClick={() => preview(true)}>
@@ -249,7 +277,7 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
             </Button>
           </div>
         )}
-        <small>原图和音乐留在本机。分享时仅保留图片轮廓和节拍，用内置旋律播放。</small>
+        {(song || show.outline.length > 0) && <small>只分享轮廓和节拍，原图和音乐留在本机。</small>}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className={styles.pair}>

@@ -82,6 +82,9 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   return {
     play,
     stop,
+    pan: scene.pan,
+    center: scene.center,
+    toWorld: scene.toWorld,
     set(showing: Show, freeze: boolean, reduce: boolean) {
       if (showing !== show) {
         show = showing;

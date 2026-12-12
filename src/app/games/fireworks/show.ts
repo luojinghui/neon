@@ -3,7 +3,6 @@ export type Show = { text: string; color: string; outline: Point[]; beats: numbe
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
 export type Shell = Shot & { size: number; formation?: 'image' | 'text' | 'willow' };
 export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string };
-export const missingGlyph = (text: string) => /[^\p{Script=Han}a-zA-Z0-9\p{P}\s~+♡♥]/u.test(text);
 export const duration = 20;
 export const palette = ['#ffc270', '#ff7094', '#bf96ff', '#70ddff', '#88f2bd', '#fff3d9'];
 export const presets = [

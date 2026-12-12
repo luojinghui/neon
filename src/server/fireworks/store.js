@@ -1,3 +1,4 @@
+const { validGreeting } = require('../../lib/fireworksText');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
@@ -12,10 +13,7 @@ const shot = z.strictObject({ x: unit, y: unit, color });
 const creation = z.strictObject({
   kind: z.enum(['show', 'room']),
   show: z.strictObject({
-    text: z
-      .string()
-      .max(48)
-      .refine((s) => Array.from(s).length <= 24),
+    text: z.string().refine(validGreeting),
     color,
     outline: z.array(z.tuple([unit, unit])).max(1400),
     beats: z

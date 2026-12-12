@@ -3,6 +3,7 @@ import { lettering } from './media';
 import type { Point, Show } from './show';
 
 type Ember = {
+  pigment?: string;
   x: number;
   y: number;
   delay: number;
@@ -17,11 +18,11 @@ const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
 // Keep a little darkness between sparks even when the input contains several
 // neighbouring edge pixels per stroke. Distances are in CSS pixels.
-function scatter(points: Point[], width: number, spacing: number, text: boolean) {
+function scatter(points: Point[], width: number, spacing: number, text: boolean, colors?: (string | undefined)[]) {
   const rand = random(text ? 0.272 : 0.739);
   const cells = new Set<string>();
   const stars: Ember[] = [];
-  for (const [u, v] of points) {
+  for (const [i, [u, v]] of points.entries()) {
     const x = (text ? u : u - 0.5) * width,
       y = (text ? v : v - 0.5) * width;
     const key = Math.round(x / spacing) + ',' + Math.round(y / spacing);
@@ -29,6 +30,7 @@ function scatter(points: Point[], width: number, spacing: number, text: boolean)
     cells.add(key);
     const release = 3.12 + rand() * 0.46;
     stars.push({
+      pigment: colors?.[i],
       x: x + (rand() - 0.5) * spacing * 0.59,
       y: y + (rand() - 0.5) * spacing * 0.59,
       delay: rand() * 0.18,
@@ -48,7 +50,13 @@ export function formations(show: Show, w: number, h: number) {
   const width = Math.min(w * 0.86, letters.w * 1.4, (h * 0.32 * letters.w) / letters.h);
   const outlineWidth = Math.min(w * 0.74, h * 0.48);
   return {
-    text: scatter(letters.points, width, Math.min(3.65, Math.max(1.45, (width / letters.w) * 3.1)), true),
+    text: scatter(
+      letters.points,
+      width,
+      Math.min(3.65, Math.max(1.45, (width / letters.w) * 3.1)),
+      true,
+      letters.colors
+    ),
     image: scatter(show.outline, outlineWidth, Math.max(4.2, outlineWidth * 0.014), false)
   };
 }
@@ -63,6 +71,7 @@ export function drawFormation(
   text: boolean,
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
+  pigment: (rgb: string) => HTMLCanvasElement,
   soft: boolean
 ) {
   if (t < 0 || t > 4.9) return;
@@ -84,7 +93,7 @@ export function drawFormation(
       Math.cos(s.phase + age * 2.2) * jitter +
       unit * 0.003 * (age * age - 4) +
       speed * s.fall * drift * drift;
-    const image = s.heat < 0.23 || drift > 0.52 ? gold : sprite;
+    const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < 0.23 ? gold : sprite;
     // The faster the motion, the longer the luminous trail.
     const prev = 1 - (1 - clamp((age - 0.14) / 0.94)) ** 3;
     const dx = (flight - prev) * s.x + s.wind * speed * drift * 0.22;

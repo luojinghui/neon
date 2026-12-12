@@ -28,7 +28,9 @@ function bloom(
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
   quality: number,
-  soft: boolean
+  soft: boolean,
+  yaw: number,
+  pitch: number
 ) {
   const age = time - shell.at;
   const finale = shell.formation === 'willow';
@@ -83,6 +85,10 @@ function bloom(
   const expansion = (v: number) => 1 - Math.exp(-drag * v);
   const gravity = (v: number) => radius * (willow ? 0.123 : 0.086) * v * v;
   const length = expansion(t);
+  const cosY = Math.cos(yaw),
+    sinY = Math.sin(yaw),
+    cosX = Math.cos(pitch),
+    sinX = Math.sin(pitch);
   for (let i = 0; i < count; i++) {
     const theta = i * 2.39996 + rand() * 0.053;
     const z = rand() * 2 - 1;
@@ -90,8 +96,15 @@ function bloom(
     const speed =
       (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) *
       (!finale && style === 3 && i % 3 === 0 ? 0.52 : 1);
-    const vx = Math.cos(theta) * radius * speed,
-      vy = Math.sin(theta) * radius * speed;
+    // Rotate the spherical particle field around the viewing axes, then
+    // project it. The near and far sparks shift at different rates.
+    const sx = Math.cos(theta) * speed,
+      sy = Math.sin(theta) * speed,
+      sz = ring ? 0 : z;
+    const depth = sz * cosY - sx * sinY;
+    const lens = radius / (1 - 0.15 * (depth * cosX - sy * sinX));
+    const vx = (sx * cosY + sz * sinY) * lens,
+      vy = (sy * cosX + depth * sinX) * lens;
     const life = (patterned ? 1.38 : span) * (0.47 + rand() * 0.53),
       twinkle = rand(),
       hot = rand();
@@ -140,7 +153,16 @@ export function createScene(canvas: HTMLCanvasElement) {
   let w = 0,
     h = 0,
     scale = 1;
-  let scenery: HTMLCanvasElement, sky: CanvasRenderingContext2D;
+  let scenery: ReturnType<typeof landscape>, sky: CanvasRenderingContext2D;
+  let targetX = 0,
+    targetY = 0,
+    viewX = 0,
+    viewY = 0;
+  const inks = new Map<string, HTMLCanvasElement>();
+  function pigment(color: string) {
+    if (!inks.has(color)) inks.set(color, spark(color));
+    return inks.get(color)!;
+  }
   const sprites = new Map<string, HTMLCanvasElement>();
   function particle(color: string) {
     if (sprites.size > 32) sprites.clear();
@@ -188,10 +210,18 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     if (!still && clock - last > 0.048 && last > 0) quality = Math.max(0.58, quality - 0.008);
     else if (clock - last < 0.028) quality = Math.min(1, quality + 0.002);
+    const ease = soft || still ? 1 : 1 - Math.exp(-18 * (clock - last));
+    viewX += (targetX - viewX) * ease;
+    viewY += (targetY - viewY) * ease;
+    const offsetX = w * viewX,
+      offsetY = h * viewY;
     last = clock;
     sky.clearRect(0, 0, w, h);
+    sky.save();
+    sky.translate(offsetX, offsetY);
     sky.globalCompositeOperation = 'lighter';
-    const draw = (shell: Shell, t: number) => bloom(sky, w, h, shell, t, particle(shell.color), gold, quality, soft);
+    const draw = (shell: Shell, t: number) =>
+      bloom(sky, w, h, shell, t, particle(shell.color), gold, quality, soft, viewX * 3.9, viewY * 3.9);
     const resting = time === null || time > duration + 1.95 || still;
     // A new ambient ascent starts at the waterline only after the finale has faded.
     const idleTime = still ? 1.24 : time === null ? clock % 8.55 : ((time - duration - 1.95) % 8.55) - 0.9;
@@ -225,6 +255,7 @@ export function createScene(canvas: HTMLCanvasElement) {
           s.formation === 'text',
           particle(s.color),
           gold,
+          pigment,
           soft
         );
         sky.restore();
@@ -232,16 +263,18 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     if (!still) for (const s of free) draw(s, clock);
     while (free.length && clock - free[0].at > 3.6) free.shift();
-    c.drawImage(scenery, 0, 0, w, h);
+    sky.restore();
+    scenery(c, offsetX, offsetY);
+    const line = h * shore + offsetY;
     c.save();
     c.beginPath();
-    c.rect(0, 0, w, h * shore);
+    c.rect(0, 0, w, line);
     c.clip();
     c.drawImage(sky.canvas, 0, 0, w, h);
     c.restore();
     // Ripples sample compressed, mirrored strips of the actual sky.
     c.globalCompositeOperation = 'lighter';
-    const line = h * shore;
+
     const t = still ? 0 : clock;
     // Light pools under each burst, broken into horizontal glints by the surface.
     const pools = resting
@@ -257,14 +290,14 @@ export function createScene(canvas: HTMLCanvasElement) {
       if (age < 0 || age > 2.7) return;
       const fade = clamp(age * 6) * clamp(1 - age / 2.7);
       c.save();
-      c.translate(w * s.x, line);
+      c.translate(w * s.x + offsetX, line);
       c.scale(1, 1.6);
       glow(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
       c.restore();
       c.fillStyle = s.color;
       for (let j = 0; j < 70; j++) {
         const v = j / 70;
-        const x = w * s.x + Math.sin(j * 74 + t * 2) * v * w * 0.07;
+        const x = w * s.x + offsetX + Math.sin(j * 74 + t * 2) * v * w * 0.07;
         c.globalAlpha = 0.35 * fade * (1 - v) * (0.5 + 0.5 * Math.sin(t * 3 + j * 14));
         c.fillRect(x - 4, line + (h - line) * v * v, 6 + 12 * v, 1);
       }
@@ -276,13 +309,33 @@ export function createScene(canvas: HTMLCanvasElement) {
       const v = i / (h - line);
       const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);
       c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85);
-      c.drawImage(sky.canvas, 0, (line - i * 2.65) * scale, sky.canvas.width, 4 * scale, shift, line + i, w, 1.6);
+      c.drawImage(
+        sky.canvas,
+        0,
+        (line - (i * line) / (h - line)) * scale,
+        sky.canvas.width,
+        4 * scale,
+        shift,
+        line + i,
+        w,
+        1.6
+      );
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
   }
   return {
     render,
+    pan(dx: number, dy: number) {
+      targetX = Math.max(-0.055, Math.min(0.055, targetX + dx * 0.46));
+      targetY = Math.max(-0.055, Math.min(0.055, targetY + dy * 0.46));
+    },
+    center() {
+      targetX = targetY = 0;
+    },
+    toWorld(x: number, y: number): [number, number] {
+      return [clamp(x - viewX), Math.min(0.7, clamp(y - viewY))];
+    },
     fire(s: Shot) {
       free.push({ ...s, size: 0.9 });
       if (free.length > 12) free.shift();
