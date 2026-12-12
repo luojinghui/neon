@@ -24,10 +24,29 @@ module.exports = async function together(a, joinMobile, output, wait) {
     await click(a, '发送邀请');
     nextInvite = Date.now() + 2100;
   };
+  const fullScreen = async (p) =>
+    wait(
+      () =>
+        p
+          .locator('.ui-modal[aria-modal=true]:visible')
+          .first()
+          .evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return (
+              Math.abs(r.x) < 1 &&
+              Math.abs(r.y) < 1 &&
+              Math.abs(r.width - innerWidth) < 1 &&
+              Math.abs(r.height - innerHeight) < 1
+            );
+          }),
+      'together covers the chat viewport'
+    );
   await click(a, '一起');
+  await fullScreen(a);
   await a.getByText('等对方打开这段聊天').waitFor();
   await shot(a, 'launcher-alone');
-  await media(a).setInputFiles({ name: '空文件.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(0) });
+  const [picker] = await Promise.all([a.waitForEvent('filechooser'), click(a, '选择视频')]);
+  await picker.setFiles({ name: '空文件.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(0) });
   await a.getByText('文件为空，请重新选择').waitFor();
   // A sparse file exercises the size limit without transferring a large buffer through Playwright.
   const oversized = path.join(output, 'too-large.mp4');
@@ -48,6 +67,8 @@ module.exports = async function together(a, joinMobile, output, wait) {
   assert(await button(a, '发送邀请').isEnabled());
   await invite();
   await button(b, '接受并同步').waitFor();
+  await fullScreen(b);
+  await shot(b, 'invite-mobile');
   await click(a, '取消邀请');
   await button(b, '接受并同步').waitFor({ state: 'detached' });
   console.log('PASS file before guest joins, live presence, invite and cancel');
@@ -107,6 +128,8 @@ module.exports = async function together(a, joinMobile, output, wait) {
     await click(a, '结束并留票');
     for (const p of [a, b]) {
       await button(p, '导出票根').waitFor();
+      await fullScreen(p);
+      assert(await insideViewport(button(p, '关闭并释放文件')));
       const receipt = await download(p, '导出票根');
       assert(receipt.length > 1000);
       fs.writeFileSync(path.join(output, p === a ? 'receipt.png' : 'receipt-mobile.png'), receipt);
@@ -140,6 +163,7 @@ module.exports = async function together(a, joinMobile, output, wait) {
   };
   const paint = async () => {
     await click(b, '画线');
+    await shot(b, 'paint-mobile');
     const svg = b.locator('svg[data-drawing=true]');
     const box = await svg.boundingBox();
     await b.mouse.move(box.x + box.width * 0.53, box.y + box.height * 0.4);
@@ -167,17 +191,36 @@ module.exports = async function together(a, joinMobile, output, wait) {
   await media(b).setInputFiles(Array.from({ length: 12 }, (_, i) => ({ ...files[1], name: '相册' + i + '.png' })));
   await button(b, '发送邀请').waitFor();
   assert(await insideViewport(button(b, '发送邀请')));
+  await click(b, '前移 相册11.png');
+  assert.equal(await b.locator('ol img').nth(10).getAttribute('alt'), '相册11.png');
   await button(b, '移除 相册11.png').scrollIntoViewIfNeeded();
   assert(await insideViewport(button(b, '发送邀请')));
   await shot(b, 'mobile-album');
   await b.keyboard.press('Escape');
   await b.setViewportSize({ width: 390, height: 844 });
   await click(b, '一起');
+  await fullScreen(b);
   await shot(b, 'mobile-dark');
   await click(b, '关闭弹窗');
   await start(files);
+  await fullScreen(a);
+  await fullScreen(b);
+  await click(b, '专注模式');
+  assert.equal(await button(b, '标记').count(), 0);
+  await b.keyboard.press('Escape');
+  await button(b, '标记').waitFor();
+  await click(b, '收起活动');
+  await click(b, '返回一起看相册');
+  await fullScreen(b);
+  await b.setViewportSize({ width: 740, height: 360 });
+  await fullScreen(b);
+  await shot(b, 'landscape');
+  assert(await insideViewport(button(b, '标记')));
+  assert(await insideViewport(button(b, '下一张')));
+  await b.setViewportSize({ width: 390, height: 844 });
+  await fullScreen(b);
   await b
-    .getByText(process.env.TOGETHER_LOCAL_RELAY ? /TURN 中继/ : /WebRTC 直连/)
+    .getByText(process.env.TOGETHER_LOCAL_RELAY ? /^中继$/ : /^直连$/)
     .first()
     .waitFor();
   assert.deepEqual(await download(b, '存原件'), files[0].buffer);
@@ -229,7 +272,15 @@ module.exports = async function together(a, joinMobile, output, wait) {
     'base64'
   );
   await start([{ name: '旅行.webm', mimeType: 'video/webm', buffer: video }]);
-  await a.screenshot({ path: path.join(output, 'video.png') });
+  await shot(a, 'video');
+  const sessionVideo = await b.locator('video').elementHandle();
+  await b.keyboard.press('Escape');
+  await click(b, '返回一起看视频');
+  await fullScreen(b);
+  assert(
+    await sessionVideo.evaluate((el) => el === document.querySelector('video')),
+    'minimize preserves the media element'
+  );
   await click(a, '同步播放');
   const playing = (p) =>
     p

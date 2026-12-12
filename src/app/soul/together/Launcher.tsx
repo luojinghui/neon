@@ -8,7 +8,7 @@ import { useSoulStore } from '../store';
 import { soulChat } from '../core';
 import { history, saveTicket, storeTickets } from './ticket';
 import { LocalMedia } from './LocalMedia';
-import { message, type Mode, type Track } from './types';
+import { clock, message, type Mode, type Track } from './types';
 import styles from './together.module.css';
 
 type Person = { key: string; name: string };
@@ -131,7 +131,7 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
           ))
         )}
       </div>
-      <div className={styles.row}>
+      <div className="flex justify-center items-center gap-3 text-caption">
         <Button
           size="sm"
           disabled={!filters.page || busy}
@@ -139,7 +139,7 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
         >
           上一页
         </Button>
-        第 {filters.page + 1} 页
+        {filters.page + 1}
         <Button size="sm" disabled={!data.more || busy} onClick={() => search({ ...filters, page: filters.page + 1 })}>
           下一页
         </Button>
@@ -154,12 +154,12 @@ function Tickets() {
       {!tickets.length && <p>暂无纪念票</p>}
       {tickets.map((t) => (
         <section key={t.id} className={styles.ticket}>
-          <b>
-            {t.title} · {t.names.join(' × ')}
-          </b>
-          <p>
-            {new Date(t.started).toLocaleString()} · {t.marks.length} 个标记
-          </p>
+          <div className={styles.stub}>
+            <span>{t.title}</span>
+            <span>{clock(t.seconds)}</span>
+          </div>
+          <b>{t.names.join(' × ')}</b>
+          <span className="text-caption text-foreground-muted">{new Date(t.started).toLocaleString()}</span>
           <details>
             <summary>查看内容</summary>
             {t.contents.map((v, i) => (
@@ -316,6 +316,14 @@ export function Launcher({
     <div className={styles.item}>
       {view === 'main' ? (
         <>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            icon={<Icon name="left" />}
+            aria-label="关闭弹窗"
+            title="返回聊天"
+            onClick={close}
+          />
           <span className="flex-1">一起</span>
           <Button
             size="sm"
@@ -382,7 +390,10 @@ export function Launcher({
                 </Button>
               ) : (
                 <div className={styles.item} role="status">
-                  <span className={styles.online} />
+                  <span aria-hidden="true" className={styles.avatar}>
+                    {Array.from(partner?.name || '')[0]}
+                    <span className={styles.online} />
+                  </span>
                   <span className="truncate">{partner?.name}</span>
                 </div>
               )}
@@ -400,101 +411,109 @@ export function Launcher({
   return (
     <Modal
       open
-      centered
-      width={448}
+      width="100%"
+      rootClassName={styles.fullscreen}
+      draggable={false}
+      closable={false}
       title={title}
-      onCancel={close}
+      onCancel={() => (view === 'main' ? close() : show('main'))}
       confirmLoading={busy}
       footer={view === 'main' ? footer : null}
       classNames={{ body: styles.launchBody }}
     >
-      {view === 'tickets' ? (
-        <Tickets />
-      ) : view === 'info' ? (
-        <div className={styles.stack}>
-          <p>只分享有权发送的内容。对方接受后可保存原件，包括照片位置信息。</p>
-          <p>直连时双方可见网络地址，也可能使用中继。在线音乐由双方各自播放。</p>
-          <p>最近 30 张纪念票保存在本机。</p>
-        </div>
-      ) : view === 'people' ? (
-        <div className={styles.stack}>
-          {!people.length && <p role="status">暂无在线伙伴</p>}
-          {people.map((p) => (
-            <Button
+      <div className={styles.launchContent} key={view}>
+        {view === 'tickets' ? (
+          <Tickets />
+        ) : view === 'info' ? (
+          <div className={styles.stack}>
+            <p>仅分享已获授权的内容。对方可保存原件及照片定位。</p>
+            <p>直连时网络地址可见，也可能使用中继。</p>
+            <p>最近 30 张纪念票存于本机。</p>
+          </div>
+        ) : view === 'people' ? (
+          <div className={styles.stack}>
+            {!people.length && <p role="status">暂无在线伙伴</p>}
+            {people.map((p) => (
+              <Button
+                block
+                variant="ghost"
+                align="start"
+                key={p.key}
+                aria-pressed={partner?.key === p.key}
+                onClick={() => {
+                  setTarget(p.key);
+                  fail('');
+                  show('main');
+                }}
+              >
+                <Icon name="user" />
+                <span className="min-w-0 flex-1 truncate text-left">{p.name}</span>
+                {partner?.key === p.key && <Icon name="check" />}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.chooser}>
+            <Tabs
+              className={styles.mediaTabs}
               block
-              variant="ghost"
-              align="start"
-              key={p.key}
-              aria-pressed={partner?.key === p.key}
-              onClick={() => {
-                setTarget(p.key);
-                fail('');
-                show('main');
-              }}
-            >
-              <span className={styles.online} />
-              <span className="min-w-0 flex-1 truncate text-left">{p.name}</span>
-              {partner?.key === p.key && <Icon name="check" />}
-            </Button>
-          ))}
-        </div>
-      ) : (
-        <div className={styles.stack}>
-          <Tabs
-            block
-            size="lg"
-            items={tabs}
-            activeKey={mode === 'audio' ? 'online' : mode}
-            aria-label="一起做什么"
-            disabled={busy}
-            onChange={switchMode}
-            panelId={panelId}
-          />
-          <div id={panelId} className={styles.stack}>
-            {mode === 'online' ? (
-              track ? (
-                <div className={styles.item}>
-                  <div className="min-w-0 flex-1">
-                    <b className="block truncate">{track.title}</b>
-                    <Source track={track} />
+              size="lg"
+              items={tabs}
+              activeKey={mode === 'audio' ? 'online' : mode}
+              aria-label="一起做什么"
+              disabled={busy}
+              onChange={switchMode}
+              panelId={panelId}
+            />
+            <div id={panelId} className={styles.selection}>
+              {mode === 'online' ? (
+                track ? (
+                  <div className={styles.songChoice}>
+                    <div className={styles.record}>
+                      <div>NEON</div>
+                    </div>
+                    <div className="min-w-0 max-w-full">
+                      <b className="block truncate">{track.title}</b>
+                      <Source track={track} />
+                    </div>
+                    <Button disabled={busy} onClick={() => pick(undefined)}>
+                      换一首
+                    </Button>
                   </div>
-                  <Button disabled={busy} onClick={() => pick(undefined)}>
-                    换一首
-                  </Button>
-                </div>
+                ) : (
+                  <>
+                    <Button variant="ghost" icon={<Icon name="file" />} onClick={() => switchMode('audio')}>
+                      本地歌曲
+                    </Button>
+                    <Catalog
+                      roomId={roomId}
+                      pick={(t) => {
+                        pick(t);
+                        fail('');
+                      }}
+                      label="选这首"
+                    />
+                  </>
+                )
               ) : (
                 <>
-                  <Button variant="ghost" icon={<Icon name="file" />} onClick={() => switchMode('audio')}>
-                    本地歌曲
-                  </Button>
-                  <Catalog
-                    roomId={roomId}
-                    pick={(t) => {
-                      pick(t);
-                      fail('');
-                    }}
-                    label="选这首"
-                  />
+                  {mode === 'audio' && (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      icon={<Icon name="left" />}
+                      onClick={() => switchMode('online')}
+                    >
+                      在线曲库
+                    </Button>
+                  )}
+                  <LocalMedia mode={mode} busy={busy} files={files} setFiles={setFiles} fail={fail} />
                 </>
-              )
-            ) : (
-              <>
-                {mode === 'audio' && (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    icon={<Icon name="left" />}
-                    onClick={() => switchMode('online')}
-                  >
-                    在线曲库
-                  </Button>
-                )}
-                <LocalMedia mode={mode} busy={busy} files={files} setFiles={setFiles} fail={fail} />
-              </>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </Modal>
   );
 }

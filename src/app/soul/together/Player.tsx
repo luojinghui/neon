@@ -31,7 +31,17 @@ export function downloadFile(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function Player({ s, send }: { s: State; send: Command }) {
+export function Player({
+  s,
+  send,
+  full,
+  expand
+}: {
+  s: State;
+  send: Command;
+  full: boolean;
+  expand: (full: boolean) => void;
+}) {
   const urls = useUrls(s.blobs);
   const [duration, setDuration] = useState(0),
     [at, setTime] = useState(0),
@@ -153,7 +163,7 @@ export function Player({ s, send }: { s: State; send: Command }) {
     },
     onDurationChange: () => setDuration(media.current?.duration || 0),
     onCanPlay: report,
-    onError: () => fail('此设备无法播放该资源，请检查网络或格式。'),
+    onError: () => fail('无法播放，请检查格式或网络'),
     onEnded: () => {
       if (s.host) {
         if (online && s.index + 1 < s.queue.length) send('change', { index: s.index + 1, autoplay: true });
@@ -169,6 +179,12 @@ export function Player({ s, send }: { s: State; send: Command }) {
   };
   const n = s.queue.length || urls.length;
   const canDraw = both && !pb.playing && free === null;
+  const thumbs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = thumbs.current;
+    const active = row?.children[index] as HTMLElement | undefined;
+    if (row && active) row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
+  }, [index, urls, full]);
   const title = song?.title || s.files[index]?.name;
   const downloadMusic = async (track: Track) => {
     if (track.source === 'Jamendo') {
@@ -190,33 +206,43 @@ export function Player({ s, send }: { s: State; send: Command }) {
     }
   };
   return (
-    <>
-      <div className={styles.item}>
+    <div className={styles.player} data-focus={full}>
+      <div className={styles.metadata}>
         <div className="min-w-0 flex-1">
-          <b className="line-clamp-2" title={title}>
+          <b className="block truncate" title={title}>
             {title}
           </b>
           {song && <Source track={song} />}
         </div>
         {song ? (
           <>
-            {' '}
-            <Button size="sm" onClick={() => open(true)}>
+            <Button size="sm" icon={<Icon name="headphones" />} onClick={() => open(true)}>
               点歌 · {n}
             </Button>
             {song.download && (
-              <Button size="sm" loading={downloading} onClick={() => downloadMusic(song)}>
-                下载
-              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="下载"
+                title="下载"
+                icon={<Icon name="download" />}
+                loading={downloading}
+                onClick={() => downloadMusic(song)}
+              />
             )}
           </>
         ) : (
-          <Button size="sm" icon={<Icon name="download" />} onClick={() => downloadFile(s.blobs[index])}>
-            存原件
-          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="存原件"
+            title="保存原件"
+            icon={<Icon name="download" />}
+            onClick={() => downloadFile(s.blobs[index])}
+          />
         )}
       </div>
-      <div className={styles.stage}>
+      <div className={styles.stage} data-mode={s.mode}>
         {video || album ? (
           <div className={styles.frame} style={{ aspectRatio: ratio, width: `min(100%, ${ratio * 100}cqh)` }}>
             {album ? (
@@ -260,6 +286,17 @@ export function Player({ s, send }: { s: State; send: Command }) {
             )}
           </div>
         )}
+        {!drawing && (
+          <div className={styles.focusToggle}>
+            <Button
+              size="sm"
+              aria-label={full ? '恢复' : '专注模式'}
+              title={full ? '恢复' : '专注模式'}
+              icon={<Icon name={full ? 'fullscreen-exit' : 'fullscreen'} />}
+              onClick={() => expand(!full)}
+            />
+          </div>
+        )}
         {s.reactions > 0 && (
           <span key={s.reactions} className={styles.reaction}>
             {s.reaction}
@@ -289,140 +326,151 @@ export function Player({ s, send }: { s: State; send: Command }) {
               .catch(() => fail('无法播放，请检查权限'));
           }}
         >
-          点击允许播放并重新同步
+          继续播放
         </Button>
       )}
-      {album ? (
-        <>
-          <div className={styles.strip}>
-            {urls.map((url, i) => (
+      <div className={styles.dock}>
+        {album ? (
+          <>
+            <div className={styles.thumbnails} ref={thumbs}>
+              {urls.map((url, i) => (
+                <Button
+                  key={url}
+                  aria-label={`查看照片 ${i + 1}`}
+                  variant="ghost"
+                  data-ui-surface
+                  aria-pressed={index === i}
+                  className="shrink-0"
+                  disabled={!both}
+                  onClick={() => change(i)}
+                >
+                  <img src={url} alt="" data-selected={i === index} className={styles.thumb} />
+                </Button>
+              ))}
+            </div>
+            <div className={styles.transport}>
               <Button
-                key={url}
-                aria-label={`查看照片 ${i + 1}`}
+                size="sm"
                 variant="ghost"
-                data-ui-surface
-                aria-pressed={index === i}
-                className="shrink-0"
+                disabled={!both || index === 0}
+                onClick={() => change(index - 1)}
+                icon={<Icon name="left" />}
+                aria-label="上一张"
+              />
+              <span>
+                {index + 1} / {n}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!both || index + 1 >= n}
+                onClick={() => change(index + 1)}
+                icon={<Icon name="right" />}
+                aria-label="下一张"
+              />
+              <Button
+                size="sm"
                 disabled={!both}
-                onClick={() => change(i)}
+                variant={free === null ? 'outline' : 'primary'}
+                onClick={() => {
+                  draw(false);
+                  detach(free === null ? index : null);
+                }}
               >
-                <img src={url} alt="" className={styles.thumb} />
+                {free === null ? '自由浏览' : '返回同步'}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className={styles.transport}>
+            <Button
+              size="lg"
+              aria-label={pb.playing ? '同步暂停' : '同步播放'}
+              disabled={!both}
+              variant="primary"
+              onClick={() => play(!pb.playing)}
+              icon={<Icon name={pb.playing ? 'pause' : 'caret-right-filled'} />}
+            />
+            <span>{clock(seek ?? at)}</span>
+            <input
+              aria-label="同步进度"
+              className="min-w-0 flex-1"
+              type="range"
+              min={0}
+              max={Number.isFinite(duration) ? duration : 0}
+              step=".1"
+              disabled={!both}
+              value={seek ?? at}
+              onChange={(e) => preview(Number(e.target.value))}
+              onPointerUp={commit}
+              onKeyUp={commit}
+              onBlur={commit}
+              onPointerCancel={() => preview(null)}
+            />
+            <span>{clock(Number.isFinite(duration) ? duration : 0)}</span>
+            <Button size="sm" variant="ghost" onClick={() => mute(!muted)}>
+              {muted ? '取消静音' : '静音'}
+            </Button>
+          </div>
+        )}
+        <div className={styles.tools}>
+          {!both && (
+            <span className="text-caption" role="status">
+              就绪 {s.ready}/2
+            </span>
+          )}
+          {(video || album) && (
+            <Button
+              size="sm"
+              aria-pressed={drawing}
+              variant="ghost"
+              disabled={!canDraw}
+              title="暂停后点按或画线"
+              onClick={() => draw(!drawing)}
+              icon={<Icon name="edit" />}
+            >
+              {drawing ? '完成' : '画线'}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Icon name="star" />}
+            disabled={!both || free !== null}
+            onClick={() => send('mark', { at: current() })}
+          >
+            标记
+          </Button>
+          <div className={styles.emojis}>
+            {['❤️', '😂', '👏', '✨'].map((emoji) => (
+              <Button size="sm" variant="ghost" key={emoji} onClick={() => send('reaction', { emoji })}>
+                {emoji}
               </Button>
             ))}
           </div>
-          <div className={styles.row}>
-            <Button
-              size="sm"
-              disabled={!both || index === 0}
-              onClick={() => change(index - 1)}
-              icon={<Icon name="left" />}
-              aria-label="上一张"
-            />
-            {index + 1} / {n}
-            <Button
-              size="sm"
-              disabled={!both || index + 1 >= n}
-              onClick={() => change(index + 1)}
-              icon={<Icon name="right" />}
-              aria-label="下一张"
-            />
-            <Button
-              size="sm"
-              disabled={!both}
-              onClick={() => {
-                draw(false);
-                detach(free === null ? index : null);
-              }}
-            >
-              {free === null ? '自由浏览' : '返回同步'}
-            </Button>
+        </div>
+        {s.marks.length > 0 && (
+          <div className={styles.strip}>
+            {s.marks.map((m, i) => (
+              <Button
+                size="sm"
+                key={i}
+                disabled={!both}
+                onClick={() => {
+                  detach(null);
+                  if (m.index !== s.index) send('change', { index: m.index, at: m.at });
+                  else if (!album) play(false, m.at);
+                }}
+              >
+                {s.names[m.author]} ·{' '}
+                {album ? `第 ${m.index + 1} 张` : (online ? `曲 ${m.index + 1} · ` : '') + clock(m.at)}
+              </Button>
+            ))}
           </div>
-        </>
-      ) : (
-        <div className="flex items-center gap-2 text-caption">
-          <Button
-            size="sm"
-            aria-label={pb.playing ? '同步暂停' : '同步播放'}
-            disabled={!both}
-            variant="primary"
-            onClick={() => play(!pb.playing)}
-            icon={<Icon name={pb.playing ? 'pause' : 'caret-right-filled'} />}
-          />
-          <span>{clock(seek ?? at)}</span>
-          <input
-            aria-label="同步进度"
-            className="min-w-0 flex-1"
-            type="range"
-            min={0}
-            max={Number.isFinite(duration) ? duration : 0}
-            step=".1"
-            disabled={!both}
-            value={seek ?? at}
-            onChange={(e) => preview(Number(e.target.value))}
-            onPointerUp={commit}
-            onKeyUp={commit}
-            onBlur={commit}
-            onPointerCancel={() => preview(null)}
-          />
-          <span>{clock(Number.isFinite(duration) ? duration : 0)}</span>
-          <Button size="sm" variant="ghost" onClick={() => mute(!muted)}>
-            {muted ? '取消静音' : '静音'}
-          </Button>
-        </div>
-      )}
-      <div className={styles.row}>
-        {!both && (
-          <span className="text-caption" role="status">
-            等待就绪 {s.ready}/2
-          </span>
         )}
-        {(video || album) && (
-          <Button
-            size="sm"
-            aria-pressed={drawing}
-            disabled={!canDraw}
-            title="暂停后点按或画线"
-            onClick={() => draw(!drawing)}
-            icon={<Icon name="edit" />}
-          >
-            {pb.playing ? '暂停后画线' : drawing ? '结束画线' : '画线'}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          icon={<Icon name="star" />}
-          disabled={!both || free !== null}
-          onClick={() => send('mark', { at: current() })}
-        >
-          标记
-        </Button>
-        {['❤️', '😂', '👏', '✨'].map((emoji) => (
-          <Button size="sm" variant="ghost" key={emoji} onClick={() => send('reaction', { emoji })}>
-            {emoji}
-          </Button>
-        ))}
       </div>
-      {s.marks.length > 0 && (
-        <div className={styles.strip}>
-          {s.marks.map((m, i) => (
-            <Button
-              size="sm"
-              key={i}
-              disabled={!both}
-              onClick={() => {
-                detach(null);
-                if (m.index !== s.index) send('change', { index: m.index, at: m.at });
-                else if (!album) play(false, m.at);
-              }}
-            >
-              {s.names[m.author]} ·{' '}
-              {album ? `第 ${m.index + 1} 张` : (online ? `曲 ${m.index + 1} · ` : '') + clock(m.at)}
-            </Button>
-          ))}
-        </div>
-      )}
       {songbook && (
-        <Modal open width={520} title="一起听 · 共同歌单" footer={null} onCancel={() => open(false)}>
+        <Modal open width={520} title="共同歌单" footer={null} onCancel={() => open(false)}>
           <div className={styles.stack}>
             <div className={styles.songs}>
               {s.queue.map((t, i) => (
@@ -450,6 +498,6 @@ export function Player({ s, send }: { s: State; send: Command }) {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

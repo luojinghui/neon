@@ -193,7 +193,7 @@ export function Modal({ open = false, title, children, onCancel, onOk, footer, o
     };
     const reclamp = () => {
       syncViewport();
-      if (win.matchMedia('(max-width: 640px)').matches) setOffset({ x: 0, y: 0 });
+      if (!draggable || win.matchMedia('(max-width: 640px)').matches) setOffset({ x: 0, y: 0 });
       else setOffset(current => {
         const rect = panel.getBoundingClientRect();
         const viewport = win.visualViewport;
@@ -206,7 +206,7 @@ export function Modal({ open = false, title, children, onCancel, onOk, footer, o
     win.visualViewport?.addEventListener('resize', reclamp);
     win.visualViewport?.addEventListener('scroll', syncViewport);
     return () => { win.removeEventListener('resize', reclamp); win.visualViewport?.removeEventListener('resize', reclamp); win.visualViewport?.removeEventListener('scroll', syncViewport); };
-  }, [open, panel]);
+  }, [open, panel, draggable]);
   const startDrag = (event: PointerEvent<HTMLElement>) => {
     if (!draggable || event.button !== 0 || event.pointerType === 'touch' || !panel
       || panel.ownerDocument.defaultView?.matchMedia('(max-width: 640px)').matches

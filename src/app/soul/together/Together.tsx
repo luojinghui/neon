@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
+import { Horizon } from './Horizon';
 import { Launcher } from './Launcher';
 import { Player, downloadFile } from './Player';
 import { saveTicket, makeTicket } from './ticket';
@@ -48,7 +49,9 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
     [voiceBlocked, block] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const [busy, load] = useState(false);
-  const visible = s && !hidden;
+  const active = s && !!s.started && !s.ended;
+  const transferring = active && s.files.length > 0 && s.progress < 1;
+  const back = () => (full ? expand(false) : minimize(true));
   useEffect(() => {
     const el = audio.current;
     if (!el || !s?.remote) return;
@@ -63,212 +66,252 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
     confirm(false);
     expand(false);
   }, [s?.id, s?.ended, hidden]);
-  useEffect(() => {
-    if (!full) return;
-    function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape') expand(false);
-    }
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
-  }, [full]);
-  const ticket = s?.started ? saved || makeTicket(s, s.started, s.marks, s.reactions) : null;
+  const ticket = s?.ended && s.started ? saved || makeTicket(s, s.started, s.marks, s.reactions) : null;
   return (
     <LaunchContext.Provider value={!connected ? null : s ? () => minimize(!hidden) : () => launch(true)}>
       {launcher && <Launcher roomId={roomId} close={() => launch(false)} invite={invite} />}
-      <div className={styles.layout} data-active={Boolean(visible)}>
-        {s && (
-          <section hidden={hidden} className={styles.panel} data-full={full} aria-label="一起活动">
-            <div className={styles.stack}>
-              <div className={styles.row}>
-                <span className={styles.symbol}>
-                  <Icon
-                    name={s.mode === 'album' ? 'picture' : s.mode === 'video' ? 'play-circle' : 'headphones'}
-                    tone="primary"
-                    size="lg"
-                  />
+      <div className={styles.chat}>{children}</div>
+      {s && (
+        <Modal
+          open={!hidden}
+          forceRender
+          width="100%"
+          rootClassName={styles.fullscreen}
+          classNames={{ body: styles.session }}
+          draggable={false}
+          aria-label="一起活动"
+          closable={false}
+          onCancel={back}
+          footer={null}
+        >
+          <header className={styles.bar}>
+            <Button
+              variant="ghost"
+              icon={<Icon name="down" />}
+              aria-label="收起活动"
+              title="返回聊天"
+              onClick={() => minimize(true)}
+            />
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate font-semibold">{s.ended ? '纪念票' : labels[s.mode]}</h2>
+              {active && <div className="truncate text-caption text-foreground-muted">{s.names.join(' × ')}</div>}
+            </div>
+            {active && (
+              <>
+                <span className={styles.route} title={s.route}>
+                  {s.route.replace('WebRTC ', '').replace('TURN ', '')}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-body-lg font-semibold">{labels[s.mode]}</h2>
-                  <div className="truncate text-caption text-foreground-muted">{s.names.join(' × ')}</div>
-                </div>
-                {s.started && !s.ended ? (
-                  <span className="shrink-0 text-caption text-foreground-secondary">{s.route}</span>
-                ) : null}
-                {s.started && !s.ended ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<Icon name={full ? 'shrink' : 'expand'} />}
-                    aria-label={full ? '恢复' : '放大'}
-                    onClick={() => expand(!full)}
-                  />
-                ) : null}
                 <Button
-                  size="sm"
                   variant="ghost"
-                  icon={<Icon name="minus" />}
-                  aria-label="收起活动"
-                  onClick={() => minimize(true)}
+                  loading={busy}
+                  disabled={s.route === '连接失败'}
+                  aria-pressed={s.mic}
+                  aria-label={s.mic ? '关麦' : '开麦'}
+                  title={s.mic ? '关麦' : '开麦'}
+                  icon={<Icon name={s.mic ? 'audio' : 'audio-muted'} />}
+                  onClick={async () => {
+                    load(true);
+                    try {
+                      await microphone();
+                    } finally {
+                      load(false);
+                    }
+                  }}
                 />
-              </div>
-              {!s.started ? (
-                <div className={styles.ticket}>
-                  <b>{s.host ? '等待 ' + s.names[1] + ' 接受邀请' : s.names[0] + ' 邀请你' + labels[s.mode]}</b>
-                  <div className={styles.item}>
-                    <span className="min-w-0 flex-1 truncate">{s.queue[0]?.title || s.files[0]?.name}</span>
-                    {s.files.length > 0 && (
-                      <span className="text-caption">
-                        {s.mode === 'album' && s.files.length + ' 张 · '}
-                        {bytes(total(s.files))}
-                      </span>
-                    )}
-                  </div>
+                <Button
+                  variant="ghost"
+                  aria-label="存票根"
+                  title="存票根"
+                  icon={<Icon name="idcard" />}
+                  onClick={() => saveTicket(makeTicket(s, s.started, s.marks, s.reactions))}
+                />
+                <Button size="sm" aria-label="结束活动" onClick={() => confirm(true)}>
+                  结束
+                </Button>
+              </>
+            )}
+          </header>
+          {!s.started ? (
+            <div className={styles.centered}>
+              <section className={styles.invitation}>
+                <div className={styles.cover}>
+                  <Horizon />
+                  <Icon
+                    size={36}
+                    name={s.mode === 'album' ? 'picture' : s.mode === 'video' ? 'play-circle' : 'headphones'}
+                  />
+                </div>
+                <div className={styles.inviteText}>
+                  <h2 className="text-title font-semibold">
+                    {s.host ? '等待 ' + s.names[1] + ' 加入' : s.names[0] + ' 邀请你' + labels[s.mode]}
+                  </h2>
+                  <div className="truncate text-foreground-secondary">{s.queue[0]?.title || s.files[0]?.name}</div>
+                  {s.files.length > 0 && (
+                    <span className="text-caption text-foreground-muted">
+                      {s.mode === 'album' && s.files.length + ' 张 · '}
+                      {bytes(total(s.files))} · 可保存原件
+                    </span>
+                  )}
                   {!s.host && (
                     <details className="text-caption text-foreground-secondary">
                       <summary className="cursor-pointer">连接与隐私</summary>
-                      直连可见网络地址，也可能使用中继。{s.files.length > 0 && '双方可保存原件。'}纪念票保存在本机。
+                      直连可见网络地址，也可能使用中继。纪念票保存在本机。
                     </details>
                   )}
-                  <div className={styles.row}>
-                    <Button onClick={() => send('leave')}>{s.host ? '取消邀请' : '婉拒'}</Button>
+                  <div className={styles.inviteActions}>
+                    <Button size="lg" onClick={() => send('leave')}>
+                      {s.host ? '取消邀请' : '婉拒'}
+                    </Button>
                     {!s.host && (
-                      <Button variant="primary" onClick={() => send('accept')}>
+                      <Button size="lg" variant="primary" onClick={() => send('accept')}>
                         {s.files.length ? '接受并同步' : '加入一起听'}
                       </Button>
                     )}
                   </div>
                 </div>
-              ) : s.ended ? (
-                <div className={styles.ticket}>
-                  <small>NEON　/　星球纪念票</small>
-                  <h2 className="text-heading">{s.names.join(' × ')}</h2>
-                  <div>{new Date(s.started).toLocaleString()}</div>
-                  {ticket && (
-                    <>
-                      <div>
-                        相伴 {clock(ticket.seconds)}　·　{ticket.marks.length} 个标记　·　{ticket.reactions} 个表情
-                      </div>
-                      <p>{ticket.marks.slice(0, 6).join('　')}</p>
-                      {s.queue.map((t) => (
-                        <div key={t.id} className={styles.item}>
-                          <a className="truncate underline" href={t.link} target="_blank" rel="noreferrer">
-                            {t.title} · {t.artist} · {t.source}
-                          </a>
-                          {t.download && (
-                            <a className="shrink-0 underline" href={t.download} target="_blank" rel="noreferrer">
-                              原曲另存
-                            </a>
-                          )}
-                        </div>
-                      ))}
-                      <div className={styles.row}>
-                        <Button variant="primary" onClick={() => saveTicket(ticket)}>
-                          导出票根
-                        </Button>
-                        <Button onClick={discard}>关闭并释放文件</Button>
-                      </div>
-                    </>
-                  )}
+              </section>
+            </div>
+          ) : ticket ? (
+            <div className={styles.centered}>
+              <section className={styles.ticket}>
+                <div className={styles.stub}>
+                  <span>{labels[s.mode]}</span>
+                  <span>NO. {s.id.slice(0, 8).toUpperCase()}</span>
+                </div>
+                <h2 className="text-heading font-semibold">{s.names.join(' × ')}</h2>
+                <time className="text-caption text-foreground-muted">
+                  {new Date(s.started).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
+                </time>
+                <div className={styles.stats}>
+                  <span>
+                    <Icon name="clock-circle" />
+                    {clock(ticket.seconds)}
+                  </span>
+                  <span>
+                    <Icon name="star" />
+                    {ticket.marks.length}
+                  </span>
+                  <span>
+                    <Icon name="smile" />
+                    {ticket.reactions}
+                  </span>
+                </div>
+                {ticket.marks.length > 0 && <p className="text-caption">{ticket.marks.slice(0, 6).join(' · ')}</p>}
+                <div className={styles.files}>
+                  {s.queue.map((t) => (
+                    <div key={t.id} className={styles.item}>
+                      <a className="flex-1 truncate underline" href={t.link} target="_blank" rel="noreferrer">
+                        {t.title} · {t.artist} · {t.source}
+                      </a>
+                      {t.download && (
+                        <a className="shrink-0 underline" href={t.download} target="_blank" rel="noreferrer">
+                          另存
+                        </a>
+                      )}
+                    </div>
+                  ))}
                   {s.blobs.map((file, i) => (
                     <div key={i} className={styles.item}>
                       <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                      <Button size="sm" onClick={() => downloadFile(file)}>
-                        保存原件
-                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="保存原件"
+                        title="保存原件"
+                        icon={<Icon name="download" />}
+                        onClick={() => downloadFile(file)}
+                      />
                     </div>
                   ))}
-                  <small>{s.ended} · 票根只保存记录，原件请在关闭前另存。</small>
+                </div>
+                <p className="text-caption text-foreground-muted">
+                  {s.ended}
+                  {s.blobs.length > 0 && ' · 关闭前请另存原件'}
+                </p>
+                <div className={styles.item}>
+                  <Button
+                    size="lg"
+                    variant="primary"
+                    className="min-w-0 flex-1"
+                    icon={<Icon name="download" />}
+                    onClick={() => saveTicket(ticket)}
+                  >
+                    导出票根
+                  </Button>
+                  <Button size="lg" aria-label="关闭并释放文件" onClick={discard}>
+                    完成
+                  </Button>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <>
+              <audio ref={audio} autoPlay />
+              {voiceBlocked && (
+                <Button
+                  onClick={() =>
+                    void audio.current
+                      ?.play()
+                      .then(() => block(false))
+                      .catch(() => setError('请允许播放音频'))
+                  }
+                >
+                  打开对方声音
+                </Button>
+              )}
+              {transferring ? (
+                <div className={styles.centered}>
+                  <div className={styles.transfer} role="status">
+                    <Icon size={40} tone="primary" name={s.route === '连接失败' ? 'exclamation-circle' : 'swap'} />
+                    <div className="truncate">{s.files[0].name}</div>
+                    <progress className="w-full" max={1} value={s.progress} />
+                    <div className={styles.item}>
+                      <span className="flex-1 text-left">
+                        {s.route === '连接失败' ? s.route : s.host ? '发送中' : '接收中'} · {bytes(total(s.files))}
+                      </span>
+                      <b>{Math.floor(s.progress * 100)}%</b>
+                    </div>
+                  </div>
                 </div>
               ) : (
-                <>
-                  <audio ref={audio} autoPlay />
-                  {voiceBlocked && (
-                    <Button
-                      onClick={() =>
-                        void audio.current
-                          ?.play()
-                          .then(() => block(false))
-                          .catch(() => setError('请允许浏览器播放音频'))
-                      }
-                    >
-                      打开对方声音
-                    </Button>
-                  )}
-                  {s.files.length && s.progress < 1 ? (
-                    <div className={styles.ticket} role="status">
-                      <b>
-                        {s.host ? '正在发送' : '正在接收'} · {Math.floor(s.progress * 100)}%
-                      </b>
-                      <progress className="w-full" max={1} value={s.progress} />
-                      <p>{bytes(total(s.files))} · 请保持页面打开</p>
-                    </div>
-                  ) : (
-                    <Player s={s} send={send} />
-                  )}
-                  <div className={styles.row}>
-                    <Button
-                      size="sm"
-                      loading={busy}
-                      disabled={s.route === '连接失败'}
-                      icon={<Icon name={s.mic ? 'audio' : 'audio-muted'} />}
-                      onClick={async () => {
-                        load(true);
-                        await microphone();
-                        load(false);
-                      }}
-                    >
-                      {s.mic ? '关麦' : '开麦'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => ticket && saveTicket(makeTicket(s, s.started, s.marks, s.reactions))}
-                    >
-                      存票根
-                    </Button>
-                    <span className="flex-1" />
-                    <Button size="sm" onClick={() => confirm(true)}>
-                      结束活动
-                    </Button>
-                  </div>
-                </>
+                <Player s={s} send={send} full={full} expand={expand} />
               )}
-              {error && (
-                <p className="text-caption text-danger" role="alert">
-                  {error}
-                </p>
-              )}
-            </div>
-          </section>
-        )}
-        <div className={styles.chat}>{children}</div>
-      </div>
+            </>
+          )}
+          {error && (
+            <p className="text-caption text-danger text-center" role="alert">
+              {error}
+            </p>
+          )}
+          <Modal
+            open={ending && !!active}
+            title="结束并留票？"
+            onCancel={() => confirm(false)}
+            onOk={() => {
+              confirm(false);
+              send('leave');
+            }}
+            okText="结束并留票"
+          >
+            双方将停止同步。
+          </Modal>
+        </Modal>
+      )}
       {s && hidden && (
         <div className={styles.compact}>
-          <Button size="sm" variant="primary" onClick={() => minimize(false)}>
-            返回{labels[s.mode]}
+          <Button size="sm" variant="primary" icon={<Icon name="play-circle" />} onClick={() => minimize(false)}>
+            返回{s.ended ? '纪念票' : labels[s.mode]}
+            {s.mic && <Icon name="audio" label="麦克风已开启" />}
           </Button>
         </div>
       )}
-      {!s && error && (
+      {!s && error && !launcher && (
         <div className={styles.compact}>
           <Button onClick={() => setError('')} size="sm">
             {error}　×
           </Button>
         </div>
       )}
-      <Modal
-        open={ending}
-        title="结束这次活动？"
-        onCancel={() => confirm(false)}
-        onOk={() => {
-          confirm(false);
-          send('leave');
-        }}
-        okText="结束并留票"
-      >
-        双方停止同步，各自保留纪念票。原件可以在结束页保存。
-      </Modal>
     </LaunchContext.Provider>
   );
 }

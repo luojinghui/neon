@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
+import { Horizon } from './Horizon';
 import { bytes, total } from './types';
 import styles from './together.module.css';
 
@@ -52,7 +53,7 @@ function Preview({ file, mode }: { file: File; mode: Local }) {
   if (mode === 'audio')
     return <audio className="w-full" src={src} controls preload="metadata" onError={() => setFailed(true)} />;
   // eslint-disable-next-line @next/next/no-img-element -- Local files never leave this browser for thumbnail generation.
-  return <img className={styles.photo} src={src} loading="lazy" alt="" onError={() => setFailed(true)} />;
+  return <img className={styles.photo} src={src} loading="lazy" alt={file.name} onError={() => setFailed(true)} />;
 }
 
 type Props = {
@@ -97,23 +98,30 @@ export function LocalMedia({ mode, busy, files, setFiles, fail }: Props) {
         }}
       />
       {!files.length ? (
-        <div className={styles.picker}>
-          <Button
-            variant="ghost"
-            data-ui-surface
-            block
-            aria-label={options[mode].title}
-            onClick={() => input.current?.click()}
-          >
-            <span className={styles.pickContent}>
-              <span className={styles.art}>
-                <Icon name={options[mode].icon} size={30} />
+        <>
+          <div className={styles.picker}>
+            <Horizon />
+            <Button
+              className={styles.pickButton}
+              variant="ghost"
+              data-ui-surface
+              block
+              aria-label={options[mode].title}
+              onClick={() => input.current?.click()}
+            >
+              <span className={styles.pickContent}>
+                <span className={styles.art}>
+                  <Icon name={options[mode].icon} size={38} />
+                </span>
+                <span className={styles.pickLabel}>
+                  <Icon name="plus" />
+                  {options[mode].title}
+                </span>
               </span>
-              <span className="font-semibold text-foreground">{options[mode].title}</span>
-              <span className="text-caption text-foreground-muted">{options[mode].hint} · 256 MB 以内</span>
-            </span>
-          </Button>
-        </div>
+            </Button>
+          </div>
+          <p className="text-center text-caption text-foreground-muted">{options[mode].hint} · ≤ 256 MB</p>
+        </>
       ) : (
         <>
           {mode !== 'album' && <Preview file={files[0]} mode={mode} />}
@@ -141,38 +149,45 @@ export function LocalMedia({ mode, busy, files, setFiles, fail }: Props) {
               />
             )}
           </div>
-          {mode === 'album' &&
-            files.map((file, i) => (
-              <div className={styles.item} key={i}>
-                <Preview file={file} mode="album" />
-                <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                {i > 0 && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    aria-label={'上移 ' + file.name}
-                    icon={<Icon name="arrow-down" className="rotate-180" />}
-                    onClick={() => {
-                      const next = files.slice();
-                      [next[i], next[i - 1]] = [next[i - 1], next[i]];
-                      setFiles(next);
-                    }}
-                  />
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={'移除 ' + file.name}
-                  icon={<Icon name="close" />}
-                  onClick={() => {
-                    setFiles(files.filter((_, j) => j !== i));
-                    fail('');
-                  }}
-                />
-              </div>
-            ))}
+          {mode === 'album' && (
+            <ol className={styles.gallery}>
+              {files.map((file, i) => (
+                <li key={i} title={file.name}>
+                  <Preview file={file} mode="album" />
+                  <div className={styles.item}>
+                    <span className="flex-1 text-caption text-foreground-secondary">{i + 1}</span>
+                    {i > 0 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        aria-label={'前移 ' + file.name}
+                        title="前移"
+                        icon={<Icon name="arrow-down" className="rotate-90" />}
+                        onClick={() => {
+                          const next = files.slice();
+                          [next[i], next[i - 1]] = [next[i - 1], next[i]];
+                          setFiles(next);
+                        }}
+                      />
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      aria-label={'移除 ' + file.name}
+                      title="移除"
+                      icon={<Icon name="close" />}
+                      onClick={() => {
+                        setFiles(files.filter((_, j) => j !== i));
+                        fail('');
+                      }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
         </>
       )}
     </>
