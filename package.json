@@ -26,6 +26,8 @@
     "test:doodle": "node --test src/server/doodle/shareRepository.test.js src/server/doodle/reviewRepository.test.js",
     "test:experience": "node --test scripts/experience.test.cjs",
     "test:cloud": "node --test scripts/cloud-input.test.cjs scripts/cloud-plaza.test.cjs",
+    "test:fireworks": "node --test src/server/fireworks/*.test.js",
+    "test:fireworks:browser": "node scripts/fireworks-browser.cjs",
     "test:pool": "node --test src/app/games/pool/physics.test.js src/app/games/pool/rules.test.js",
     "test:stick": "node --test src/app/games/stick/engine.test.js",
     "test:games:mobile": "node scripts/mobile-games-browser.cjs",

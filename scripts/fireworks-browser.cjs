@@ -1,0 +1,159 @@
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
+const assert = require('node:assert/strict');
+const base = process.env.FIREWORKS_QA_URL || 'http://localhost:3088';
+const origin = base + '/games/fireworks';
+const errors = [];
+async function load(p, url) {
+  p.setDefaultTimeout(12000);
+  p.on('pageerror', (e) => {
+    console.log('problem', e.message);
+    errors.push(e.message);
+  });
+  await p.goto(url, { timeout: 60000 });
+  await p.waitForFunction(() => document.querySelector('canvas')?.width > 300);
+}
+function btn(p, name) {
+  return p.getByRole('button', { name, exact: true });
+}
+function click(p, name) {
+  return btn(p, name).click();
+}
+const shot = async (p, name) => {
+  if (process.env.FIREWORKS_SCREEN_DIR)
+    await p.screenshot({ path: require('node:path').join(process.env.FIREWORKS_SCREEN_DIR, name + '.png') });
+};
+function pulseTrack() {
+  const samples = 8000 * 20,
+    data = Buffer.alloc(44 + samples * 2);
+  data.write('RIFF');
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(8000, 24);
+  data.writeUInt32LE(16000, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++)
+    data.writeInt16LE(Math.round(12000 * Math.sin(i * 0.24) * Math.exp(-(i % 4000) * 0.003)), 44 + i * 2);
+  return { name: 'pulse.wav', mimeType: 'audio/wav', buffer: data };
+}
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const q = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  try {
+    await load(p, origin);
+    await p.waitForTimeout(120);
+    await shot(p, 'mobile');
+    await p.locator('canvas').tap({ position: { x: 110, y: 150 } });
+    await p.getByText('再点一下', { exact: false }).waitFor();
+    await click(p, '观赏设置');
+    await p.getByRole('switch', { name: '烟花音效' }).locator('..').click();
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(420);
+    await click(p, '制作祝福');
+    await p.waitForTimeout(550);
+    await shot(p, 'editor');
+    await p.getByLabel('想说的话').fill('花'.repeat(25));
+    assert.equal(await btn(p, '分享祝福').isDisabled(), true);
+    await p.getByLabel('想说的话').fill('小雨，生日快乐');
+    const png = await p.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 200;
+      const c = canvas.getContext('2d');
+      c.beginPath();
+      for (let i = 0; i < 629; i++) {
+        const a = i / 100;
+        c.lineTo(
+          100 + 80 * Math.sin(a) ** 3,
+          95 - 5 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))
+        );
+      }
+      c.fill();
+      return canvas.toDataURL().split(',')[1];
+    });
+    await p
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({ name: 'heart.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await p.locator('circle[r=".55"]').first().waitFor({ state: 'attached' });
+    await p.locator('input[type=file]').last().setInputFiles(pulseTrack());
+    await p.getByText('试听分享效果').waitFor();
+    await click(p, '预览 20 秒');
+    await p.waitForTimeout(700);
+    await click(p, '暂停');
+    await p.waitForTimeout(600);
+    await click(p, '继续');
+    await p.waitForFunction(() => document.querySelector('progress')?.value > 6.3);
+    await shot(p, 'heart-preview');
+    await p.waitForFunction(() => document.querySelector('progress')?.value > 11.6);
+    await shot(p, 'letters');
+    await click(p, '分享祝福');
+    await click(p, '生成链接');
+    const url = await p.getByLabel('邀请链接').inputValue();
+    console.log('preview, share OK');
+    await load(q, url);
+    await click(q, '开始观看');
+    await q.locator('progress').waitFor();
+    await q.waitForTimeout(2100);
+    await shot(q, 'shared');
+    console.log('recipient OK');
+    await load(p, origin);
+    await click(p, '一起放');
+    await click(p, '创建房间');
+    const room = await p.getByLabel('邀请链接').inputValue();
+    await click(p, '进入房间');
+    await click(p, '进入房间');
+    await btn(p, '开始烟花秀').waitFor();
+    await load(q, room);
+    await click(q, '进入房间');
+    await q.getByText('2 / 8').waitFor();
+    await click(p, '开始烟花秀');
+    await q.locator('progress').waitFor();
+    await q.waitForTimeout(4000);
+    const a = await p.locator('progress').evaluate((e) => e.value);
+    const b = await q.locator('progress').evaluate((e) => e.value);
+    console.log('room times', a, b);
+    assert.ok(Math.abs(a - b) < 0.65 && a > 0 && b > 0);
+    await q.locator('canvas').click({ position: { x: 355, y: 230 } });
+    await click(p, '2 / 8');
+    await click(p, '移出');
+    await q.getByText('你已被移出本场').waitFor();
+    p.once('dialog', (d) => d.accept());
+    await click(p, '结束房间并撤销邀请');
+    await p.getByText('房主已结束房间').waitFor();
+    console.log('multiplayer ok');
+    await load(p, origin);
+    await click(p, '分享记录');
+    p.once('dialog', (d) => d.accept());
+    await click(p, '撤销');
+    await p.getByText('这里会保留本机创建的有效链接。').waitFor();
+    await load(q, url);
+    await q.getByText('链接已过期或被撤销').waitFor();
+    console.log('revoked ok');
+    await q.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await q.setViewportSize({ width: 752, height: 375 });
+    await load(q, origin);
+    await q.getByText('生日快乐，愿你闪闪发光', { exact: true }).waitFor();
+    await click(q, '观赏设置');
+    assert.equal(await q.getByRole('switch', { name: '静态观赏' }).isChecked(), true);
+    await q.keyboard.press('Escape');
+    await q.waitForTimeout(420);
+    await q.locator('canvas').focus();
+    await q.keyboard.press('ArrowLeft');
+    assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log('reduced motion and landscape OK');
+  } catch (e) {
+    console.error(e);
+    console.log(await p.locator('body').innerText(), await q.locator('body').innerText());
+    await shot(p, 'err');
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+  }
+})();

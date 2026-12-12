@@ -1,0 +1,118 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { mkdtemp, rm } = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const express = require('express');
+const { Server } = require('socket.io');
+const { io } = require('socket.io-client');
+const { createStore, lifetime } = require('./store');
+const { mountFireworks } = require('./service');
+
+const show = { color: '#ff2175', text: '生日快乐', beats: [1, 1.3], outline: [[0, 1]] };
+
+async function fixture(t) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'fireworks-'));
+  let now = Date.now();
+  const store = createStore(directory, () => now);
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return {
+    store,
+    directory,
+    advance: (ms) => {
+      now += ms;
+    }
+  };
+}
+
+test('both kinds last exactly 30 days across reads and restarts', async (t) => {
+  const { store, directory, advance } = await fixture(t);
+  const items = await Promise.all(['room', 'show'].map((kind) => store.create({ kind, show })));
+  assert.equal(lifetime, 30 * 86400000);
+  for (const { id } of items) assert.deepEqual((await createStore(directory).read(id)).show, show);
+  advance(lifetime - 1);
+  for (const { id } of items) assert.ok(await store.read(id));
+  advance(1);
+  for (const { id } of items) assert.equal(await store.read(id), null);
+});
+
+test('rejects malformed snapshots and does not persist source files', async (t) => {
+  const { store } = await fixture(t);
+  for (const extra of [
+    { text: '长'.repeat(25) },
+    { audio: 'file' },
+    { outline: [[1.1, 0]] },
+    { beats: [1, 0.4] },
+    { color: 'invalid' }
+  ]) {
+    await assert.rejects(store.create({ kind: 'show', show: { ...show, ...extra } }));
+  }
+  assert.equal(await store.read('../unknown'), null);
+});
+
+test('public view, room broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
+  const { store } = await fixture(t);
+  const app = express();
+  const server = http.createServer(app),
+    ioServer = new Server(server, { path: '/im' });
+  const cleanup = mountFireworks(app, ioServer, store);
+  const clients = [];
+  t.after(async () => {
+    cleanup();
+    clients.forEach((c) => c.close());
+    await ioServer.close();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const root = origin + '/api/fireworks/';
+  const res = await fetch(root, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'room', show })
+  });
+  assert.equal(res.status, 201);
+  const { id, key, expires } = await res.json();
+  assert.deepEqual(await (await fetch(root + id)).json(), { kind: 'room', show, expires });
+  const remove = (token) => fetch(root + id, { method: 'DELETE', headers: { 'X-Fireworks-Key': token } });
+  assert.equal((await remove('bad')).status, 403);
+  const connect = (room, key) => {
+    const c = io(origin + '/fireworks', { path: '/im', forceNew: true, auth: { id: room, key } });
+    clients.push(c);
+    return c;
+  };
+  const host = connect(id, key);
+  assert.equal((await once(host, 'state'))[0].host, host.id);
+  const guest = connect(id);
+  assert.equal((await once(guest, 'state'))[0].members.length, 2);
+  const other = connect((await store.create({ kind: 'room', show })).id);
+  await once(other, 'state');
+  let leaked = false;
+  other.on('shot', () => {
+    leaked = true;
+  });
+  guest.emit('start');
+  guest.emit('remove', host.id);
+  const shot = { x: 0.25, y: 0.3, color: '#fffaaa' };
+  const received = once(host, 'shot');
+  guest.emit('shot', shot);
+  const [echo] = await received;
+  assert.equal(echo.x, shot.x);
+  assert.equal(echo.color, shot.color);
+  const started = once(guest, 'state');
+  host.emit('start');
+  const [status] = await started;
+  assert.ok(status.start - status.now <= 3000 && status.start - status.now > 2900);
+  const kicked = once(guest, 'ended');
+  host.emit('remove', guest.id);
+  await kicked;
+  assert.equal(leaked, false);
+  for (let n = 0; n < 7; n++) await once(connect(id), 'state');
+  assert.match((await once(connect(id), 'ended'))[0], /已满/);
+  const closed = once(host, 'ended');
+  assert.equal((await remove(key)).status, 204);
+  await closed;
+  assert.equal((await fetch(root + id)).status, 404);
+});

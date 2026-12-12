@@ -1,0 +1,282 @@
+import { glow, landscape, random, shore, surface } from './landscape';
+import { lettering } from './media';
+import { palette, score, type Show, type Shot } from './show';
+
+const tau = Math.PI * 2;
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
+type Shell = Shot & { size: number };
+const golden = '255,164,68';
+
+function spark(color: string) {
+  const c = surface(32, 32);
+  glow(c, 16, 16, 16, color, 0.64);
+  glow(c, 16, 16, 6, color, 1);
+  c.fillStyle = '#fffcf1';
+  c.beginPath();
+  c.arc(16, 16, 1.8, 0, tau);
+  c.fill();
+  return c.canvas;
+}
+
+function bloom(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  shell: Shell,
+  time: number,
+  sprite: HTMLCanvasElement,
+  gold: HTMLCanvasElement,
+  quality: number,
+  soft: boolean
+) {
+  const age = time - shell.at;
+  if (age < -0.9 || age > 3.55) return;
+  const rand = random(shell.seed);
+  const x = shell.x * w,
+    y = shell.y * h;
+  const radius = Math.min(w * 0.355, h * 0.255) * shell.size;
+  const tint = rgb(shell.color);
+  const drift = (rand() - 0.5) * w * 0.14;
+  const style = Math.floor(rand() * 4);
+  const willow = style === 1;
+  const span = willow ? 3.55 : 2.85;
+  if (age > span) return;
+  // A slowing ascent, curved by a little crosswind.
+  if (age < 0.55) {
+    for (let j = 0; j < 53; j++) {
+      const u = -age + j * 0.009;
+      if (u < 0 || u > 0.9) continue;
+      const xt = x + drift * u + Math.sin(u * 6) * 2 + rand() * j * 0.07;
+      const yt = y + (h * shore - y) * (0.28 * u + 0.92 * u * u) + rand() * j * 0.11;
+      c.globalAlpha = (1 - j / 53) * (rand() * 0.65 + 0.35);
+      c.drawImage(gold, xt - 6, yt - 6, 12, 12);
+      if (!j) glow(c, xt, yt, 21, golden, 0.9);
+    }
+  }
+  if (age < 0) return;
+  c.globalAlpha = 1;
+  const t = age;
+  const fade = clamp(1 - t / span);
+  glow(c, x, y, radius * (0.62 + t * 0.66), tint, fade * fade * 0.44);
+  if (!soft && t < 0.27) glow(c, x, y, radius * (0.24 + t), '255,235,198', 0.87 * (1 - t / 0.27));
+  // Project a spherical shell: particles heading towards the viewer travel less on screen.
+  // Breaks illuminate small pockets of smoke that drift with the wind.
+  const haze = random(shell.seed + 0.42);
+  for (let i = 0; i < 10; i++) {
+    const a = haze() * tau,
+      r = haze() * radius * 0.72 * clamp(t * 2);
+    glow(
+      c,
+      x + Math.cos(a) * r + radius * 0.06 * t,
+      y + Math.sin(a) * r + radius * 0.045 * t,
+      radius * (0.1 + 0.27 * haze()),
+      tint,
+      0.076 * fade * clamp(t * 6)
+    );
+  }
+  const count = Math.floor((shell.size > 0.65 ? 248 : 108) * quality);
+  const drag = willow ? 1.48 : 1.94;
+  const expansion = (v: number) => 1 - Math.exp(-drag * v);
+  const gravity = (v: number) => radius * (willow ? 0.123 : 0.086) * v * v;
+  const length = expansion(t);
+  for (let i = 0; i < count; i++) {
+    const theta = i * 2.39996 + rand() * 0.053;
+    const z = rand() * 2 - 1;
+    const ring = style === 2 && i % 3 === 0;
+    const speed =
+      (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) * (style === 3 && i % 3 === 0 ? 0.52 : 1);
+    const vx = Math.cos(theta) * radius * speed,
+      vy = Math.sin(theta) * radius * speed;
+    const life = span * (0.47 + rand() * 0.53),
+      twinkle = rand(),
+      hot = rand();
+    const image = hot < 0.14 || (willow && hot < 0.5) ? gold : sprite;
+    if (t > life) continue;
+    const alpha = clamp((life - t) * 1.48) * (soft ? 0.53 : 1) * (0.1 + 0.9 * clamp(t * 5));
+    const dx = x + vx * length + t * t * radius * 0.026,
+      dy = y + vy * length + gravity(t);
+    const tail = Math.max(0, t - (willow ? 0.88 : 0.55) * (0.65 + hot * 0.5));
+    const tx = x + vx * expansion(tail) + tail * tail * radius * 0.026,
+      ty = y + vy * expansion(tail) + gravity(tail);
+    c.globalAlpha = alpha * (0.36 + hot * 0.38);
+    c.strokeStyle = hot < 0.14 ? '#ffd3a0' : shell.color;
+    c.lineWidth = 0.42 + hot * 0.56;
+    c.beginPath();
+    c.moveTo(tx, ty);
+    c.quadraticCurveTo((tx + dx) * 0.5, (ty + dy) * 0.5 - radius * 0.008, dx, dy);
+    c.stroke();
+    // Small fragments hang behind the hot tips, shimmering as they cool.
+    for (let j = 0; j < (willow ? 11 : 6); j++) {
+      const u = (j + twinkle) / (willow ? 11 : 6);
+      const v = tail * u + t * (1 - u);
+      c.globalAlpha = alpha * (1 - u) * (0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
+      const px = x + vx * expansion(v) + v * v * radius * 0.026;
+      const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
+      c.drawImage(image, px - 4, py - 4, 8, 8);
+    }
+    const r = (4.4 + hot * 5.9) * (0.6 + 0.4 * alpha);
+    c.globalAlpha = alpha * (0.83 + 0.17 * Math.sin(t * 28 + twinkle * 67));
+    c.drawImage(image, dx - r, dy - r, r * 2, r * 2);
+  }
+  c.globalAlpha = 1;
+}
+
+export function createScene(canvas: HTMLCanvasElement) {
+  const c = canvas.getContext('2d', { alpha: false })!;
+  let w = 0,
+    h = 0,
+    scale = 1;
+  let scenery: HTMLCanvasElement, sky: CanvasRenderingContext2D;
+  const sprites = new Map<string, HTMLCanvasElement>();
+  function particle(color: string) {
+    if (sprites.size > 32) sprites.clear();
+    if (!sprites.has(color)) sprites.set(color, spark(rgb(color)));
+    return sprites.get(color)!;
+  }
+  const gold = spark(golden);
+  let current: Show,
+    letters: ReturnType<typeof lettering>,
+    track: Shell[] = [];
+  let last = 0,
+    quality = 1;
+  const free: Shell[] = [];
+  function resize() {
+    w = Math.max(1, canvas.clientWidth);
+    h = Math.max(1, canvas.clientHeight);
+    scale = Math.min(devicePixelRatio, 2, 1800 / Math.max(w, h));
+    canvas.width = Math.ceil(w * scale);
+    canvas.height = Math.ceil(h * scale);
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    scenery = landscape(w, h, scale);
+    sky = surface(canvas.width, canvas.height);
+    sky.scale(scale, scale);
+    if (current) letters = lettering(current.text, w < 620);
+  }
+  resize();
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  const ambient = [
+    [0.32, 0.345, 1.06, 0],
+    [0.677, 0.395, 0.85, 0.56],
+    [0.484, 0.51, 0.51, 1.49],
+    [0.74, 0.314, 0.87, 2.55],
+    [0.38, 0.395, 1.03, 3.12],
+    [0.18, 0.493, 0.46, 4.03],
+    [0.538, 0.292, 1.1, 5.44],
+    [0.783, 0.471, 0.54, 6.2],
+    [0.235, 0.38, 0.77, 7.28]
+  ];
+  function render(show: Show, time: number | null, clock: number, still: boolean, soft: boolean) {
+    if (show !== current) {
+      current = show;
+      letters = lettering(show.text, w < 620);
+      track = score(show);
+    }
+    if (!still && clock - last > 0.048 && last > 0) quality = Math.max(0.58, quality - 0.008);
+    else if (clock - last < 0.028) quality = Math.min(1, quality + 0.002);
+    last = clock;
+    sky.clearRect(0, 0, w, h);
+    sky.globalCompositeOperation = 'lighter';
+    const draw = (shell: Shell, t: number) => bloom(sky, w, h, shell, t, particle(shell.color), gold, quality, soft);
+    if (time === null || still) {
+      const t = still ? 1.24 : clock % 8.55;
+      ambient.forEach(([x, y, size, at], i) => {
+        const shell = {
+          x,
+          y,
+          at,
+          size,
+          seed: (i + 1) * 0.137,
+          color: [show.color, palette[1], palette[5], palette[2]][i % 4]
+        };
+        draw(shell, t);
+        if (!still) draw(shell, t < 4 ? t + 8.55 : t - 8.55);
+      });
+    } else {
+      track.forEach((s) => draw(s, time));
+      const text = time >= 10;
+      const u = time - (text ? 10 : 5);
+      if (u >= 0 && u < 5) {
+        const points = text ? letters.points : show.outline;
+        const width = text
+          ? Math.min(w * 0.86, letters.w * 1.28, (h * 0.32 * letters.w) / letters.h)
+          : Math.min(w * 0.72, h * 0.47);
+        const move = clamp(1 - u / 1.05) ** 2 + clamp((u - 3.88) / 1.12) ** 2;
+        const img = particle(show.color);
+        const r = text ? Math.max(2.2, (width / letters.w) * 4.5) : 5;
+        const alpha = clamp(u * 2) * clamp(5 - u);
+        sky.globalAlpha = alpha;
+        for (let i = 0; i < points.length; i++) {
+          const [px, py] = points[i];
+          const x = (px - (text ? 0 : 0.5)) * width + w * 0.5 + Math.sin(i * 28) * w * 0.36 * move;
+          const y = (py - (text ? 0 : 0.5)) * width + h * 0.356 + Math.cos(i * 37) * h * 0.36 * move;
+          const k = r * (0.76 + 0.22 * Math.sin(i + u * 7));
+          sky.drawImage(img, x - k, y - k, k * 2, k * 2);
+        }
+        sky.globalAlpha = 1;
+      }
+    }
+    if (!still) for (const s of free) draw(s, clock);
+    while (free.length && clock - free[0].at > 3.6) free.shift();
+    c.drawImage(scenery, 0, 0, w, h);
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, w, h * shore);
+    c.clip();
+    c.drawImage(sky.canvas, 0, 0, w, h);
+    c.restore();
+    // Ripples sample compressed, mirrored strips of the actual sky.
+    c.globalCompositeOperation = 'lighter';
+    const line = h * shore;
+    const t = still ? 0 : clock;
+    // Light pools under each burst, broken into horizontal glints by the surface.
+    const pools =
+      time === null || still
+        ? ambient.map(([x, , size, at], i) => ({
+            x,
+            size,
+            at,
+            color: [show.color, palette[1], palette[5], palette[2]][i % 4]
+          }))
+        : track;
+    const reflect = (s: Pick<Shell, 'x' | 'size' | 'at' | 'color'>, now: number) => {
+      const age = now - s.at;
+      if (age < 0 || age > 2.7) return;
+      const fade = clamp(age * 6) * clamp(1 - age / 2.7);
+      c.save();
+      c.translate(w * s.x, line);
+      c.scale(1, 1.6);
+      glow(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
+      c.restore();
+      c.fillStyle = s.color;
+      for (let j = 0; j < 70; j++) {
+        const v = j / 70;
+        const x = w * s.x + Math.sin(j * 74 + t * 2) * v * w * 0.07;
+        c.globalAlpha = 0.35 * fade * (1 - v) * (0.5 + 0.5 * Math.sin(t * 3 + j * 14));
+        c.fillRect(x - 4, line + (h - line) * v * v, 6 + 12 * v, 1);
+      }
+      c.globalAlpha = 1;
+    };
+    pools.forEach((s) => reflect(s, still ? 1.24 : (time ?? clock % 8.55)));
+    if (!still) free.forEach((s) => reflect(s, clock));
+    for (let i = 0; i < h - line; i += 1.5) {
+      const v = i / (h - line);
+      const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);
+      c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85);
+      c.drawImage(sky.canvas, 0, (line - i * 2.65) * scale, sky.canvas.width, 4 * scale, shift, line + i, w, 1.6);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
+  }
+  return {
+    render,
+    fire(s: Shot) {
+      free.push({ ...s, size: 0.9 });
+      if (free.length > 12) free.shift();
+    },
+    dispose() {
+      observer.disconnect();
+    }
+  };
+}

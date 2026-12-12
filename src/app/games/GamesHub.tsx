@@ -59,10 +59,33 @@ export function GamesHub() {
           </header>
           <section id="games-library" aria-labelledby="games-library-heading">
             <div className={styles.grid}>
+              <Card id="game-fireworks" href="/games/fireworks" padding="none" bodyWrap={false}
+                aria-labelledby="title-fireworks" className={styles.gameCard} data-featured=""
+                style={{ '--game-tone': 'var(--accent)' } as CSSProperties}
+                onClick={event => rememberHubPosition(event.currentTarget)}>
+                <div className={styles.coverStage} aria-hidden="true">
+                  <svg viewBox="0 0 320 176" preserveAspectRatio="xMidYMid slice" className={styles.coverSvg}>
+                    <defs><linearGradient id="lake" x2="0" y2="1"><stop stopColor="#080e28"/><stop offset="1" stopColor="#653962"/></linearGradient></defs>
+                    <path fill="url(#lake)" d="M0 0h320v176H0z"/>
+                    {['#ffcb83','#ff82a6','#b5b0ff'].map((stroke,i) =>
+                      <g key={stroke} stroke={stroke} transform={['translate(116 70)','translate(211 89) scale(.75)','translate(167 120) scale(.36)'][i]}>
+                        {Array.from({length:68},(_,n)=><path key={n} d="M0 5v55" opacity={n%3?.85:.45}
+                          strokeDasharray="1 2 2 1 1 2 24 2 3 1" transform={`rotate(${n*137.5}) scale(${.45+n%7*.1})`}/>)}
+                      </g>)}
+                    <path d="M0 127l76 16 42 -6 73 14 73 -17 56 5v37H0z" fill="#11142e"/>
+                  </svg>
+                </div>
+                <div className={styles.cardBody}>
+                  <h2 id="title-fireworks" className={styles.cardTitle}>花火</h2>
+                  <div className={styles.details}><p className={styles.cardTagline}>点亮夜空，把祝福送给你</p>
+                    <span className={styles.cardBadge}>电子烟花</span>
+                  </div>
+                </div>
+              </Card>
               {GAMES_CATALOG.map((game, index) => (
                 <Card key={game.id} id={`game-${game.id}`} href={game.href} padding="none" bodyWrap={false}
                   aria-labelledby={`title-${game.id}`} aria-describedby={`details-${game.id}`}
-                  className={styles.gameCard} data-featured={index < 2 ? '' : undefined}
+                  className={styles.gameCard} data-featured={index < 1 ? '' : undefined}
                   style={{ '--game-tone': `var(--${game.tone})` } as CSSProperties}
                   onClick={event => {
                     if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

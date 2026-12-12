@@ -1,4 +1,5 @@
 const express = require('express');
+const { mountFireworks } = require('./server/fireworks/service');
 const http = require('http');
 const next = require('next');
 const { Server } = require('socket.io');
@@ -81,6 +82,7 @@ nextApp
     });
 
     mountAdminController(app, io);
+    server.once('close', mountFireworks(app, io));
     app.use('/api/push', createPushRouter());
     chatController.mountCallSharing(app, io);
     chatController.mountGameRoutes(app, io);
