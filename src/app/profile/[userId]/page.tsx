@@ -24,7 +24,7 @@ import { useCurrentProfile } from '../useCurrentProfile';
 import type { PublicProfile } from '../types';
 import { createProfileHref, getProfileBackLabel, resolveProfileSection, sanitizeProfileReturnTo } from '../navigation';
 import { SocialPanel } from '@/app/social/SocialPanel';
-import { useSocialStore } from '@/app/social/client';
+import { useSocialStore, countUnread } from '@/app/social/client';
 import { ProfileShortcut } from '../components/ProfileShortcut';
 import '../profile.css';
 
@@ -50,7 +50,7 @@ export default function ProfilePage() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [activeSection, setActiveSection] = useState<'profile' | 'moments' | 'messages' | 'friends'>(() => resolveProfileSection(requestedSection, false));
-  const unread = useSocialStore((state) => state.conversations.reduce((total, item) => total + item.unreadCount, 0));
+  const unread = useSocialStore(countUnread);
   const friendCount = useSocialStore((state) => state.favorites.length);
   const socialReady = useSocialStore((state) => state.ready);
   const [moments, setMoments] = useState<Moment[]>([]);
@@ -212,7 +212,7 @@ export default function ProfilePage() {
                   onChange={key => setActiveSection(key as typeof activeSection)} items={([
                     { id: 'profile', label: '资料' },
                     { id: 'moments', label: '星河' },
-                    ...(isOwner ? [{ id: 'messages', label: '私信' }, { id: 'friends', label: '好友收藏' }] as const : [])
+                    ...(isOwner ? [{ id: 'messages', label: '消息' }, { id: 'friends', label: '好友收藏' }] as const : [])
                   ] as const).map((section) => ({ key: section.id, label: <>
                     {section.label}
                     {section.id === 'moments' && momentsLoaded && moments.length > 0 && <span className="profile-tab-count">{moments.length}</span>}

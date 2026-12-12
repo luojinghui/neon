@@ -1,0 +1,308 @@
+.sea {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: hsl(var(--foreground));
+  background: hsl(var(--surface));
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.top,
+.foot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  left: 3.5%;
+  right: 3.5%;
+  gap: 0.625rem;
+  z-index: 1;
+}
+.top {
+  top: max(1.5rem, var(--app-safe-top));
+}
+.foot {
+  bottom: max(1.25rem, var(--app-safe-bottom));
+  justify-content: space-between;
+}
+.title,
+.bottom {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  text-align: center;
+}
+.title {
+  top: 20%;
+}
+.heading,
+.title h1,
+.letter,
+.body {
+  font-family: 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+  font-weight: var(--font-weight-regular);
+}
+.title h1 {
+  font-size: clamp(var(--font-size-display), min(11vw, 6.6dvh), 4rem);
+  line-height: 1.35;
+  letter-spacing: 0.24em;
+  padding-left: 0.24em;
+}
+.title p {
+  color: hsl(var(--foreground-secondary));
+  letter-spacing: 0.21em;
+  padding-left: 0.21em;
+  margin-top: 1rem;
+}
+.title[data-casting='true'] {
+  animation: fade 1.53s ease;
+}
+.float {
+  position: absolute;
+  left: 50%;
+  top: 51%;
+  transform: translate(-50%, -50%);
+}
+.glass {
+  width: auto;
+  height: 25dvh;
+  animation: bob 8s ease-in-out infinite;
+  transform: rotate(32deg);
+}
+.reflection {
+  pointer-events: none;
+  position: absolute;
+  top: 61.7%;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 11dvh;
+  width: 28dvh;
+  overflow: hidden;
+  mask-image: linear-gradient(black, transparent 84%);
+}
+.reflection::before {
+  content: '';
+  position: absolute;
+  inset: -7.4dvh 0 auto;
+  height: 19dvh;
+  background: center / contain no-repeat url('/bottle.svg');
+  transform: scaleY(-1) rotate(32deg);
+  filter: blur(4px);
+  opacity: 0.26;
+}
+.float[data-motion] {
+  pointer-events: none;
+}
+.float[data-motion='cast'] {
+  animation: cast 1.05s linear forwards;
+}
+.float[data-motion='pick'] {
+  animation: pick 0.55s ease-in forwards;
+}
+.splash {
+  position: absolute;
+  left: 50%;
+  top: 49%;
+  color: hsl(var(--tone-on-solid));
+  animation: splash 0.8s 0.68s both;
+}
+.splash::before {
+  content: '';
+  position: absolute;
+  width: 180px;
+  height: 22px;
+  left: -90px;
+  top: -11px;
+  border: 1px solid;
+  border-radius: 50%;
+  animation: ripple 0.8s 0.68s both;
+}
+.splash i {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  transform-origin: bottom;
+}
+.splash i::before {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.bottom {
+  bottom: 14%;
+  color: hsl(var(--foreground));
+  letter-spacing: 0.06em;
+}
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, min(39vw, 11rem));
+  gap: 1rem;
+}
+.heading {
+  font-size: var(--font-size-heading);
+  letter-spacing: 0.12em;
+}
+.letter,
+.body {
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-body-lg);
+  line-height: 2;
+  letter-spacing: 0.04em;
+}
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.letter {
+  resize: none;
+  display: block;
+  width: 100%;
+  height: clamp(7rem, 27dvh, 15rem);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+.letter:focus-visible {
+  box-shadow: 0 1px hsl(var(--primary));
+}
+@keyframes fade {
+  20%,
+  65% {
+    opacity: 0;
+  }
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-3px) rotate(28deg);
+  }
+}
+@keyframes pick {
+  to {
+    transform: translate(-50%, -95%) rotate(-30deg) scale(1.45);
+    opacity: 0;
+  }
+}
+@keyframes cast {
+  0% {
+    transform: translate(-50%, 26%) scale(1.24) rotate(-24deg);
+  }
+  17% {
+    transform: translate(calc(-50% - 9vmin), -75%) rotate(52deg);
+  }
+  34% {
+    transform: translate(calc(-50% - 13vmin), -121%) scale(0.74) rotate(127deg);
+  }
+  51% {
+    transform: translate(calc(-50% - 9vmin), -115%) scale(0.49) rotate(203deg);
+  }
+  68% {
+    transform: translate(-50%, -58%) scale(0.24) rotate(278deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -45%) scale(0.06) rotate(300deg);
+    opacity: 0;
+  }
+}
+@keyframes splash {
+  from {
+    opacity: 0;
+    transform: scaleY(0.05);
+  }
+  30% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+@keyframes ripple {
+  from {
+    transform: scale(0.2);
+  }
+  to {
+    transform: scale(1.4);
+  }
+}
+@media (max-width: 620px) {
+  .top,
+  .foot {
+    left: 1.75%;
+    right: 3.75%;
+    gap: 0;
+  }
+  .top {
+    top: max(1rem, var(--app-safe-top));
+  }
+  .title {
+    top: 19%;
+  }
+  .title p {
+    margin-top: 0.75rem;
+  }
+}
+@media (max-height: 640px) {
+  .bottom {
+    bottom: 10%;
+  }
+  .title {
+    top: 15%;
+  }
+  .title p {
+    margin-top: 0.25rem;
+  }
+  .top {
+    top: var(--app-safe-top);
+  }
+  .foot {
+    bottom: var(--app-safe-bottom);
+  }
+}
+@media (max-height: 475px) {
+  .title p {
+    display: none;
+  }
+  .bottom {
+    bottom: 2%;
+  }
+  .actions {
+    grid-template-columns: repeat(2, min(33vw, 9rem));
+  }
+  .foot {
+    bottom: 14%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass,
+  .float[data-motion],
+  .title[data-casting='true'],
+  .splash,
+  .splash::before {
+    animation: none;
+  }
+}
+.editor[data-ui-textarea],
+.editor[data-ui-textarea]:focus-within {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.mask {
+  backdrop-filter: blur(10px);
+}
+.editor .letter {
+  font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
+  font-size: var(--font-size-body-lg);
+  line-height: 2;
+  resize: none;
+}

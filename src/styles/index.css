@@ -585,3 +585,22 @@
   0%, 40% { background-color: color-mix(in srgb, var(--color-primary, #6366f1) 18%, transparent); }
   100% { background-color: transparent; }
 }
+
+/* 海景使用局部晨光和月夜配色，沿用 UIKit 的语义变量。 */
+[data-day="true"].light, [data-day] .bottle-actions .light {
+  --primary: 202 47% 26%;
+  --primary-hover: 202 47% 21%;
+  --foreground: 207 47% 26%;
+  --foreground-secondary: 204 39% 24%;
+}
+[data-day="false"].dark {
+  --primary: 199 56% 84%;
+  --primary-hover: 199 56% 90%;
+  --primary-foreground: 205 55% 16%;
+  --foreground: 211 70% 97%;
+  --foreground-secondary: 211 50% 92%;
+}
+[data-day] :is(.bottle-footer, .bottle-actions) {
+  --foreground-secondary: 205 65% 98%;
+  --foreground: 205 65% 98%;
+}

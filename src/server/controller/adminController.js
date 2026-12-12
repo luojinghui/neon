@@ -264,6 +264,15 @@ function mountAdminController(app, io) {
   router.use(asyncRoute(requireAdmin));
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); });
 
+  router.get('/bottle-reports', (_req, res) => res.json({ items: chatController.adminBottleReports() }));
+  router.post('/bottle-reports/:id/:action', asyncRoute(async (req, res) => {
+    const { id, action } = req.params;
+    if (!['remove', 'dismiss'].includes(action)) return res.sendStatus(400);
+    chatController.adminReviewBottle(id, action === 'remove', io);
+    await audit(req, 'bottle.' + action, 'bottle-report', id);
+    res.sendStatus(204);
+  }));
+
   router.get('/directs', (_req, res) => res.json({ items: chatController.adminListDirects() }));
   router.get('/directs/:roomId/messages', asyncRoute(async (req, res) => {
     const page = chatController.adminDirectHistory(req.params.roomId, req.query.before);

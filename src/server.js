@@ -63,6 +63,9 @@ nextApp
   .then(() => {
     void cleanupPlaza();
     const stopPollScheduler = chatController.startPollScheduler(io);
+    const driftCleanup = setInterval(chatController.expireBottles, 60 * 60 * 1000);
+    driftCleanup.unref();
+    server.once('close', () => clearInterval(driftCleanup));
     server.once('close', stopPollScheduler);
 
     io.use(async (socket, nextSocket) => {

@@ -32,6 +32,7 @@ export function resolveProfileSection(value: string | null | undefined, isOwner:
 }
 
 export function getProfileBackLabel(returnTo: string): string {
+  if (returnTo === '/bottle') return '漂流瓶';
   if (isSafeMomentDetailReturn(returnTo)) return '星语';
   if (ROOM_RETURN_PATTERN.test(returnTo)) return '聊天';
   if (returnTo === '/island' || ISLAND_RETURN_PATTERN.test(returnTo)) return '浮岛';

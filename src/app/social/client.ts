@@ -8,10 +8,11 @@ import type { ServerChatMessage } from '../soul/core/types';
 export type Contact = { publicKey: string; userId: string; name: string; avatarUrl: string };
 export type Conversation = {
   id: string; peer: Contact; participants: Contact[]; createdAt: string;
-  lastMessageAt: string | null; lastMessage: ServerChatMessage | null; messageCount: number; unreadCount: number;
+  lastMessageAt: string | null; lastMessage: ServerChatMessage | null; fromBottle?: boolean; messageCount: number; unreadCount: number;
 };
-type SocialData = { conversations: Conversation[]; favorites: Contact[] };
-export const useSocialStore = create<SocialData & { ready: boolean; error: string }>(() => ({ conversations: [], favorites: [], ready: false, error: '' }));
+type InboxNotification = { type: 'bottle.reply'; id: string; time: number; preview: string; unread: boolean };
+type SocialData = { notifications: InboxNotification[]; conversations: Conversation[]; favorites: Contact[] };
+export const useSocialStore = create<SocialData & { ready: boolean; error: string }>(() => ({ notifications: [], conversations: [], favorites: [], ready: false, error: '' }));
 let transport: SocketChatTransport | null = null;
 let requestVersion = 0;
 
@@ -68,6 +69,23 @@ export function connectSocial(): () => void {
     current.disconnect();
     if (transport === current) transport = null;
   };
+}
+
+export function countUnread(state: SocialData) {
+  return state.conversations.reduce((total, item) => total + item.unreadCount, 0)
+    + state.notifications.filter(item => item.unread).length;
+}
+
+export type Bottle = {
+  id: string; body: string; reply?: string; out: boolean; created: number; updated: number;
+  until?: number; roomId?: string; unread?: boolean;
+  state: 'sea' | 'held' | 'waiting' | 'chat' | 'closed' | 'recalled' | 'expired' | 'released' | 'removed';
+};
+type BottleResult = { item?: Bottle; items?: Bottle[]; left: { cast: number; pick: number } };
+export type BottleAction = 'quota' | 'list' | 'cast' | 'pick' | 'reply' | 'read' | 'accept' | 'report' | 'recall' | 'cancel' | 'release';
+export async function bottleAction(action: BottleAction, input: { id?: string; body?: string; reason?: string; token?: string } = {}) {
+  if (!transport || !useSocialStore.getState().ready) throw new Error('正在连接，请稍后重试');
+  return transport.emitWithAck<BottleResult>('bottle:action', { action, ...input });
 }
 
 export async function openDirect(publicKey: string): Promise<string> {
