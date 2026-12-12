@@ -122,7 +122,7 @@ export default function ProfilePage() {
       setMomentsLoaded(true);
     } catch (momentError) {
       if (request !== momentsRequest.current) return;
-      setMomentsError(momentError instanceof Error ? momentError.message : '星河加载失败');
+      setMomentsError(momentError instanceof Error ? momentError.message : '动态加载失败');
     } finally {
       if (request === momentsRequest.current) {
         momentsInFlight.current = false;
@@ -171,7 +171,7 @@ export default function ProfilePage() {
                   <ReloadOutlined /> 重试
                 </Button>
                 <Link href="/soul" className={buttonClassName({ variant: 'primary' })}>
-                  去星球看看
+                  去星河看看
                 </Link>
               </div>
             </div>
@@ -192,8 +192,8 @@ export default function ProfilePage() {
                 <Tabs id="profile-content-tabs" panelId="profile-content-panel" className="profile-tabs" aria-label="个人主页内容" activeKey={activeSection}
                   onChange={key => setActiveSection(key as typeof activeSection)} items={([
                     { id: 'profile', label: '资料' },
-                    { id: 'moments', label: '星河' },
-                    ...(isOwner ? [{ id: 'messages', label: '消息' }, { id: 'friends', label: '好友收藏' }] as const : [])
+                    { id: 'moments', label: '动态' },
+                    ...(isOwner ? [{ id: 'messages', label: '消息' }, { id: 'friends', label: '联系人' }] as const : [])
                   ] as const).map((section) => ({ key: section.id, label: <>
                     {section.label}
                     {section.id === 'moments' && momentsLoaded && moments.length > 0 && <span className="profile-tab-count">{moments.length}</span>}
@@ -229,11 +229,11 @@ export default function ProfilePage() {
                         <div className="profile-detail-head">
                           <dt>在这里，相遇</dt>
                           <div className="profile-detail-actions">
-                            <Tooltip title="去星球逛逛">
+                            <Tooltip title="去星河聊天">
                               <Link
                                 href="/soul"
                                 className={buttonClassName({ variant: 'ghost', size: 'sm', iconOnly: true })}
-                                aria-label="去星球逛逛"
+                                aria-label="去星河聊天"
                               >
                                 <Icon name="arrow-right" size="sm" />
                               </Link>

@@ -396,7 +396,7 @@ function RoomAccessTable({ refreshToken, onUnauthorized, setNotice }: DataTableP
   const memberCount = items.filter((item) => item.status === 'approved').length;
   return (
     <section>
-      <div className="mb-4"><h2 className="text-lg font-semibold text-foreground">私密星球访问</h2><p className="mt-1 text-xs text-foreground-muted">待处理 {pendingCount} 条 · 已授权 {memberCount} 人 · 共 {items.length} 条记录</p></div>
+      <div className="mb-4"><h2 className="text-lg font-semibold text-foreground">入群申请</h2><p className="mt-1 text-xs text-foreground-muted">待处理 {pendingCount} 条 · 已授权 {memberCount} 人 · 共 {items.length} 条记录</p></div>
       <Table rowKey="id" loading={loading} columns={columns} dataSource={items} scroll={{ x: 900 }} pagination={{ pageSize: 20, showTotal: (count) => `共 ${count} 条` }} />
     </section>
   );
@@ -407,8 +407,7 @@ type RoomDraft = {
   description: string;
   tags: string;
   isPrivate: boolean;
-  passwordEnabled: boolean;
-  password: string;
+  hidden: boolean;
 };
 
 function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTableProps) {
@@ -416,7 +415,7 @@ function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<AdminRoomItem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [draft, setDraft] = useState<RoomDraft>({ name: '', description: '', tags: '', isPrivate: false, passwordEnabled: false, password: '' });
+  const [draft, setDraft] = useState<RoomDraft>({ name: '', description: '', tags: '', isPrivate: false, hidden: false });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -437,7 +436,7 @@ function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
 
   const openEdit = (item: AdminRoomItem) => {
     setEditing(item);
-    setDraft({ name: item.name, description: item.description, tags: item.tags.join(', '), isPrivate: item.isPrivate, passwordEnabled: item.hasPassword, password: '' });
+    setDraft({ name: item.name, description: item.description, tags: item.tags.join(', '), isPrivate: item.isPrivate, hidden: item.hidden });
   };
 
   const save = async () => {
@@ -472,7 +471,7 @@ function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
 
   const columns: TableColumnsType<AdminRoomItem> = [
     { title: '星球', dataIndex: 'name', width: 180, render: (value, item) => <div><div className="font-medium text-foreground">{value}</div><div className="mt-0.5 font-mono text-[11px] text-foreground-muted">#{item.code}</div></div> },
-    { title: '类型', width: 110, render: (_, item) => <div className="flex flex-wrap gap-1">{item.isPrivate ? <Tag color="purple">私密</Tag> : <Tag color="green">公开</Tag>}{item.hasPassword && <Tag icon={<LockOutlined />}>密码</Tag>}</div> },
+    { title: '类型', width: 110, render: (_, item) => <div className="flex flex-wrap gap-1">{item.hidden ? <Tag>隐藏</Tag> : <Tag>公开</Tag>}<Tag>{item.isPrivate?'需审核':'直入'}</Tag>{item.hasPassword && <Tag icon={<LockOutlined />}>密码</Tag>}</div> },
     { title: '拥有者', width: 190, ellipsis: true, render: (_, item) => <div><div className="truncate text-sm text-foreground-secondary">{item.ownerName}</div><div className="truncate font-mono text-[11px] text-foreground-muted">{item.ownerUserId ? `@${item.ownerUserId}` : item.ownerId}</div></div> },
     { title: '消息', dataIndex: 'messageCount', width: 88 },
     { title: '附件', width: 125, render: (_, item) => `${item.attachmentCount} / ${formatBytes(item.attachmentBytes)}` },
@@ -500,7 +499,7 @@ function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
     <section>
       <div className="mb-4">
         <h2 className="text-lg font-semibold text-foreground">全部聊天室</h2>
-        <p className="mt-1 text-xs text-foreground-muted">公开及私密星球共 {items.length} 个 · {totals.messages} 条消息 · 附件 {formatBytes(totals.bytes)}</p>
+        <p className="mt-1 text-xs text-foreground-muted">群组共 {items.length} 个 · {totals.messages} 条消息 · 附件 {formatBytes(totals.bytes)}</p>
       </div>
       <Table rowKey="id" loading={loading} columns={columns} dataSource={items} scroll={{ x: 1180 }} pagination={{ pageSize: 20, showTotal: (count) => `共 ${count} 个` }} />
 
@@ -509,10 +508,8 @@ function RoomDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
           <label className="grid gap-1.5"><span className="text-sm font-medium">星球名称</span><Input value={draft.name} maxLength={32} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} /></label>
           <label className="grid gap-1.5"><span className="text-sm font-medium">描述</span><Input.TextArea value={draft.description} rows={3} maxLength={200} showCount onChange={(event) => setDraft((value) => ({ ...value, description: event.target.value }))} /></label>
           <label className="grid gap-1.5"><span className="text-sm font-medium">标签（逗号分隔）</span><Input value={draft.tags} onChange={(event) => setDraft((value) => ({ ...value, tags: event.target.value }))} /></label>
-          <div className="flex items-center justify-between rounded-md bg-surface-inset px-3 py-2.5"><span className="text-sm">私密星球</span><Switch aria-label="私密星球" checked={draft.isPrivate} onChange={(checked) => setDraft((value) => ({ ...value, isPrivate: checked, passwordEnabled: checked ? false : value.passwordEnabled, password: checked ? '' : value.password }))} /></div>
-          {!draft.isPrivate && <div className="flex items-center justify-between rounded-md bg-surface-inset px-3 py-2.5"><span className="text-sm">启用密码</span><Switch aria-label="启用密码" checked={draft.passwordEnabled} onChange={(checked) => setDraft((value) => ({ ...value, passwordEnabled: checked, password: checked ? value.password : '' }))} /></div>}
-          {!draft.isPrivate && draft.passwordEnabled && <label className="grid gap-1.5"><span className="text-sm font-medium">新密码</span><Input.Password value={draft.password} maxLength={4} placeholder="留空则保留原密码" onChange={(event) => setDraft((value) => ({ ...value, password: event.target.value.replace(/[^A-Za-z0-9]/g, '') }))} /></label>}
-          {draft.isPrivate && <p className="rounded-md bg-primary-soft px-3 py-2 text-xs text-primary">私密星球仅创建者、已授权成员和超管可进入，无需密码。</p>}
+          <div className="flex items-center justify-between rounded-md bg-surface-inset px-3 py-2.5"><span className="text-sm">仅链接或群号</span><Switch aria-label="仅链接或群号" checked={draft.hidden} onChange={hidden=>setDraft(value=>({...value,hidden}))} /></div>
+          <div className="flex items-center justify-between rounded-md bg-surface-inset px-3 py-2.5"><span className="text-sm">申请加入</span><Switch aria-label="申请加入" checked={draft.isPrivate} onChange={isPrivate=>setDraft(value=>({...value,isPrivate}))}/></div>
         </div>
       </Modal>
     </section>

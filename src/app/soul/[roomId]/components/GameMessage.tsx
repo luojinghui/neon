@@ -47,8 +47,8 @@ function RpsResult({ message }: { message: ChatMessage }) {
   const game = message.game;
   if (game?.kind !== 'rps') return null;
   return <div className="space-y-3">
-    <div className="flex items-center gap-3"><Hand choice={game.hostChoice} name={message.senderName} /><span className="text-xs text-foreground-muted">VS</span><Hand choice={game.guest?.choice} name={game.guest?.name || '星球伙伴'} /></div>
-    <p className="break-words text-center text-sm font-medium text-primary" role="status">{game.winner === 'draw' ? '平局' : `${game.winner === 'host' ? message.senderName : game.guest?.name || '星球伙伴'} 获胜`}</p>
+    <div className="flex items-center gap-3"><Hand choice={game.hostChoice} name={message.senderName} /><span className="text-xs text-foreground-muted">VS</span><Hand choice={game.guest?.choice} name={game.guest?.name || '聊天伙伴'} /></div>
+    <p className="break-words text-center text-sm font-medium text-primary" role="status">{game.winner === 'draw' ? '平局' : `${game.winner === 'host' ? message.senderName : game.guest?.name || '聊天伙伴'} 获胜`}</p>
   </div>;
 }
 
@@ -61,7 +61,7 @@ export function GameMessage({ message }: { message: ChatMessage }) {
   const pendingRef = useRef(false);
   const [error, setError] = useState('');
   const connected = useSoulStore((state) => state.connectionState === 'connected');
-  const canAccess = useSoulStore((state) => state.accessState === 'granted');
+  const canAccess = useSoulStore((state) => state.accessState === 'granted' && !state.room?.readOnly);
   const isSending = useSoulStore((state) => state.isSending);
   const disabled = pending || !connected || !canAccess || isSending;
 
@@ -185,7 +185,7 @@ export function GameMessage({ message }: { message: ChatMessage }) {
           </form>}
         </>}
         {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-        {(!connected || !canAccess) && !finished && <p role="status" className="text-xs text-foreground-muted">{!connected ? '连接已断开' : '请先加入星球'}</p>}
+        {(!connected || !canAccess) && !finished && <p role="status" className="text-xs text-foreground-muted">{!connected ? '连接已断开' : '请先加入聊天'}</p>}
       </div>
     </Modal>
   </>;

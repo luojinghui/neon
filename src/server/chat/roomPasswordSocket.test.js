@@ -367,8 +367,12 @@ test('public discussion stays outside private chat, presence and membership', as
   assert.equal(gate.code, 'ROOM_ACCESS_REQUIRED');
   for (const event of ['chat:history', 'room:members']) await rejected(visitor, event, { roomId: room.id }, 'ROOM_JOIN_REQUIRED');
   assert.equal((await request(visitor, 'room:access:list', { roomId: room.id })).ok, false);
-  assert.deepEqual(Object.keys(preview).sort(), ['id','code','name','isPrivate','hasPassword','membership','access'].sort());
-  const publicData = JSON.stringify([entry, openers, replies, preview, gate, ownNotice, visitor.receivedEvents]);
+  assert.deepEqual(Object.keys(preview).sort(), ['id','code','name','isPrivate','hasPassword','membership','access','memberCount','description'].sort());
+  assert.equal(preview.name, room.name);
+  assert.equal(preview.description, '仅限成员的介绍');
+  const publicData = JSON.stringify([entry, openers, replies, ownNotice, visitor.receivedEvents]);
+  for (const secret of [management.inviteToken, profiles[0].uuid, profiles[1].uuid, '内部置顶内容', '内部公告'])
+    assert.ok(!JSON.stringify([preview,gate]).includes(secret));
   for (const secret of [management.inviteToken, profiles[0].uuid, profiles[1].uuid, room.name, '仅限成员的介绍', '内部置顶内容', '内部公告'])
     assert.ok(!publicData.includes(secret), 'private room fields must stay out of public responses and realtime events');
   assert.equal(visitor.receivedEvents.some(event => ['chat:message','room:members:changed','room:updated'].includes(event.event)), false);

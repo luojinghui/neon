@@ -18,6 +18,7 @@ export function RoomAccessModal({ onBack }: Props) {
   const accessError = useSoulStore((state) => state.accessError);
   const roomId = useSoulStore((state) => state.roomId);
   const room = useSoulStore((state) => state.room);
+  const [note, setNote] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -51,7 +52,7 @@ export function RoomAccessModal({ onBack }: Props) {
     setLocalError('');
     setSubmitting(true);
     try {
-      const submitted = await soulChat.requestRoomAccess();
+      const submitted = await soulChat.requestRoomAccess(note);
       if (!submitted) setLocalError('申请提交失败，请稍后重试');
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : '申请提交失败，请稍后重试');
@@ -64,11 +65,11 @@ export function RoomAccessModal({ onBack }: Props) {
 
   if (accessState === 'error') {
     return (
-      <Modal title="无法进入星球" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={400}>
-        <p className="text-sm leading-relaxed text-foreground-secondary">{accessError || '星球不存在或暂时无法访问。'}</p>
+      <Modal title="无法进入群组" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={400}>
+        <p className="text-sm leading-relaxed text-foreground-secondary">{accessError || '群组不存在或暂时无法访问。'}</p>
         <div className="mt-5 flex justify-end">
           <Button variant="primary" type="button" onClick={onBack} className="px-4 py-2 text-sm font-medium">
-            返回星球列表
+            返回聊天列表
           </Button>
         </div>
       </Modal>
@@ -80,16 +81,18 @@ export function RoomAccessModal({ onBack }: Props) {
     const access = room?.access;
     const canApply = ['application-required', 'application-rejected'].includes(accessState) && (access?.remainingAttempts ?? 5) > 0;
     return (
-      <Modal title="申请访问私密星球" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={440}>
+      <Modal title="群组资料" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={440}>
         <div className="rounded-lg bg-surface-inset p-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"><LockOutlined /></div>
             <div className="min-w-0">
-              <div className="truncate text-base font-semibold text-foreground">{room?.name || '私密星球'}</div>
+              <div className="truncate text-base font-semibold text-foreground">{room?.name || '群组'}</div>
               <div className="mt-0.5 font-mono text-xs tracking-wider text-primary">ID · {room?.code || roomId}</div>
             </div>
           </div>
           <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-foreground-secondary">{room?.description || '暂无简介'}</p>
+          <p className="mt-2 text-foreground-muted">{room?.memberCount} 人 · {room?.isPrivate ? '申请加入' : '直接加入'}</p>
+          {room?.rules && <p className="mt-2 whitespace-pre-wrap break-words">群规 · {room.rules.text}</p>}
           {room?.owner && <p className="mt-2 text-xs text-foreground-muted">创建人：{room.owner.name}{room.owner.userId ? ` @${room.owner.userId}` : ''}</p>}
         </div>
 
@@ -101,7 +104,7 @@ export function RoomAccessModal({ onBack }: Props) {
           ) : accessState === 'application-exhausted' ? (
             <span className="text-danger">已达到 5 次申请上限，暂时无法继续申请。</span>
           ) : (
-            <span>你还没有访问权限，可以向创建人或超管提交申请。</span>
+            room?.isPrivate ? <Input value={note} onChange={e=>setNote(e.target.value)} maxLength={120} placeholder="申请说明（选填）" aria-label="申请说明"/> : <span>加入后即可查看群消息。</span>
           )}
         </div>
 
@@ -110,7 +113,7 @@ export function RoomAccessModal({ onBack }: Props) {
           <Button variant="ghost" type="button" onClick={onBack} className="px-4 py-2 text-sm font-medium">返回列表</Button>
           {canApply && (
             <Button variant="primary" type="button" disabled={submitting} onClick={() => void handleApplication()} className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium">
-              <SendOutlined />{submitting ? '提交中...' : '申请访问'}
+              <SendOutlined />{room?.isPrivate ? '申请加入' : '加入群组'}
             </Button>
           )}
         </div>
@@ -125,12 +128,12 @@ export function RoomAccessModal({ onBack }: Props) {
   const valid = /^[A-Za-z0-9]{2,4}$/.test(password);
   const busy = submitting || verified;
   return (
-    <Modal title="验证星球密码" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={400}>
+    <Modal title="验证群组密码" open footer={null} closable={false} keyboard={false} maskClosable={false} centered width={400}>
       <form onSubmit={handleSubmit} aria-busy={busy || undefined}>
         <div className="mb-4 flex items-center gap-3 rounded-lg bg-primary-soft p-3 text-primary">
           <LockOutlined className="text-lg" />
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{room?.name || '该星球需要密码'}</div>
+            <div className="truncate text-sm font-medium">{room?.name || '该群组需要密码'}</div>
             <div className="mt-0.5 font-mono text-xs tracking-wider opacity-80">ID · {room?.code || roomId}</div>
           </div>
         </div>
@@ -151,7 +154,7 @@ export function RoomAccessModal({ onBack }: Props) {
         />
         <p className="mt-2 min-h-[1.25rem] text-xs" role={localError || accessError ? 'alert' : 'status'}
           style={{ color: localError || accessError ? 'hsl(var(--danger))' : 'hsl(var(--foreground-muted))' }}>
-          {verified ? '验证通过，正在进入星球…' : submitting ? '正在验证…' : localError || accessError || ''}
+          {verified ? '验证通过，正在进入群组…' : submitting ? '正在验证…' : localError || accessError || ''}
         </p>
         <div className="mt-3 flex justify-end gap-2">
           <Button variant="ghost" type="button" onClick={onBack} disabled={busy} className="px-4 py-2 text-sm font-medium">返回列表</Button>

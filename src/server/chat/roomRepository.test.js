@@ -273,7 +273,7 @@ test('rejected applicants can submit at most five times', async () => {
   }
 });
 
-test('rotating a private invite invalidates the old link and the new link grants room access', async () => {
+test('neither old nor current invitation can bypass group review', async () => {
   const fixture = createFixture();
   try {
     const room = fixture.repository.createRoom(
@@ -284,10 +284,9 @@ test('rotating a private invite invalidates the old link and the new link grants
     const newToken = fixture.repository.rotateInviteToken(room.id, fixture.owner);
     assert.notEqual(newToken, oldToken);
     assert.throws(() => fixture.repository.verifyRoomAccess(room.id, '', { user: fixture.visitor, inviteToken: oldToken }), { code: 'ROOM_ACCESS_REQUIRED' });
-    assert.equal(fixture.repository.verifyRoomAccess(room.id, '', { user: fixture.visitor, inviteToken: newToken }).id, room.id);
+    assert.throws(() => fixture.repository.verifyRoomAccess(room.id, '', { user: fixture.visitor, inviteToken: newToken }), { code: 'ROOM_ACCESS_REQUIRED' });
     const management = fixture.repository.getRoomAccessManagement(room.id, fixture.owner);
-    assert.equal(management.members.length, 1);
-    assert.equal(management.members[0].source, 'invite');
+    assert.equal(management.members.length, 0);
     assert.equal(management.inviteToken, newToken);
   } finally {
     await cleanupFixture(fixture);

@@ -36,11 +36,11 @@ export function getProfileBackLabel(returnTo: string): string {
   if (isSafeMomentDetailReturn(returnTo)) return '星语';
   if (ROOM_RETURN_PATTERN.test(returnTo)) return '聊天';
   if (returnTo === '/island' || ISLAND_RETURN_PATTERN.test(returnTo)) return '浮岛';
-  if (returnTo === '/soul') return '星球';
+  if (returnTo === '/soul') return '星河';
   if (returnTo === RELAY_PATH) return '接力';
   if (returnTo === '/cloud') return '云传';
   if (isPlazaReturnTo(returnTo)) return '广场';
-  if (returnTo === '/moments') return '星河';
+  if (returnTo === '/moments') return '动态';
   if (returnTo === '/doodle') return '画镜';
   if (returnTo === '/games') return '星游';
   if (returnTo === '/profile') return '个人中心';

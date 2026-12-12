@@ -89,7 +89,7 @@ export function PollCreateModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {error && <p role="alert" className="break-words text-xs text-danger">{error}</p>}
-        {(!connected || !canAccess) && <p role="status" className="text-xs text-danger">{!canAccess ? '请先加入星球' : '连接已断开'}</p>}
+        {(!connected || !canAccess) && <p role="status" className="text-xs text-danger">{!canAccess ? '请先加入聊天' : '连接已断开'}</p>}
         <div className="flex justify-end gap-2 pt-3">
           <Button variant="ghost" type="button" disabled={pending} onClick={onClose} className="px-4 py-2 text-sm">取消</Button>
           <Button variant="primary" type="submit" disabled={disabled} className="inline-flex min-h-9 items-center justify-center gap-2 px-4 py-2 text-sm font-medium">{pending ? <LoadingOutlined /> : <BarChartOutlined />}{pending ? '正在发起…' : '发起投票'}</Button>

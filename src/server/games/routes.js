@@ -65,7 +65,7 @@ function createGameRouter({
 
       const planets = repository
         .listRooms(user, { isAdmin })
-        .filter((room) => repository.canPostToRoom(room, user, isAdmin))
+        .filter((room) => repository.isMember(room,user) && repository.canPostToRoom(room, user, isAdmin))
         .map((room) => ({
           id: room.id,
           kind: 'planet',
@@ -78,7 +78,7 @@ function createGameRouter({
 
       const directs = repository
         .listDirects(user)
-        .filter((direct) => Boolean(direct.peer))
+        .filter((direct) => direct.messageCount && direct.peer && !repository.blocked(user.publicKey, direct.peer.publicKey))
         .map((direct) => ({
           id: direct.id,
           kind: 'direct',
@@ -147,7 +147,7 @@ function createGameRouter({
       // Validate target room permissions up front
       const targetRooms = roomIds.map((roomId) => {
         const room = repository.getRoomOrThrow(roomId);
-        if (!repository.canPostToRoom(room, user, isAdmin)) {
+        if (!repository.isMember(room,user) || !repository.canPostToRoom(room, user, isAdmin)) {
           throw new RoomRepositoryError('无权向该聊天室发送战绩', 'ROOM_POST_FORBIDDEN');
         }
         return room;

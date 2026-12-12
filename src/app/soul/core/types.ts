@@ -19,6 +19,7 @@ export interface RoomAccessSummary {
 }
 
 export interface RoomAccessRecord {
+  note?: string;
   id: string;
   roomId: string;
   requesterId: string;
@@ -69,6 +70,8 @@ export interface MomentShareResult {
 
 export interface ChatRoom {
   kind?: 'planet' | 'direct';
+  readOnly?: boolean;
+  memberCount?: number;
   peer?: { publicKey: string; userId: string; name: string; avatarUrl: string };
   id: string;
   code: string;
@@ -78,6 +81,7 @@ export interface ChatRoom {
   onlineCount?: number;
   onlineUsers?: RoomOnlineUser[];
   status: 'online';
+  hidden?: boolean;
   isPrivate: boolean;
   hasPassword: boolean;
   isOwner: boolean;
@@ -126,6 +130,7 @@ export interface RoomKickedEvent {
 export interface CreateRoomInput {
   name: string;
   description: string;
+  hidden?: boolean;
   isPrivate: boolean;
   passwordEnabled: boolean;
   password?: string;

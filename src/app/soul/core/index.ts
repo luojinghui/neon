@@ -36,6 +36,8 @@ export class SoulChat {
   private user: ChatUser | null = null;
   private mode: CoreMode = null;
   private roomId = '';
+  private lastRead = '';
+  private drafts = new Map<string, string>();
   private roomPassword = '';
   private inviteToken = '';
   private sessionId = 0;
@@ -89,7 +91,9 @@ export class SoulChat {
     this.inviteToken = inviteToken.trim();
     const store = useSoulStore.getState();
     this.hydrateRoomsFromCache();
+    this.lastRead = '';
     store.prepareRoom(roomId);
+    store.setInputText(this.drafts.get(roomId) || '');
     store.setConnectionState('connecting');
     try {
       this.user = await ensureCurrentProfile();
@@ -99,8 +103,6 @@ export class SoulChat {
       this.bindCommonEvents();
       this.bindRoomEvents();
       store.setConnectionState('connected');
-      // 会话侧栏需要房间列表：进入房间时也静默刷新，失败不影响进房。
-      void this.loadRooms(true);
       await this.joinRoom(roomId);
     } catch (error) {
       if (sessionId !== this.sessionId || this.mode !== 'room' || this.roomId !== roomId) return;
@@ -109,6 +111,9 @@ export class SoulChat {
   }
 
   public destroy(): void {
+    const { inputText, accessState, room } = useSoulStore.getState();
+    if (this.roomId && inputText && accessState === 'granted' && !room?.readOnly) this.drafts.set(this.roomId, inputText);
+    else this.drafts.delete(this.roomId);
     window.clearTimeout(this.pokeTimer);
     this.sessionId += 1;
     this.mode = null;
@@ -133,11 +138,17 @@ export class SoulChat {
     return this.transport.callTransport();
   }
 
-  public async markDirectRead(): Promise<void> {
+  public async markRead(): Promise<void> {
     const store = useSoulStore.getState();
     const last = store.messages.at(-1);
-    if (store.room?.kind !== 'direct' || store.accessState !== 'granted' || !last || document.visibilityState !== 'visible') return;
-    await this.transport.emitWithAck('direct:read', { roomId: this.roomId, messageId: last.id }).catch(() => undefined);
+    if (!store.room || store.accessState !== 'granted' || !last || document.visibilityState !== 'visible') return;
+    if (last.id === this.lastRead || last.roomId !== this.roomId) return;
+    this.lastRead = last.id;
+    try {
+      await this.transport.emitWithAck('direct:read', { roomId: this.roomId, messageId: last.id });
+    } catch {
+      if (this.lastRead === last.id) this.lastRead = '';
+    }
   }
 
   public async loadRooms(silent = false): Promise<void> {
@@ -162,11 +173,12 @@ export class SoulChat {
       name: input.name.trim(),
       description: input.description.trim(),
       tags: [] as string[],
+      hidden: input.hidden,
       isPrivate: input.isPrivate === true,
       passwordEnabled: input.isPrivate !== true && input.passwordEnabled === true,
       password: input.isPrivate === true ? '' : input.password?.trim() || ''
     };
-    if (!normalized.name) throw new Error('请输入星球名');
+    if (!normalized.name) throw new Error('请输入群组名称');
     this.validatePassword(normalized.passwordEnabled, normalized.password);
 
     const room = await this.transport.createRoom(normalized);
@@ -180,11 +192,12 @@ export class SoulChat {
       name: input.name.trim(),
       description: input.description.trim(),
       tags: [] as string[],
+      hidden: input.hidden,
       isPrivate: input.isPrivate === true,
       passwordEnabled: input.isPrivate !== true && input.passwordEnabled === true,
       password: input.isPrivate === true ? '' : input.password?.trim() || ''
     };
-    if (!normalized.name) throw new Error('请输入星球名');
+    if (!normalized.name) throw new Error('请输入群组名称');
     this.validatePassword(normalized.passwordEnabled, normalized.password, true);
     const room = await this.transport.updateRoom(normalized);
     if (this.mode === 'room' && this.roomId === room.id) useSoulStore.getState().setRoom(room);
@@ -200,7 +213,7 @@ export class SoulChat {
 
   public async searchRoom(query: string): Promise<ChatRoom | null> {
     const roomId = query.trim();
-    if (!roomId) throw new Error('请输入星球 ID');
+    if (!roomId) throw new Error('请输入聊天 ID');
     return this.transport.searchRoom(roomId);
   }
 
@@ -218,10 +231,14 @@ export class SoulChat {
     }
   }
 
-  public async requestRoomAccess(): Promise<boolean> {
+  public async requestRoomAccess(note = ''): Promise<boolean> {
     if (!this.roomId) return false;
     try {
-      const result = await this.transport.requestRoomAccess(this.roomId);
+      if (useSoulStore.getState().room?.isPrivate === false) {
+        await this.joinRoom(this.roomId, true);
+        return true;
+      }
+      const result = await this.transport.requestRoomAccess(this.roomId, note);
       this.applyAccessState(result.access);
       return true;
     } catch (error) {
@@ -240,27 +257,27 @@ export class SoulChat {
   }
 
   public getRoomAccessManagement(): Promise<RoomAccessManagement> {
-    if (!this.roomId) return Promise.reject(new Error('星球尚未加载'));
+    if (!this.roomId) return Promise.reject(new Error('聊天尚未加载'));
     return this.transport.getRoomAccessManagement(this.roomId);
   }
 
   public decideRoomAccess(requesterId: string, decision: 'approved' | 'rejected'): Promise<RoomAccessManagement> {
-    if (!this.roomId) return Promise.reject(new Error('星球尚未加载'));
+    if (!this.roomId) return Promise.reject(new Error('聊天尚未加载'));
     return this.transport.decideRoomAccess(this.roomId, requesterId, decision);
   }
 
   public revokeRoomAccess(requesterId: string): Promise<RoomAccessManagement> {
-    if (!this.roomId) return Promise.reject(new Error('星球尚未加载'));
+    if (!this.roomId) return Promise.reject(new Error('聊天尚未加载'));
     return this.transport.revokeRoomAccess(this.roomId, requesterId);
   }
 
   public async updateRoomAnnouncement(text: string): Promise<void> {
-    if (!this.roomId) throw new Error('星球尚未加载');
+    if (!this.roomId) throw new Error('聊天尚未加载');
     useSoulStore.getState().setRoom(await this.transport.updateRoomAnnouncement(this.roomId, text));
   }
 
   public async updateRoomRules(text: string): Promise<void> {
-    if (!this.roomId) throw new Error('星球尚未加载');
+    if (!this.roomId) throw new Error('聊天尚未加载');
     useSoulStore.getState().setRoom(await this.transport.updateRoomRules(this.roomId, text));
   }
 
@@ -281,12 +298,12 @@ export class SoulChat {
   }
 
   public async kickRoomMember(targetUserId: string): Promise<RoomMember[]> {
-    if (!this.roomId) throw new Error('星球尚未加载');
+    if (!this.roomId) throw new Error('聊天尚未加载');
     return (await this.transport.kickRoomMember(this.roomId, targetUserId)).members;
   }
 
   public async rotateRoomInvite(): Promise<string> {
-    if (!this.roomId) throw new Error('星球尚未加载');
+    if (!this.roomId) throw new Error('聊天尚未加载');
     return (await this.transport.rotateRoomInvite(this.roomId)).inviteToken;
   }
 
@@ -352,7 +369,7 @@ export class SoulChat {
     }
     const sessionId = this.sessionId;
     const message = await request();
-    if (sessionId !== this.sessionId) throw new Error('已离开当前星球');
+    if (sessionId !== this.sessionId) throw new Error('已离开当前聊天');
     this.handleIncomingMessage(message);
     return message;
   }
@@ -535,9 +552,6 @@ export class SoulChat {
         if (this.mode === 'list') void this.loadRooms();
         if (this.mode === 'room') void this.rejoinRoom();
       }),
-      this.transport.onRoomsChanged(() => {
-        if (this.mode) void this.loadRooms(true);
-      }),
       this.transport.onPoked((event) => this.handlePoke(event))
     );
   }
@@ -551,7 +565,7 @@ export class SoulChat {
   }
 
   public async shareToMoments(messageIds: string[]): Promise<MomentShareResult> {
-    if (!this.roomId) throw new Error('先进入星球，再投到星河');
+    if (!this.roomId) throw new Error('先进入聊天，再发布到动态');
     const store = useSoulStore.getState();
     if (store.connectionState !== 'connected' || store.accessState !== 'granted') {
       throw new Error('聊天服务正在重连，请稍后再试');
@@ -590,8 +604,8 @@ export class SoulChat {
         const store = useSoulStore.getState();
         store.setMessages([]);
         store.setRoom(null);
-        toast.warning('你已被移出该星球');
-        store.setAccessState('deleted', '你已被移出该星球');
+        toast.warning('你已被移出该聊天');
+        store.setAccessState('deleted', '你已被移出该聊天');
       }),
       this.transport.onRoomAccessRequested((event) => this.handleRoomAccessEvent(event)),
       this.transport.onRoomAccessChanged((event) => this.handleRoomAccessEvent(event)),
@@ -601,14 +615,14 @@ export class SoulChat {
         const store = useSoulStore.getState();
         store.setMessages([]);
         store.setRoom(null);
-        store.setAccessState('deleted', '星球已被创建者删除');
+        store.setAccessState('deleted', '聊天已被创建者删除');
       })
     );
   }
 
-  private async joinRoom(roomId: string): Promise<void> {
+  private async joinRoom(roomId: string, confirm = false): Promise<void> {
     if (!this.user) return;
-    const result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken);
+    const result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken, confirm);
     if (this.mode !== 'room' || this.roomId !== roomId) return;
     this.roomPassword = '';
     const store = useSoulStore.getState();

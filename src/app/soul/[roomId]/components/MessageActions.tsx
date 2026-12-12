@@ -94,9 +94,9 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
   const offline = !connected || !canAccess;
   const publishToMoments = (ids: string[]) => {
     modal.confirm({
-      title: ids.length > 1 ? `把这 ${ids.length} 条投进星河？` : '把这条消息投进星河？',
+      title: ids.length > 1 ? `把这 ${ids.length} 条发布到动态？` : '把这条消息发布到动态？',
       content: '会按聊天里从上到下的顺序公开。图片会带上，文件、语音和投票会写成文字。',
-      okText: '投进星河',
+      okText: '发布到动态',
       cancelText: '再想想',
       onOk: () => soulChat.shareToMoments(ids)
     });
@@ -120,7 +120,7 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
   if (canCopy) commonActions.push({ key: 'copy', icon: <Icon name="copy" />, label: '复制', onClick: () => soulChat.copyMessage(messageId) });
   if (canDownload) commonActions.push({ key: 'download', icon: <Icon name="download" />, label: '下载', onClick: () => soulChat.downloadMessage(messageId) });
   if (canShare) commonActions.push({ key: 'share', icon: <Icon name="share" />, label: '分享', onClick: () => void soulChat.shareMessage(messageId) });
-  commonActions.push({ key: 'moment', icon: <Icon name="heart" />, label: '星河', onClick: () => publishToMoments([messageId]) });
+  commonActions.push({ key: 'moment', icon: <Icon name="heart" />, label: '动态', onClick: () => publishToMoments([messageId]) });
   commonActions.push({ key: 'select', icon: <Icon name="check" />, label: '分享', onClick: () => useSoulStore.getState().startShareSelection(messageId) });
   if (canPin && !game) commonActions.push({ key: 'pin', icon: <Icon name="environment" />, label: pinned ? '取消置顶' : '置顶', disabled: offline, onClick: () => void soulChat.pinMessage(messageId, !pinned) });
   const dangerActions: DropdownItem[] = [];

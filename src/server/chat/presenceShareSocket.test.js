@@ -108,6 +108,9 @@ test('在线的人出现在星球上，轻戳不进消息流，分享按先后�
   const room = await accepted(host, 'rooms:create', { name: '夜谈', description: '', tags: [], isPrivate: false, passwordEnabled: false });
   await accepted(host, 'room:join', { roomId: room.id });
 
+  assert.equal((await accepted(guest, 'rooms:list')).some(item => item.id === room.id), false);
+  await accepted(guest, 'room:join', { roomId: room.id });
+  await accepted(guest, 'room:leave');
   const listed = await accepted(guest, 'rooms:list');
   const preview = listed.find((item) => item.id === room.id);
   assert.equal(preview.onlineCount, 1);

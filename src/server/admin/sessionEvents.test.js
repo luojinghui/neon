@@ -41,7 +41,7 @@ function createFixture(t, { anotherTab = false, storageBlocked = false } = {}) {
       return this;
     }
     emit(event, ...args) {
-      if (event !== 'room:join') return super.emit(event, ...args);
+      if (event !== 'room:join' && event !== 'room:open') return super.emit(event, ...args);
       const [payload, ack] = args;
       try {
         const joined = repository.verifyRoomAccess(payload.roomId, payload.password, { user: visitor, isAdmin: this.authenticatedAdmin });

@@ -1,187 +1,273 @@
 'use client';
 
-import Image from 'next/image';
+import { ContactAvatar } from '@/app/social/ContactAvatar';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
-import { TopBarBack } from '@/components/topbar';
+import { useEffect, useRef, useState } from 'react';
+import { BellOutlined, PushpinOutlined, TeamOutlined } from '@ant-design/icons';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Tabs } from '@/components/ui/tabs';
 import { Dropdown } from '@/components/ui/dropdown';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
-import { soulChat, type ChatRoom } from '../core';
-import { useSoulStore } from '../store';
+import { getProfileAvatar } from '@/app/profile/types';
+import { createProfileHref } from '@/app/profile/navigation';
+import { refreshSocial, useSocialStore, socialAction, openDirect } from '@/app/social/client';
 import { CreateRoomModal } from './CreateRoomModal';
-import { SearchRoomModal } from './SearchRoomModal';
+import { ConversationActions } from './ConversationActions';
 
-const TONES = ['primary', 'info', 'accent', 'success', 'warning'] as const;
+type Group = { id: string; name: string; description: string; joined: boolean; isPrivate: boolean; memberCount: number };
+type Panel = 'create' | 'groups' | 'people';
+const filters = [
+  { key: 'all', label: '全部' },
+  { key: 'direct', label: '单聊' },
+  { key: 'planet', label: '群组' }
+];
 
-function toneOf(room: ChatRoom) {
-  const hash = Array.from(room.id).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return TONES[hash % TONES.length];
+function timestamp(time: number) {
+  const date = new Date(time);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 }
 
-function activityLabel(room: ChatRoom): string {
-  const stamp = Date.parse(room.lastMessageAt || '');
-  if (!Number.isFinite(stamp)) return '';
-  const now = new Date();
-  const time = new Date(stamp);
-  if (now.toDateString() === time.toDateString()) return time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  const days = Math.floor((now.setHours(0, 0, 0, 0) - new Date(stamp).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days === 1) return '昨天';
-  if (days < 7) return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][time.getDay()];
-  return time.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
-}
-
-function RoomAvatar({ room }: { room: ChatRoom }) {
-  const tone = toneOf(room);
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-12 shrink-0 items-center justify-center rounded-full text-title font-semibold"
-      style={{ background: `hsl(var(--${tone}-soft))`, color: `hsl(var(--${tone}))` }}
-    >
-      {Array.from(room.name.trim())[0] || '星'}
-    </span>
-  );
-}
-
-type Props = { activeId: string; className?: string };
-
-export function RoomSidebar({ activeId, className = '' }: Props) {
+export function RoomSidebar({ activeId, className }: { activeId: string; className?: string }) {
   const router = useRouter();
-  const rooms = useSoulStore((state) => state.rooms);
-  const state = useSoulStore((store) => store.roomsState);
-  const error = useSoulStore((store) => store.roomsError);
-  const connected = useSoulStore((store) => store.connectionState === 'connected');
+  const { conversations, favorites, error, ready } = useSocialStore();
   const [query, setQuery] = useState('');
-  const [search, setSearch] = useState(false);
-  const [form, setForm] = useState<ChatRoom | 'new' | null>(null);
-  const [menuId, setMenuId] = useState('');
-  const [deleting, setDeleting] = useState<ChatRoom | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [unread, setUnread] = useState(false);
+  const [panel, setPanel] = useState<Panel>();
+  const [lookup, setLookup] = useState('');
+  const [groups, setGroups] = useState<Group[]>([]);
   const [failure, setFailure] = useState('');
-
-  const visible = useMemo(() => {
-    const keyword = query.trim().toLowerCase();
-    if (!keyword) return rooms;
-    return rooms.filter((room) => `${room.name} ${room.description} ${room.code}`.toLowerCase().includes(keyword));
-  }, [rooms, query]);
-
-  const enter = (room: ChatRoom) => router.push(`/soul/${encodeURIComponent(room.id)}`);
-
-  async function remove() {
-    if (!deleting || busy) return;
-    setBusy(true);
+  const [loading, setLoading] = useState(false);
+  const [selected, select] = useState('');
+  const item = conversations.find((c) => c.id === selected);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pressed = useRef(false);
+  const stop = () => clearTimeout(timer.current);
+  const origin = useRef({ x: 0, y: 0 });
+  useEffect(() => stop, []);
+  const key = query.toLowerCase().trim();
+  const visible = conversations.filter(
+    (c) => (filter === 'all' || c.kind === filter) && (!unread || c.unreadCount) && [c.name, c.code, c.peer?.userId, c.preview].join(' ').toLowerCase().includes(key)
+  );
+  const open = (next: Panel) => {
     setFailure('');
-    try {
-      const id = deleting.id;
-      await soulChat.deleteRoom(id);
-      setDeleting(null);
-      if (id === activeId) router.replace('/soul');
-    } catch (reason) { setFailure(reason instanceof Error ? reason.message : '删除失败，请重试'); }
-    finally { setBusy(false); }
-  }
-
+    setLookup(query);
+    setPanel(next);
+  };
+  useEffect(() => {
+    if (panel !== 'groups' || !ready) return;
+    let active = true;
+    const delay = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const query = lookup.trim().match(/\/soul\/([\w-]+)/)?.[1] || lookup.trim();
+        const result = await socialAction<Group[]>('rooms:discover', { query });
+        if (active) {
+          setGroups(result);
+          setFailure('');
+        }
+      } catch (e) {
+        if (active) setFailure((e as Error).message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(delay);
+    };
+  }, [lookup, panel, ready]);
+  const enter = (id: string) => {
+    setPanel(undefined);
+    router.push('/soul/' + encodeURIComponent(id));
+  };
+  const choices = [
+    { key: 'people', label: '发起聊天', onClick: () => open('people') },
+    { key: 'groups', label: '加入群组', onClick: () => open('groups') },
+    { key: 'create', label: '创建群组', onClick: () => open('create') }
+  ];
   return (
-    <aside className={`min-h-0 w-full shrink-0 flex-col border-border bg-background lg:w-[21rem] lg:border-r xl:w-[23rem] ${className}`} aria-label="星球列表">
+    <aside className={'min-h-0 w-full shrink-0 flex-col border-border bg-background lg:w-[22rem] lg:border-r xl:w-[24rem] ' + className} aria-label="聊天列表">
       <header className="app-header-row flex shrink-0 items-center gap-2 px-3">
-        <TopBarBack />
-        <h1 className="min-w-0 flex-1 truncate text-body-lg font-semibold">星球</h1>
-        <Button size="sm" variant="ghost" iconOnly icon={<Icon name="search" />} disabled={!connected} aria-label="通过代码加入星球" onClick={() => setSearch(true)} />
-        <Button size="sm" variant="ghost" iconOnly icon={<Icon name="plus" />} disabled={!connected} aria-label="创建星球" onClick={() => setForm('new')} />
+        <Link href="/" aria-label="返回首页" className="grid size-9 place-items-center">
+          <Icon name="left" />
+        </Link>
+        <h1 className="flex-1 text-title font-semibold">星河</h1>
         <ProfileShortcut returnTo="/soul" />
         <ThemeToggle />
+        <Dropdown items={choices} placement="bottomRight" aria-label="新建">
+          <Button variant="ghost" iconOnly aria-label="新建聊天或群组" icon={<Icon name="plus" />} />
+        </Dropdown>
       </header>
-
-      <div className="shrink-0 px-3 pb-2">
-        <Input prefix={<Icon name="search" />} allowClear value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索星球" aria-label="筛选星球" />
+      <div className="px-3 pb-2">
+        <Input prefix={<Icon name="search" />} allowClear value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索聊天、用户 ID 或群号" aria-label="搜索聊天" />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <Tabs size="sm" items={filters} activeKey={filter} onChange={setFilter} aria-label="聊天类型" />
+          <Checkbox size="sm" checked={unread} onChange={(e) => setUnread(e.target.checked)}>
+            只看未读
+          </Checkbox>
+        </div>
       </div>
-
-      <Link href="/bottle" className="mx-3 mb-3 flex items-center gap-3 rounded-lg bg-gradient-to-r from-info/10 to-primary-soft px-4 py-2 text-foreground hover:bg-surface-hover">
-        <Image unoptimized src="/bottle.svg" alt="" width={32} height={50} className="rotate-[28deg]" />
-        <span className="flex-1 font-medium">漂流瓶<span className="block text-caption text-foreground-secondary">向陌生人寄一封匿名信</span></span>
-        <Icon name="right" />
-      </Link>
-      <nav className="chat-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="星球会话">
-        {error && state !== 'ready' && (
-          <div role="status" className="flex items-center gap-3 px-2 py-4 text-body text-foreground-secondary">
-            {error}<Button size="sm" onClick={() => void soulChat.initList()}>重试</Button>
-          </div>
-        )}
-        {(state === 'idle' || state === 'loading') && rooms.length === 0 && !error && (
-          <ul aria-hidden="true" className="grid gap-1">
-            {[0, 1, 2, 3, 4].map((index) => (
-              <li key={index} className="flex items-center gap-3 rounded-lg px-2 py-2">
-                <span className="size-12 shrink-0 animate-pulse rounded-full bg-surface-hover" />
-                <span className="grid flex-1 gap-2"><span className="h-3 w-1/2 animate-pulse rounded bg-surface-hover" /><span className="h-3 w-3/4 animate-pulse rounded bg-surface-hover" /></span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {state === 'ready' && visible.length === 0 && (
-          <p className="px-3 py-8 text-center text-body text-foreground-secondary">
-            {query ? '没有匹配的星球' : '还没有星球，点右上角创建一个吧。'}
+      <nav className="chat-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="会话">
+        {error && (
+          <p role="alert">
+            {error} <Button onClick={() => void refreshSocial()}>重试</Button>
           </p>
         )}
-        <ul className="grid gap-0.5">
-          {visible.map((room) => {
-            const active = room.id === activeId;
-            const time = activityLabel(room);
-            const online = room.onlineCount || 0;
-            return (
-              <li key={room.id} className="group relative">
-                <Link
-                  href={`/soul/${encodeURIComponent(room.id)}`}
-                  prefetch={false}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 rounded-lg px-2 py-2 transition-colors ${active ? 'bg-primary-soft' : 'hover:bg-surface-hover'}`}
-                >
-                  <RoomAvatar room={room} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-body font-medium text-foreground">{room.name}</span>
-                      {room.isPrivate && <Icon name="lock" size="sm" label="私密" className="shrink-0 text-foreground-muted" />}
-                      {time && <time className="ml-auto shrink-0 text-caption text-foreground-muted">{time}</time>}
+        {!ready && !error && <p className="p-4 text-foreground-muted">正在连接…</p>}
+        {visible.map((c) => (
+          <div
+            key={c.id}
+            className={'group flex items-center rounded-lg ' + (activeId === c.id ? 'bg-sidebar-active' : 'hover:bg-surface-hover')}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              select(c.id);
+            }}
+          >
+            <Link
+              href={'/soul/' + c.id}
+              prefetch={false}
+              aria-current={activeId === c.id ? 'page' : undefined}
+              onPointerDown={(e) => {
+                pressed.current = false;
+                origin.current = { x: e.clientX, y: e.clientY };
+                if (e.pointerType === 'touch')
+                  timer.current = setTimeout(() => {
+                    pressed.current = true;
+                    select(c.id);
+                  }, 550);
+              }}
+              onPointerUp={stop}
+              onPointerCancel={stop}
+              onPointerMove={(e) => {
+                if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 10) stop();
+              }}
+              onClick={(e) => {
+                if (pressed.current) e.preventDefault();
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3"
+            >
+              {c.peer ? (
+                <ContactAvatar name={c.name} src={getProfileAvatar(c.peer)} size={48} />
+              ) : (
+                <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary-soft text-title font-semibold text-primary">{Array.from(c.name)[0]}</span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  {!c.peer && <TeamOutlined aria-label="群组" />}
+                  <span className="truncate font-semibold">{c.name}</span>
+                  {c.pinned && <PushpinOutlined aria-label="已置顶" />}
+                  {c.muted && (
+                    <span className="text-caption text-foreground-muted">
+                      <BellOutlined />
+                      静音
                     </span>
-                    <span className="mt-0.5 flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-caption text-foreground-secondary">{room.description || (room.isPrivate ? '私密星球' : '公共星球')}</span>
-                      {room.isOwner && room.pendingRequestCount > 0 && (
-                        <span className="shrink-0 rounded-full bg-primary px-1.5 text-caption text-primary-foreground" aria-label={`${room.pendingRequestCount} 条加入申请`}>{room.pendingRequestCount}</span>
-                      )}
-                      {online > 0 && <span className="flex shrink-0 items-center gap-1 text-caption text-success"><span className="size-1.5 rounded-full bg-success" aria-hidden="true" />{online}</span>}
+                  )}
+                  <time className="ml-auto shrink-0 text-caption text-foreground-muted">{timestamp(c.time)}</time>
+                </span>
+                <span className="mt-1 flex items-center gap-2">
+                  <span className="flex-1 truncate text-body text-foreground-secondary">{c.preview || '开始聊天吧'}</span>
+                  {c.unreadCount > 0 && (
+                    <span className={'rounded-full px-2 text-caption ' + (c.muted ? 'bg-surface-active text-foreground-secondary' : 'bg-primary text-primary-foreground')}>
+                      {c.unreadCount}
                     </span>
-                  </span>
-                </Link>
-                {room.isOwner && (
-                  <div className="absolute right-2 top-1/2 hidden -translate-y-1/2 group-focus-within:block group-hover:block">
-                    <Dropdown placement="bottomRight" open={menuId === room.id} onOpenChange={(open) => setMenuId(open ? room.id : '')} aria-label="星球管理" items={[
-                      { key: 'edit', icon: <Icon name="edit" />, label: '编辑星球', onClick: () => setForm(room) },
-                      { key: 'delete', icon: <Icon name="trash" />, label: '删除星球', danger: true, onClick: () => { setFailure(''); setDeleting(room); } }
-                    ]}>
-                      <Button size="sm" variant="outline" iconOnly icon={<Icon name="more" />} aria-label={`管理星球：${room.name}`} aria-expanded={menuId === room.id} />
-                    </Dropdown>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  )}
+                </span>
+              </span>
+            </Link>
+            <Button iconOnly variant="ghost" size="sm" aria-label={c.name + '的聊天操作'} onClick={() => select(c.id)} icon={<Icon name="more" />} />
+          </div>
+        ))}
+        {ready && !visible.length && <p className="px-3 pt-10 text-center text-foreground-secondary">{key ? '没有匹配的聊天' : unread ? '暂无未读' : '还没有聊天'}</p>}
+        {(key || !visible.length) && ready && (
+          <div className="my-4 flex justify-center gap-2">
+            <Button size="sm" onClick={() => open('people')}>
+              找人聊天
+            </Button>
+            <Button size="sm" onClick={() => open('groups')}>
+              加入群组
+            </Button>
+          </div>
+        )}
       </nav>
-
-      <CreateRoomModal open={form !== null} room={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(room) => { setForm(null); if (form === 'new') enter(room); }} />
-      <SearchRoomModal open={search} onClose={() => setSearch(false)} onJoin={enter} />
-      <Modal title="删除星球" open={Boolean(deleting)} onCancel={() => { if (!busy) setDeleting(null); }} footer={null} width={420}>
-        <p className="text-body text-foreground-secondary">确定删除“{deleting?.name}”吗？星球和全部聊天记录都会被永久移除。</p>
-        {failure && <p role="alert" className="mt-2 text-body text-danger">{failure}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button disabled={busy} onClick={() => setDeleting(null)}>取消</Button>
-          <Button variant="primary" loading={busy} onClick={remove}>确认删除</Button>
-        </div>
-      </Modal>
+      {item && (
+        <Modal open title={item.name} footer={null} onCancel={() => select('')}>
+          <ConversationActions id={item.id} name={item.name} owner={item.owner} direct={!!item.peer} active={activeId === item.id} close={() => select('')} menu />
+        </Modal>
+      )}
+      <CreateRoomModal open={panel === 'create'} onClose={() => setPanel(undefined)} onSaved={(room) => enter(room.id)} />
+      {panel && panel !== 'create' && (
+        <Modal open title={panel === 'people' ? '发起聊天' : '加入群组'} footer={null} onCancel={() => setPanel(undefined)}>
+          <Input
+            autoFocus
+            allowClear
+            value={lookup}
+            onChange={(e) => setLookup(e.target.value)}
+            aria-label="查找"
+            placeholder={panel === 'people' ? '联系人或用户 ID' : '群名、群号或邀请链接'}
+          />
+          {failure && (
+            <p className="my-2 text-danger" role="alert">
+              {failure}
+            </p>
+          )}
+          <div className="mt-3 grid max-h-[55dvh] gap-2 overflow-auto">
+            {panel === 'groups' ? (
+              <>
+                {loading && <p role="status">正在查找…</p>}
+                {!loading && !groups.length && <p>未找到群组</p>}
+                {groups.map((g) => (
+                  <Button key={g.id} variant="ghost" align="start" onClick={() => enter(g.id)}>
+                    <span className="truncate">{g.name}</span>
+                    <span className="text-caption text-foreground-muted">
+                      {g.memberCount} 人 · {g.joined ? '打开聊天' : g.isPrivate ? '申请加入' : '直接加入'}
+                    </span>
+                  </Button>
+                ))}
+              </>
+            ) : (
+              <>
+                {lookup.trim() && (
+                  <Link href={createProfileHref(lookup.trim(), { returnTo: '/soul' })} className="break-all p-2 text-primary" onClick={() => setPanel(undefined)}>
+                    查找用户 @{lookup.trim()}
+                  </Link>
+                )}
+                {favorites
+                  .filter((f) => (f.name + ' ' + f.userId).toLowerCase().includes(lookup.trim().toLowerCase()))
+                  .map((f) => (
+                    <Button
+                      key={f.publicKey}
+                      align="start"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          const url = await openDirect(f.publicKey);
+                          setPanel(undefined);
+                          router.push(url);
+                        } catch (e) {
+                          setFailure((e as Error).message);
+                        }
+                      }}
+                    >
+                      {f.name} · @{f.userId}
+                    </Button>
+                  ))}
+                <Link href="/bottle" className="p-2 text-primary">
+                  漂流瓶 · 认识新朋友
+                </Link>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
     </aside>
   );
 }

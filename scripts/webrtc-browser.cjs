@@ -96,20 +96,24 @@ async function waitFor(check, label, timeout = 30000) {
         };
       }, { portrait, permissions });
       await page.goto(`${url}/soul/soul-harbor`);
+      await page.getByRole('dialog').getByText('加入群组', { exact: true }).click();
       await waitFor(() => page.getByRole('button', { name: '语音通话', exact: true }).isEnabled(), 'room join');
       assert.equal(await page.evaluate(() => window.__captures.length), 0, 'room arrival must not capture devices');
       return page;
     }
     if (process.env.WEBRTC_TOGETHER_ONLY) {
       const desktop = await participant();
-      for (const id of ['starlight-camp', 'soul-harbor']) {
-        await desktop.locator('nav a[href="/soul/' + id + '"]').click();
-        await desktop.waitForURL('**/soul/' + id);
-        await desktop.getByText(id === 'soul-harbor' ? '欢迎来坐坐' : '先把点子放下', { exact: false }).first().waitFor({ timeout: 6000 });
-        assert.deepEqual(errors, []);
-      }
-      console.log('PASS switch between joined rooms');
-      await require('./together-browser.cjs')(desktop, () => participant(true), output, waitFor);
+      const mobile = await participant(true);
+      for (const page of [desktop, mobile]) assert.equal(await page.getByRole('button',{name:'一起',exact:true}).count(),0);
+      const userId = await mobile.evaluate(() => JSON.parse(localStorage.getItem('neon:browser-identity:v1')).userId);
+      await desktop.goto(url + '/profile/' + userId);
+      await desktop.getByText('发消息',{exact:true}).click();
+      await desktop.getByRole('button',{name:'一起',exact:true}).waitFor();
+      await require('./together-browser.cjs')(desktop, async () => {
+        await mobile.goto(desktop.url());
+        await mobile.getByRole('button',{name:'一起',exact:true}).waitFor();
+        return mobile;
+      }, output, waitFor);
       assert.deepEqual(errors, []); return;
     }
     if (process.env.WEBRTC_CLIPBOARD_ONLY) {

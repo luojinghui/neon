@@ -40,6 +40,7 @@ export type AdminRoomItem = {
   attachmentBytes: number;
   pendingRequestCount: number;
   authorizedMemberCount: number;
+  hidden: boolean;
   isPrivate: boolean;
   hasPassword: boolean;
   isFixed: boolean;

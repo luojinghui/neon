@@ -27,12 +27,12 @@ export function ShareMomentDialog() {
   };
 
   return (
-    <Modal title="已投进星河" open onCancel={() => { setNote(''); useSoulStore.getState().setMomentShare(null); }} footer={null} centered destroyOnHidden width={440}>
+    <Modal title="已发布到动态" open onCancel={() => { setNote(''); useSoulStore.getState().setMomentShare(null); }} footer={null} centered destroyOnHidden width={440}>
       <p className="text-body text-foreground-secondary">这段聊天已按原来的先后顺序公开。</p>
       <Input className="mt-3" readOnly value={url} aria-label="星语分享链接" onFocus={(event) => event.currentTarget.select()} />
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" type="button" onClick={() => void copy()}>复制链接</Button>
-        <Link href={detailHref} className={buttonClassName({ variant: 'outline' })}>去星河看看</Link>
+        <Link href={detailHref} className={buttonClassName({ variant: 'outline' })}>去动态看看</Link>
       </div>
       {note && <p className="mt-2 text-caption text-foreground-muted" role="status">{note}</p>}
     </Modal>

@@ -33,9 +33,9 @@ $ pnpm build
 
 - 音视频模块、交互、TURN 部署和设备验收见 [星球音视频通话](docs/planet-calls.md)。
 
-## 私信与内容管理
+## 星河聊天与个人中心
 
-- 私信、好友收藏、未读提醒和后台心迹/分享链接管理见 [功能与数据说明](docs/direct-messages.md)。
+- [产品设计](docs/unified-chat-design.md) · [聊天、联系人与通知](docs/direct-messages.md) · [一起](docs/together.md)。
 
 ## MCP
 

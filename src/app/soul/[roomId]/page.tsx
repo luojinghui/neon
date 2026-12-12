@@ -6,14 +6,14 @@ import { useEffect, useState } from 'react';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { Badge } from '@/components/ui/display';
 
-import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useParams, useRouter } from 'next/navigation';
 import { TopBar, TopBarBack } from '@/components/topbar';
 import { Card } from '@/components/ui/card';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
-import { createProfileHref } from '@/app/profile/navigation';
+
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
-import { ContactActions } from '@/app/social/ContactActions';
+
 import { soulChat } from '../core';
 import { useSoulStore } from '../store';
 import { MessageList } from './components/MessageList';
@@ -42,7 +42,14 @@ function ChatRoomPage() {
   const [roomInfoOpen, setRoomInfoOpen] = useState(false);
   const pokeNotice = useSoulStore((state) => state.pokeNotice);
   const atmosphere = useAtmosphere();
-  const direct = room?.kind === 'direct' || params.roomId.startsWith('dm-');
+  const direct = room?.kind === 'direct';
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('details')) {
+      setRoomInfoOpen(true);
+      window.history.replaceState(window.history.state,'',window.location.pathname);
+    }
+  },[searchParams]);
 
   useEffect(() => {
     const inviteToken = new URLSearchParams(window.location.search).get('invite') || '';
@@ -54,11 +61,11 @@ function ChatRoomPage() {
   }, [params.roomId]);
 
   useEffect(() => {
-    if (accessState === 'deleted') router.replace(direct ? '/profile' : '/soul');
+    if (accessState === 'deleted') router.replace('/soul');
   }, [accessState, router, direct]);
 
   return (
-    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!direct && connected && accessState === 'granted'}>
+    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.readOnly && connected && accessState === 'granted'}>
     <div
       className="soul-page soul-room-page flex h-full min-w-0 flex-1 select-none flex-col"
       data-period={atmosphere.period}
@@ -69,12 +76,12 @@ function ChatRoomPage() {
     >
       <TopBar
         middle={
-          direct ? <div className="flex min-w-0 flex-col items-center"><span className="truncate text-sm font-medium">{roomName || '私信'}</span><span className="text-caption text-foreground-muted">一对一 · {atmosphere.periodLabel}</span></div> : <Button variant="ghost"
+          <Button variant="ghost"
               type="button"
               onClick={() => setRoomInfoOpen(true)}
               disabled={!room || accessState !== 'granted'}
               className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 px-2 py-1 text-base font-medium"
-              aria-label={`查看${roomName || '星球'}信息`}
+              aria-label={`查看${roomName || '聊天'}信息`}
             >
               <span className="flex min-w-0 flex-col items-center leading-tight"><span className="truncate">{roomName || '加载中...'}</span><span className="text-caption font-normal text-foreground-muted">{atmosphere.periodLabel}</span></span>
               <Badge dot={Boolean(room?.pendingRequestCount)} offset={[2, -2]}>
@@ -90,34 +97,35 @@ function ChatRoomPage() {
         }
         leading={
           <TopBarBack
-            href={direct ? '/profile?section=messages' : '/soul'}
-            label={direct ? '个人中心' : '星球列表'}
-            className={direct ? undefined : 'lg:hidden'}
+            href="/soul"
+            label="聊天列表"
+            className="lg:hidden"
           />
         }
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Together key={params.roomId} roomId={params.roomId} connected={connected && accessState === 'granted'}>
+        <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.readOnly && connected && accessState === 'granted'}>
           {accessState === 'granted' && <RoomNoticeBars />}
-          {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入星球…</div> : <div className="flex-1" />}
+          {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入聊天…</div> : <div className="flex-1" />}
 
           {accessState === 'granted' && (
             <div className="app-content-width shrink-0 pb-3 pt-2">
-              {direct && room?.peer ? <div className="flex flex-wrap items-center justify-between gap-2"><Link className="text-xs text-primary" href={createProfileHref(room.peer.userId, { publicKey: room.peer.publicKey, returnTo: `/soul/${params.roomId}` })}>查看对方主页</Link><ContactActions contact={room.peer} showMessage={false} /></div> : <RoomCallNotice />}
+              {room?.readOnly ? <p className="py-3 text-center text-foreground-muted">当前无法向对方发送消息</p> : <>
+              <RoomCallNotice />
               <RoomGameHost roomId={params.roomId} />
               {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}
               <Card as="div" padding="sm" bodyWrap={false}>
                 <ChatInput />
                 <ChatToolbar />
-              </Card>
+              </Card></>}
             </div>
           )}
         </Together>
       </div>
 
-      <RoomAccessModal onBack={() => router.replace(direct ? '/profile' : '/soul')} />
-      {!direct && accessState === 'granted' && <RoomInfoModal room={room} open={roomInfoOpen} onClose={() => setRoomInfoOpen(false)} />}
+      <RoomAccessModal onBack={() => router.replace('/soul')} />
+      {accessState === 'granted' && <RoomInfoModal room={room} open={roomInfoOpen} onClose={() => setRoomInfoOpen(false)} />}
       <ShareMomentDialog />
     </div>
     </RoomCallProvider>

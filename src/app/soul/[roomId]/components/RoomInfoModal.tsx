@@ -1,8 +1,11 @@
 'use client';
 
-import { Input } from '@/components/ui/input';
+import { ConversationActions } from '../../components/ConversationActions';
+import { CreateRoomModal } from '../../components/CreateRoomModal';
+import { ContactActions } from '@/app/social/ContactActions';
 
 import { Button } from '@/components/ui/button';
+import { createProfileHref } from '@/app/profile/navigation';
 import Link from 'next/link';
 import { buttonClassName } from '@/components/ui/button-styles';
 import {
@@ -62,6 +65,7 @@ function Applicant({ record, actions }: { record: RoomAccessRecord; actions?: Re
       )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5"><span className="truncate text-sm font-medium text-foreground">{record.requesterName}</span>{status}</div>
+        {record.note && <p className="break-words text-body">{record.note}</p>}
         <div className="mt-0.5 truncate text-xs text-foreground-muted">@{record.requesterUserId} · 申请 {record.attemptCount} 次 · {formatDateTime(record.updatedAt)}</div>
       </div>
       {actions && <div className="flex shrink-0 gap-1.5">{actions}</div>}
@@ -76,11 +80,7 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
   const [managementLoading, setManagementLoading] = useState(false);
   const [managementError, setManagementError] = useState('');
   const [actingId, setActingId] = useState('');
-  const [passwordEditing, setPasswordEditing] = useState(false);
-  const [password, setPassword] = useState('');
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordError, setPasswordError] = useState('');
-  const [passwordNotice, setPasswordNotice] = useState('');
+  const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState('overview');
 
   const loadManagement = useCallback(async () => {
@@ -106,58 +106,21 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
   }, [loadManagement, open, room?.id, room?.pendingRequestCount]);
 
   useEffect(() => {
-    setPasswordEditing(false);
-    setPassword('');
-    setPasswordError('');
-    setPasswordNotice('');
     setTab('overview');
   }, [open, room?.id]);
-
-  const savePassword = async (enabled: boolean) => {
-    if (!room?.isCreator || room.isPrivate || passwordSaving) return;
-    if (enabled && !/^[A-Za-z0-9]{2,4}$/.test(password)) {
-      setPasswordError('请输入 2-4 位数字或字母');
-      return;
-    }
-    setPasswordSaving(true);
-    setPasswordError('');
-    setPasswordNotice('');
-    try {
-      await soulChat.updateRoom({
-        roomId: room.id,
-        name: room.name,
-        description: room.description,
-        isPrivate: room.isPrivate,
-        passwordEnabled: enabled,
-        password: enabled ? password : ''
-      });
-      setPasswordEditing(false);
-      setPassword('');
-      setPasswordNotice(enabled ? '密码已保存，其他用户下次进入时需验证新密码。' : '密码已撤销，其他用户可直接进入。');
-    } catch (error) {
-      setPasswordError(error instanceof Error ? error.message : '密码设置失败，请重试');
-    } finally {
-      setPasswordSaving(false);
-    }
-  };
 
   const buildShareUrl = () => {
     if (!room) return '';
     const url = new URL(`/soul/${encodeURIComponent(room.id)}`, window.location.origin);
-    if (room.isPrivate && room.isCreator && management?.inviteToken) url.searchParams.set('invite', management.inviteToken);
     return url.href;
   };
 
   const handleShare = async () => {
     if (!room) return;
-    if (room.isPrivate && room.isCreator && !management?.inviteToken) {
-      setShareState('error');
-      return;
-    }
     const url = buildShareUrl();
     try {
       if (navigator.share) {
-        await navigator.share({ title: room.name, text: room.description || `邀请你加入星球“${room.name}”`, url });
+        await navigator.share({ title: room.name, text: room.description || `邀请你加入群组“${room.name}”`, url });
         setShareState('shared');
       } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
@@ -175,17 +138,6 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
     if (!room || !navigator.clipboard?.writeText) return;
     await navigator.clipboard.writeText(room.code);
     setIdCopied(true);
-  };
-
-  const rotateInvite = async () => {
-    setManagementError('');
-    try {
-      const inviteToken = await soulChat.rotateRoomInvite();
-      setManagement((current) => current ? { ...current, inviteToken } : current);
-      setShareState('idle');
-    } catch (error) {
-      setManagementError(error instanceof Error ? error.message : '重新生成邀请链接失败');
-    }
   };
 
   const decide = async (record: RoomAccessRecord, decision: 'approved' | 'rejected') => {
@@ -212,6 +164,11 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
     }
   };
 
+  if (room?.kind === 'direct' && room.peer) return <Modal open={open} title={room.peer.name} footer={null} onCancel={onClose}>
+    <Link className="text-primary" href={createProfileHref(room.peer.userId, {publicKey:room.peer.publicKey, returnTo:'/soul/'+room.id})}>查看个人主页 · @{room.peer.userId}</Link>
+    <ContactActions contact={room.peer} showMessage={false}/>
+    <ConversationActions id={room.id} name={room.name} direct owner={false} active close={onClose}/>
+  </Modal>;
   const manageable = room?.isCreator === true;
   const tabs = room ? [
     { key: 'overview', label: '概览' },
@@ -228,77 +185,28 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-base font-semibold text-foreground">{room.name}</h2>
               <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} title="复制 ID" className="mt-0.5">
-                {room.code} · {room.isPrivate ? '私密' : room.hasPassword ? '公开 · 需密码' : '公开'}
+                {room.code} · {room.hidden ? '仅链接或群号' : '公开可搜'} · {room.isPrivate ? '申请加入' : '直接加入'}
                 {idCopied ? <CheckOutlined /> : <CopyOutlined />}
               </Button>
             </div>
           </header>
 
-          <Tabs className="mt-4" size="sm" block items={tabs} activeKey={tab} onChange={setTab} aria-label="星球信息分类" />
+          <Tabs className="mt-4" size="sm" block items={tabs} activeKey={tab} onChange={setTab} aria-label="群组信息分类" />
 
           <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
             {tab === 'overview' && (
               <>
                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary">{room.description || '暂无简介'}</p>
                 <p className="mt-2 text-xs text-foreground-muted">创建人 {room.owner.name} · {formatCreatedAt(room.createdAt)}</p>
+                <ConversationActions id={room.id} name={room.name} direct={false} owner={room.isCreator} active close={onClose}/>
                 <RoomNoticeSection room={room} />
               </>
             )}
             {tab === 'members' && <RoomMembersSection room={room} open={open} />}
             {tab === 'manage' && manageable && (
               <>
-          {!room.isPrivate && room.isCreator && (
-            <section>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">管理进入密码</h3>
-                  <p className="mt-1 text-xs text-foreground-muted">创建者和超管无需密码；修改密码后，其他用户需重新验证。</p>
-                </div>
-                {!passwordEditing && (
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="ghost"
-                      type="button"
-                      disabled={passwordSaving}
-                      onClick={() => { setPasswordEditing(true); setPassword(''); setPasswordError(''); setPasswordNotice(''); }}
-                      className="px-3 py-1.5 text-xs font-medium"
-                    >
-                      {room.hasPassword ? '修改密码' : '设置密码'}
-                    </Button>
-                    {room.hasPassword && (
-                      <Popconfirm title="撤销进入密码？" description="撤销后，其他用户可直接进入该公开星球。" okText="撤销密码" cancelText="取消" okButtonProps={{ loading: passwordSaving }} onConfirm={() => savePassword(false)}>
-                        <Button size="sm" variant="ghost" type="button" disabled={passwordSaving} className="px-3 py-1.5 text-xs font-medium">撤销密码</Button>
-                      </Popconfirm>
-                    )}
-                  </div>
-                )}
-              </div>
-              {passwordEditing && (
-                <form className="mt-4" onSubmit={(event) => { event.preventDefault(); void savePassword(true); }}>
-                  <label htmlFor="room-info-password" className="mb-1.5 block text-sm font-medium text-foreground">{room.hasPassword ? '新密码' : '进入密码'}</label>
-                  <div className="flex flex-wrap gap-2">
-                    <Input
-                      id="room-info-password"
-                      type="password"
-                      value={password}
-                      minLength={2}
-                      maxLength={4}
-                      required
-                      autoComplete="new-password"
-                      disabled={passwordSaving}
-                      onChange={(event) => setPassword(event.target.value.replace(/[^A-Za-z0-9]/g, ''))}
-                      placeholder="输入 2-4 位数字或字母"
-                      className="min-w-0 flex-1"
-                    />
-                    <Button variant="primary" type="submit" disabled={passwordSaving || !/^[A-Za-z0-9]{2,4}$/.test(password)} className="px-4 py-2 text-sm font-medium">{passwordSaving ? '保存中...' : '保存密码'}</Button>
-                    <Button variant="ghost" type="button" disabled={passwordSaving} onClick={() => { setPasswordEditing(false); setPassword(''); setPasswordError(''); }} className="px-3 py-2 text-sm font-medium">取消</Button>
-                  </div>
-                </form>
-              )}
-              {passwordError && <p role="alert" className="mt-3 text-xs text-danger">{passwordError}</p>}
-              {passwordNotice && <p role="status" className="mt-3 text-xs text-success">{passwordNotice}</p>}
-            </section>
-          )}
-
+          <Button onClick={()=>setEditing(true)}>编辑群组</Button>
+          <CreateRoomModal open={editing} room={room} onClose={()=>setEditing(false)} onSaved={()=>setEditing(false)} />
           {room.isPrivate && room.isCreator && (
             <section className="mt-6 border-t border-border pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -313,7 +221,6 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
                   <div className="mt-4"><div className="mb-2 text-xs font-medium text-foreground-muted">已授权成员</div><div className="grid gap-2">
                     {management?.members.length ? management.members.map((record) => <Applicant key={record.id} record={record} actions={<Popconfirm title="删除该成员的访问权限？" description="如果对方正在聊天室，将被立即移出。" okText="删除授权" cancelText="取消" onConfirm={() => void revoke(record)}><Button size="sm" aria-label="删除授权" variant="ghost" iconOnly type="button" disabled={actingId === record.id} className="inline-flex h-8 w-8 items-center justify-center" title="删除授权"><UserDeleteOutlined /></Button></Popconfirm>} />) : <div className="rounded-md bg-surface-inset px-3 py-5 text-center text-sm text-foreground-muted">暂无已授权成员</div>}
                   </div></div>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-inset px-3 py-2.5"><div><div className="text-sm font-medium text-foreground">免审邀请链接</div><div className="mt-0.5 text-xs text-foreground-muted">重新生成后，原链接立即失效。</div></div><Popconfirm title="重新生成邀请链接？" description="原链接将立即失效，已授权成员不受影响。" okText="重新生成" cancelText="取消" onConfirm={() => void rotateInvite()}><Button size="sm" variant="outline" type="button" className="px-3 py-1.5 text-xs font-medium">重新生成</Button></Popconfirm></div>
                 </>
               )}
               {managementError && <p className="mt-3 text-xs text-danger">{managementError}</p>}
@@ -326,7 +233,7 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
 
           {shareState === 'error' && <p className="mt-2 text-xs text-danger">分享失败，请稍后重试。</p>}
           <footer className="mt-4 flex justify-end border-t border-border pt-3">
-            <Button variant="primary" type="button" disabled={room.isPrivate && room.isCreator && !management?.inviteToken} onClick={() => void handleShare()} className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"><ShareAltOutlined />{shareState === 'shared' ? '已分享' : shareState === 'copied' ? '链接已复制' : room.isPrivate && room.isCreator ? '分享免审链接' : '分享星球'}</Button>
+            <Button variant="primary" type="button" onClick={() => void handleShare()} className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"><ShareAltOutlined />{shareState === 'shared' ? '已分享' : shareState === 'copied' ? '链接已复制' : '分享群组'}</Button>
           </footer>
         </div>
       )}

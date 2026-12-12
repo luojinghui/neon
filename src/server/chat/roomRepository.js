@@ -247,7 +247,7 @@ class RoomRepository {
   }
 
   listRooms(user, options = {}) {
-    return this.sortRooms([...this.rooms.values()].filter((room) => room.kind !== 'direct' && this.canViewRoom(room, user, options.isAdmin === true)));
+    return this.sortRooms([...this.rooms.values()].filter((room) => room.kind !== 'direct' && this.canViewRoom(room, user, options.isAdmin === true) && (!room.hidden || options.isAdmin || this.isMember(room, user))));
   }
 
   sortRooms(rooms) {
@@ -260,14 +260,14 @@ class RoomRepository {
   }
 
   requirePlanetRoom(room) {
-    if (room.kind === 'direct') throw new RoomRepositoryError('私信仅限固定两人，不支持成员、邀请或星球管理', 'DIRECT_MANAGEMENT_FORBIDDEN');
+    if (room.kind === 'direct') throw new RoomRepositoryError('单聊仅限固定两人，不支持成员、邀请或星球管理', 'DIRECT_MANAGEMENT_FORBIDDEN');
     return room;
   }
 
   requireDirectParticipant(roomId, user) {
     const room = this.getRoomOrThrow(roomId);
     if (room.kind !== 'direct' || !room.participantKeys.includes(user?.publicKey)) {
-      throw new RoomRepositoryError('无权访问此私信', 'DIRECT_FORBIDDEN');
+      throw new RoomRepositoryError('无权访问此单聊', 'DIRECT_FORBIDDEN');
     }
     return room;
   }
@@ -279,8 +279,8 @@ class RoomRepository {
 
   requireContact(user, publicKey) {
     const profile = typeof publicKey === 'string' ? this.resolveProfile?.({ publicKey }) : null;
-    if (!profile || profile.isSystem) throw new RoomRepositoryError('该用户无法接收私信或收藏', 'CONTACT_NOT_FOUND');
-    if (profile.publicKey === user.publicKey) throw new RoomRepositoryError('不能给自己发送私信或收藏自己', 'CONTACT_SELF');
+    if (!profile || profile.isSystem) throw new RoomRepositoryError('该用户无法接收单聊或收藏', 'CONTACT_NOT_FOUND');
+    if (profile.publicKey === user.publicKey) throw new RoomRepositoryError('不能给自己发送单聊或收藏自己', 'CONTACT_SELF');
     return profile;
   }
 
@@ -288,10 +288,11 @@ class RoomRepository {
     const target = this.requireContact(user, publicKey);
     const keys = [user.publicKey, target.publicKey].sort();
     const existing = [...this.rooms.values()].find((room) => room.kind === 'direct' && room.participantKeys.every((key, index) => key === keys[index]));
+    if (existing?.removed?.length) throw new Error('当前无法向对方发送消息');
     if (existing) return existing;
     const room = {
       id: `dm-${randomUUID()}`, code: this.generateRoomCode(), kind: 'direct',
-      name: '私信', description: '', tags: [], isPrivate: true, isFixed: false,
+      name: '单聊', description: '', tags: [], isPrivate: true, isFixed: false,
       ownerId: user.id, participantKeys: keys, readCursors: {},
       createdAt: new Date().toISOString(), lastMessageAt: null
     };
@@ -317,8 +318,124 @@ class RoomRepository {
       });
   }
 
-  markDirectRead(roomId, user, messageId) {
+  isMember(room, user) {
+    if (!user || !room) return false;
+    if (room.kind === 'direct') return room.participantKeys.includes(user.publicKey);
+    return room.ownerId === user.id || (room.isPrivate ? this.hasApprovedAccess(room.id, user.id) : room.joinedKeys?.includes(user.publicKey));
+  }
+
+  relationship(a, b) {
+    return [...this.rooms.values()].find(r => r.kind === 'direct' && r.participantKeys.includes(a) && r.participantKeys.includes(b));
+  }
+
+  blocked(a, b) {
+    return Boolean(this.relationship(a, b)?.removed?.length);
+  }
+
+  changeContact(user, roomId, remove) {
     const room = this.requireDirectParticipant(roomId, user);
+    const key = user.publicKey;
+    const peer = room.participantKeys.find(k => k !== key);
+    const removed = new Set(room.removed);
+    if (remove) {
+      removed.add(key);
+      this.favorites.get(key)?.delete(peer);
+      if (room.preferences) delete room.preferences[key];
+      room.readCursors = { ...room.readCursors, [key]: this.messages.get(roomId)?.at(-1)?.timestamp || 0 };
+    } else {
+      removed.delete(key);
+    }
+    room.removed = [...removed];
+    this.persist();
+    return room;
+  }
+
+  setPreferences(room, user, input) {
+    if (!this.isMember(room, user) || room.removed?.includes(user.publicKey)) throw new Error('会话不可用');
+    const preferences = room.preferences ||= {};
+    const current = preferences[user.publicKey] ||= {};
+    for (const field of ['muted', 'pinned']) {
+      if (typeof input[field] === 'boolean') current[field] = input[field];
+    }
+    this.persist();
+  }
+
+  conversationList(user) {
+    const conversations = [], relationships = [];
+    for (const room of this.rooms.values()) {
+      if (!this.isMember(room, user)) continue;
+      const key = user.publicKey;
+      const direct = room.kind === 'direct';
+      const peer = direct ? this.publicPerson(room.participantKeys.find(k => k !== key)) : null;
+      const messages = this.messages.get(room.id) || [];
+      const last = messages.at(-1);
+      if (direct && room.removed?.length && peer) {
+        relationships.push({ roomId: room.id, peer, removedByMe: room.removed.includes(key) });
+      }
+      if (direct ? !peer || room.removed?.includes(key) || !last : !this.canPostToRoom(room, user)) continue;
+      const cursor = room.readCursors?.[key] || 0;
+      let unreadCount = 0;
+      for (let i = messages.length - 1; i >= 0 && messages[i].timestamp > cursor; i--) {
+        if (messages[i].senderKey !== key) unreadCount++;
+      }
+      conversations.push({
+        id: room.id, kind: direct ? 'direct' : 'planet', name: peer?.name || room.name, peer,
+        code: direct ? '' : room.code, owner: !direct && room.ownerId === user.id,
+        time: Math.max(room.joinedAt?.[key] || 0, last?.timestamp || Date.parse(room.createdAt)),
+        preview: last ? (direct ? '' : last.senderName + '：') +
+          (last.type === 'text' ? (last.content || '').slice(0, 120) : ({image:'[图片]',gif:'[表情]',game:'[游戏]',file:'[文件]',poll:'[投票]'})[last.type] || '[消息]') : '',
+        unreadCount, ...room.preferences?.[key]
+      });
+    }
+    conversations.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.time - a.time);
+    return { conversations, relationships };
+  }
+
+  accessInbox(user) {
+    const items = [];
+    for (const record of this.roomAccess.values()) {
+      const room = this.rooms.get(record.roomId);
+      if (!room || record.source !== 'request' || record.status === 'revoked') continue;
+      const incoming = room.ownerId === user.id;
+      if (!incoming && record.requesterId !== user.id) continue;
+      items.push({ id: record.id, roomId: room.id, name: room.name, incoming, applicant: record.requesterName,
+        status: record.status, note: record.note, time: Date.parse(record.updatedAt),
+        unread: incoming ? record.status === 'pending' && !record.ownerRead : record.status !== 'pending' && !record.applicantRead });
+    }
+    return items;
+  }
+
+  readApplication(user, roomId, id) {
+    const room = this.getRoomOrThrow(roomId);
+    const record = this.getRoomAccessRecords(roomId).find(r => r.id === id);
+    if (!record) throw new Error('申请已更新');
+    if (room.ownerId === user.id) record.ownerRead = true;
+    else if (record.requesterId === user.id) record.applicantRead = true;
+    else throw new Error('无法查看该申请');
+    this.persist();
+  }
+
+  leaveGroup(roomId, user, withdraw) {
+    const room = this.requirePlanetRoom(this.getRoomOrThrow(roomId));
+    const key = this.accessKey(roomId, user.id);
+    if (room.ownerId === user.id) throw new Error('群主请先转让或解散群组');
+    if (withdraw ? this.roomAccess.get(key)?.status !== 'pending' : !this.isMember(room, user)) throw new Error('群组状态已更新');
+    this.roomAccess.delete(key);
+    room.joinedKeys = room.joinedKeys?.filter(k => k !== user.publicKey);
+    if (room.preferences) delete room.preferences[user.publicKey];
+    if (room.joinedAt) delete room.joinedAt[user.publicKey];
+    this.persist();
+    return room;
+  }
+
+  startMembership(room, key) {
+    room.joinedAt = { ...room.joinedAt, [key]: Date.now() };
+    room.readCursors = { ...room.readCursors, [key]: this.messages.get(room.id)?.at(-1)?.timestamp || 0 };
+  }
+
+  markDirectRead(roomId, user, messageId) {
+    const room = this.getRoomOrThrow(roomId);
+    if (!this.isMember(room, user)) throw new Error('会话不可用');
     const message = this.getStoredMessage(roomId, messageId);
     if (!message) return;
     const previous = room.readCursors?.[user.publicKey] || 0;
@@ -333,6 +450,7 @@ class RoomRepository {
 
   setFavorite(user, publicKey, favorite) {
     if (typeof favorite !== 'boolean') throw new RoomRepositoryError('收藏操作无效', 'CONTACT_INVALID');
+    if (favorite && this.relationship(user.publicKey, publicKey)?.removed?.includes(user.publicKey)) throw new Error('请先恢复联系');
     if (favorite) this.requireContact(user, publicKey);
     const keys = this.favorites.get(user.publicKey) || new Set();
     if (favorite) keys.add(publicKey); else keys.delete(publicKey);
@@ -361,6 +479,7 @@ class RoomRepository {
       tags: this.normalizeTags(input.tags),
       ownerId: owner.id,
       isPrivate: input.isPrivate === true,
+      hidden: typeof input.hidden === 'boolean' ? input.hidden : input.isPrivate === true,
       ...(input.isPrivate === true ? { inviteToken: this.generateInviteToken() } : {}),
       isFixed: false,
       createdAt: new Date().toISOString(),
@@ -394,13 +513,26 @@ class RoomRepository {
       description: this.optionalText(input.description, 200),
       tags: this.normalizeTags(input.tags),
       isPrivate: input.isPrivate === true,
+      hidden: typeof input.hidden === 'boolean' ? input.hidden : input.isPrivate === true,
       updatedAt: new Date().toISOString()
     };
     if (updated.isPrivate && !wasPrivate) updated.inviteToken = this.generateInviteToken();
     if (!updated.isPrivate) delete updated.inviteToken;
     this.applyPassword(updated, !updated.isPrivate && input.passwordEnabled === true, input.password);
     if (room.passwordSalt !== updated.passwordSalt) this.deletePasswordAccessRecords(room.id);
-    if (wasPrivate !== updated.isPrivate) this.deleteRoomAccessRecords(room.id);
+    if (wasPrivate && !updated.isPrivate) {
+      updated.joinedKeys = this.getApprovedMemberRecords(room.id).map(r => r.requesterPublicKey);
+      this.deleteRoomAccessRecords(room.id);
+    }
+    if (!wasPrivate && updated.isPrivate && !room.passwordHash) {
+      for (const publicKey of room.joinedKeys || []) {
+        const profile = this.resolveProfile?.({ publicKey });
+        if (profile?.uuid && room.ownerId !== 'guest-' + profile.uuid) {
+          this.grantRoomAccessByInvite(updated, { ...profile, id: 'guest-' + profile.uuid }, false);
+        }
+      }
+      delete updated.joinedKeys;
+    }
     this.rooms.set(room.id, updated);
     this.persist();
     return updated;
@@ -432,12 +564,13 @@ class RoomRepository {
   verifyRoomAccess(roomId, password, options = {}) {
     const room = this.rooms.get(roomId);
     if (!room) throw new RoomRepositoryError('星球不存在', 'ROOM_NOT_FOUND');
-    if (room.kind === 'direct') return this.requireDirectParticipant(roomId, options.user);
+    if (room.kind === 'direct') {
+      this.requireDirectParticipant(roomId, options.user);
+      if (room.removed?.includes(options.user.publicKey)) throw new Error('请先恢复联系');
+      return room;
+    }
     if (options.isAdmin !== true && room.ownerId !== options.user?.id) this.assertNotBanned(room, options.user);
     if (room.isPrivate) {
-      if (!this.canViewRoom(room, options.user, options.isAdmin === true) && this.isValidInviteToken(room, options.inviteToken)) {
-        this.grantRoomAccessByInvite(room, options.user);
-      }
       if (!this.canViewRoom(room, options.user, options.isAdmin === true)) {
         const access = this.getRoomAccessState(room.id, options.user);
         const messages = {
@@ -479,7 +612,7 @@ class RoomRepository {
     return { status, attemptCount, remainingAttempts: Math.max(0, ROOM_ACCESS_MAX_ATTEMPTS - attemptCount) };
   }
 
-  requestRoomAccess(roomId, user) {
+  requestRoomAccess(roomId, user, note = '') {
     const room = this.getRoomOrThrow(roomId);
     this.requirePlanetRoom(room);
     const requester = this.normalizeUser(user);
@@ -514,6 +647,7 @@ class RoomRepository {
     };
     delete record.decidedAt;
     delete record.decidedBy;
+    record.note = this.optionalText(note, 120);
     this.roomAccess.set(key, record);
     this.persist();
     return record;
@@ -534,6 +668,8 @@ class RoomRepository {
       decidedBy: options.isAdmin === true ? `admin:${options.adminId || 'super'}` : actor.id,
       updatedAt: now
     };
+    if (decision === 'approved') this.startMembership(room, current.requesterPublicKey);
+    updated.applicantRead = false;
     this.roomAccess.set(key, updated);
     this.persist();
     return { room, record: updated };
@@ -670,6 +806,8 @@ class RoomRepository {
       mode = 'revoked';
     } else {
       this.passwordAccess.delete(this.accessKey(room.id, targetId));
+      const profile = this.resolveProfile?.({ uuid: targetId.replace(/^guest-/, '') });
+      room.joinedKeys = room.joinedKeys?.filter(key => key !== profile?.publicKey);
       const expiresAt = Date.now() + ROOM_KICK_BAN_MS;
       this.rooms.set(room.id, { ...room, bans: { ...(room.bans || {}), [targetId]: expiresAt } });
       mode = 'banned';
@@ -758,7 +896,8 @@ class RoomRepository {
   }
 
   createPoll(roomId, user, input) {
-    this.requirePlanetRoom(this.getRoomOrThrow(roomId));
+    const room = this.getRoomOrThrow(roomId);
+    if (room.kind === 'direct') this.requireDirectParticipant(roomId, user);
     const sender = this.normalizeUser(user);
     const question = this.requirePollText(input?.question, '问题', 200, 'POLL_QUESTION_INVALID');
     if (!Array.isArray(input?.options) || input.options.length < 2 || input.options.length > 10) {
@@ -937,7 +1076,10 @@ class RoomRepository {
 
   createGame(roomId, user, input, options = {}) {
     const room = this.getRoomOrThrow(roomId);
-    if (input?.kind !== 'score') this.requirePlanetRoom(room);
+    if (room.kind === 'direct') {
+      this.requireDirectParticipant(roomId, user);
+      if (input?.kind === 'imposter') throw new Error('此游戏需要更多参与者');
+    }
     const sender = this.normalizeUser(user);
     let game;
     const privateState = { hostId: sender.id };
@@ -1378,6 +1520,7 @@ class RoomRepository {
       description: room.description,
       tags: room.tags,
       isPrivate: room.isPrivate === true,
+      hidden: room.hidden ?? room.isPrivate,
       hasPassword: Boolean(room.passwordHash),
       isFixed: room.isFixed === true,
       createdAt: room.createdAt,
@@ -1424,7 +1567,7 @@ class RoomRepository {
 
   canPostToRoom(room, user, isAdmin = false) {
     if (!room || !user) return false;
-    if (room.kind === 'direct') return room.participantKeys.includes(user.publicKey);
+    if (room.kind === 'direct') return !room.removed?.length && room.participantKeys.includes(user.publicKey);
     if (!this.canViewRoom(room, user, isAdmin)) return false;
     if (room.bans?.[user.id] && Number(room.bans[user.id]) > Date.now()) return false;
     if (isAdmin || room.ownerId === user.id) return true;
@@ -1440,7 +1583,8 @@ class RoomRepository {
   }
 
   rememberPublicJoin(room, user) {
-    if (room.isPrivate || room.joinedKeys?.includes(user.publicKey)) return;
+    if (room.isPrivate || room.ownerId === user.id || room.joinedKeys?.includes(user.publicKey)) return;
+    this.startMembership(room, user.publicKey);
     this.rooms.set(room.id, { ...room, joinedKeys: [...(room.joinedKeys || []), user.publicKey] });
     this.persist();
   }
@@ -1496,7 +1640,7 @@ class RoomRepository {
     return room;
   }
 
-  grantRoomAccessByInvite(room, user) {
+  grantRoomAccessByInvite(room, user, persist = true) {
     this.requirePlanetRoom(room);
     const requester = this.normalizeUser(user);
     const key = this.accessKey(room.id, requester.id);
@@ -1520,7 +1664,7 @@ class RoomRepository {
       updatedAt: now
     };
     this.roomAccess.set(key, record);
-    this.persist();
+    if (persist) this.persist();
     return record;
   }
 
@@ -1529,6 +1673,7 @@ class RoomRepository {
       id: record.id,
       roomId: record.roomId,
       requesterId: record.id,
+      note: record.note,
       requesterUserId: record.requesterUserId,
       requesterName: record.requesterName,
       requesterAvatarUrl: record.requesterAvatarUrl || '',
@@ -1570,6 +1715,7 @@ class RoomRepository {
         requesterPublicKey: normalized.publicKey,
         requesterName: normalized.name,
         requesterAvatarUrl: normalized.avatarUrl,
+        note: input.note || '', ownerRead: !!input.ownerRead, applicantRead: !!input.applicantRead,
         status: input.status,
         source: input.source === 'invite' ? 'invite' : 'request',
         attemptCount: input.status === 'revoked' ? 0 : Math.max(0, Math.min(ROOM_ACCESS_MAX_ATTEMPTS, Number(input.attemptCount) || 0)),

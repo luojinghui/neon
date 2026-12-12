@@ -46,7 +46,7 @@ export function PollMessage({ message }: { message: ChatMessage }) {
   const sourceId = message.pollSourceId || message.id;
   const sourceMessage = useSoulStore((state) => state.messages.find((item) => item.id === sourceId));
   const connected = useSoulStore((state) => state.connectionState === 'connected');
-  const canAccess = useSoulStore((state) => state.accessState === 'granted');
+  const canAccess = useSoulStore((state) => state.accessState === 'granted' && !state.room?.readOnly);
   const isSending = useSoulStore((state) => state.isSending);
   const [snapshot, setSnapshot] = useState<ServerChatMessage | null>(null);
   const [open, setOpen] = useState(false);
@@ -121,7 +121,7 @@ export function PollMessage({ message }: { message: ChatMessage }) {
     <>
       {pending && <p role="status" className="flex items-center gap-1.5 text-xs text-primary"><LoadingOutlined />正在更新投票…</p>}
       {error && <p role="alert" className="break-words text-xs text-danger">{error}</p>}
-      {(!connected || !canAccess) && <p role="status" className="text-xs text-foreground-muted">{!canAccess ? '请先加入星球' : '连接已断开'}</p>}
+      {(!connected || !canAccess) && <p role="status" className="text-xs text-foreground-muted">{!canAccess ? '请先加入聊天' : '连接已断开'}</p>}
     </>
   );
   const summary = (

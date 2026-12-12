@@ -144,7 +144,7 @@ class Bottles {
           b = { id: randomUUID(), owner: key, body, state: 'sea', created: now, updated: now, visits: [] };
           data.items.push(b);
         } else {
-          const pool = data.items.filter((item) => item.state === 'sea' && item.owner !== key && !item.visits.some((v) => v.key === key) && !blocked(data.blocks, item.owner, key));
+          const pool = data.items.filter((item) => item.state === 'sea' && item.owner !== key && !item.visits.some((v) => v.key === key) && !blocked(data.blocks, item.owner, key) && !this.repository.blocked(item.owner, key));
           if (!pool.length) throw Object.assign(new Error('暂时没有新瓶子'), { code: 'BOTTLE_EMPTY' });
           b = pool[randomInt(pool.length)];
           b.visits.push({ key, at: now });
@@ -157,6 +157,7 @@ class Bottles {
     } else if (action !== 'list' && action !== 'quota') {
       const unavailable = new Error('漂流瓶状态已更新，请重新查看记录');
       if (!b || (b.owner !== key && b.reader !== key)) throw unavailable;
+      if (['reply', 'accept'].includes(action) && this.repository.blocked(b.owner, b.reader)) throw unavailable;
       const owner = b.owner === key;
       if (action === 'read' && owner && b.state === 'waiting') {
         if (!b.readAt) {

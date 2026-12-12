@@ -162,7 +162,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
                     </span>
                     <span className={styles.roomMeta}>
                       <span className={styles.roomName}>{room.name}</span>
-                      {isCurrent ? <span className={styles.roomTag}>当前</span> : room.kind === 'direct' ? <span className={styles.roomTag}>私信</span> : null}
+                      {isCurrent ? <span className={styles.roomTag}>当前</span> : room.kind === 'direct' ? <span className={styles.roomTag}>单聊</span> : null}
                     </span>
                     <span className={styles.roomCheck} aria-hidden="true">
                       {isSelected ? <Icon name="check" size={11} /> : null}

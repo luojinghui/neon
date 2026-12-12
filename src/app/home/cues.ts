@@ -57,7 +57,7 @@ export interface HomeSignals {
 }
 
 export const FALLBACK_CUES: Record<HomeNodeId, HomeCue> = {
-  soul: { detail: '', action: '去星球看看谁在', href: '/soul' },
+  soul: { detail: '', action: '去星河看看谁在', href: '/soul' },
   moments: { detail: '', action: '留下一句星语', href: '/moments' },
   cloud: { detail: '', action: '去云传放一句，或丢个文件', href: '/cloud' },
   island: { detail: '', action: '去浮岛贴一张', href: '/island' },
@@ -119,11 +119,11 @@ function momentsCue(moments: MomentHint[] | undefined, hasMore: boolean, now: Da
   if (stillToday || today.length === 1) {
     return {
       detail: snippet ? `今天的新星：「${snippet}」` : '今天有一颗新星',
-      action: '去星河看看',
+      action: '去动态看看',
       href: '/moments'
     };
   }
-  return { detail: `今天新亮了 ${today.length} 颗星`, action: '去星河看看', href: '/moments' };
+  return { detail: `今天新亮了 ${today.length} 颗星`, action: '去动态看看', href: '/moments' };
 }
 
 function cloudCue(cloud: CloudHint | null | undefined, now: Date): HomeCue {

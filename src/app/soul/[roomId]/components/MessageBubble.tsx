@@ -3,7 +3,9 @@
 import { Button, buttonClassName } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { FileOutlined } from '@ant-design/icons';
-import NextImage from 'next/image';
+import { ContactAvatar } from '@/app/social/ContactAvatar';
+import { ContactActions } from '@/app/social/ContactActions';
+import { Modal } from '@/components/ui/modal';
 import Link from 'next/link';
 import { message as toast } from '@/components/ui/message';
 import { useState } from 'react';
@@ -102,6 +104,9 @@ function MessageContent({
 
 export function MessageBubble({ message, onPreviewImage }: { message: ChatMessage; onPreviewImage: () => void }) {
   const isLocal = message.isLocal;
+  const direct = useSoulStore(state => state.room?.kind === 'direct');
+  const readOnly = useSoulStore(state => state.room?.readOnly);
+  const [card, showCard] = useState(false);
   const avatarUrl = getAvatarUrl(message.senderId, message.senderAvatar, message.senderKey);
   const profileHref = createProfileHref(message.senderId, { publicKey: message.senderKey, returnTo: `/soul/${message.roomId}` });
   const [filePreviewOpen, setFilePreviewOpen] = useState(false);
@@ -124,16 +129,25 @@ export function MessageBubble({ message, onPreviewImage }: { message: ChatMessag
       toggleSelected();
     }}>
       {selecting && <Button variant="outline" size="sm" iconOnly type="button" aria-pressed={selected} aria-label={selected ? '取消选择这条消息' : '选择这条消息'} onClick={toggleSelected}><Icon name="check" /></Button>}
-      <Link href={profileHref} data-ui-surface className={buttonClassName({ variant: 'ghost', size: 'sm', iconOnly: true, className: 'h-8 w-8 shrink-0' })} aria-label={`查看${message.senderName}的个人主页`}>
-        <NextImage src={avatarUrl} alt={message.senderName} width={32} height={32} unoptimized draggable={false} className="h-8 w-8 rounded-full bg-surface-hover object-cover" />
-      </Link>
-
+      {isLocal || !message.senderKey ? (
+        <Link href={profileHref} className={buttonClassName({variant:'ghost',size:'sm',iconOnly:true})} aria-label={`查看${message.senderName}的主页`}>
+          <ContactAvatar name={message.senderName} src={avatarUrl} size={32}/>
+        </Link>
+      ) : <>
+        <Button variant="ghost" size="sm" iconOnly aria-label={`查看${message.senderName}的名片`} onClick={()=>showCard(true)}>
+          <ContactAvatar name={message.senderName} src={avatarUrl} size={32}/>
+        </Button>
+        {card && <Modal open title={message.senderName} onCancel={()=>showCard(false)} footer={null}>
+          <Link href={profileHref} className="text-primary">查看个人主页 · @{message.senderId}</Link>
+          <ContactActions contact={{publicKey:message.senderKey,userId:message.senderId,name:message.senderName,avatarUrl:message.senderAvatar || ''}} showMessage={!direct}/>
+        </Modal>}
+      </>}
       <div className={`flex min-w-0 max-w-[85%] flex-col ${isLocal ? 'items-end' : 'items-start'}`}>
         <div className={`flex max-w-full items-center gap-1.5 leading-none ${isLocal ? 'flex-row-reverse' : ''}`}>
-          <Link href={profileHref} className="max-w-[min(52vw,320px)] truncate rounded-sm text-sm font-medium text-foreground outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/30">
+          {!direct && <><Link href={profileHref} className="max-w-[min(52vw,320px)] truncate rounded-sm text-sm font-medium text-foreground outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/30">
             {message.senderName}
           </Link>
-          <span className="text-xs text-foreground-muted">·</span>
+          <span className="text-xs text-foreground-muted">·</span></>}
           <time className="whitespace-nowrap text-xs text-foreground-muted" dateTime={new Date(message.timestamp).toISOString()}>
             {formatTime(message.timestamp)}
           </time>
@@ -141,7 +155,7 @@ export function MessageBubble({ message, onPreviewImage }: { message: ChatMessag
 
         <div className={`mt-1.5 flex max-w-full items-start gap-1 ${isLocal ? 'flex-row-reverse' : 'flex-row'}`}>
           <MessageContent message={message} onPreviewFile={() => setFilePreviewOpen(true)} onPreviewImage={onPreviewImage} />
-          <MessageActions messageId={message.id} messageType={message.type} hasAttachment={Boolean(message.attachment)} isLocal={isLocal} game={message.game} />
+          {!readOnly && <MessageActions messageId={message.id} messageType={message.type} hasAttachment={Boolean(message.attachment)} isLocal={isLocal} game={message.game} />}
         </div>
       </div>
 

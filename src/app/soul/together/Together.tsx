@@ -5,9 +5,8 @@ import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { Horizon } from './Horizon';
 import { Launcher } from './Launcher';
-import { Player, downloadFile } from './Player';
-import { saveTicket, makeTicket } from './ticket';
-import { bytes, total, labels, clock } from './types';
+import { Player } from './Player';
+import { bytes, total, labels } from './types';
 import { useTogether } from './useTogether';
 import styles from './together.module.css';
 
@@ -39,17 +38,28 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
     launch,
     error,
     setError,
-    saved,
     hidden,
     minimize,
-    discard
   } = useTogether(roomId, connected);
   const [ending, confirm] = useState(false),
     [full, expand] = useState(false),
     [voiceBlocked, block] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const [busy, load] = useState(false);
-  const active = s && !!s.started && !s.ended;
+  useEffect(() => {
+    if (!s?.id) return;
+    const leave = (event: MouseEvent) => {
+      const link = (event.target as HTMLElement)?.closest('a');
+      if (!link || link.target === '_blank' || link.download || link.pathname === location.pathname) return;
+      if (!window.confirm('离开聊天将结束本次一起，确定离开？')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener('click', leave, true);
+    return () => document.removeEventListener('click', leave, true);
+  }, [s?.id]);
+  const active = s && !!s.started;
   const transferring = active && s.files.length > 0 && s.progress < 1;
   const back = () => (full ? expand(false) : minimize(true));
   useEffect(() => {
@@ -65,8 +75,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
   useEffect(() => {
     confirm(false);
     expand(false);
-  }, [s?.id, s?.ended, hidden]);
-  const ticket = s?.ended && s.started ? saved || makeTicket(s, s.started, s.marks, s.reactions) : null;
+  }, [s?.id, hidden]);
   return (
     <LaunchContext.Provider value={!connected ? null : s ? () => minimize(!hidden) : () => launch(true)}>
       {launcher && <Launcher roomId={roomId} close={() => launch(false)} invite={invite} />}
@@ -93,7 +102,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
               onClick={() => minimize(true)}
             />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate font-semibold">{s.ended ? '纪念票' : labels[s.mode]}</h2>
+              <h2 className="truncate font-semibold">{labels[s.mode]}</h2>
               {active && <div className="truncate text-caption text-foreground-muted">{s.names.join(' × ')}</div>}
             </div>
             {active && (
@@ -117,13 +126,6 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                       load(false);
                     }
                   }}
-                />
-                <Button
-                  variant="ghost"
-                  aria-label="存票根"
-                  title="存票根"
-                  icon={<Icon name="idcard" />}
-                  onClick={() => saveTicket(makeTicket(s, s.started, s.marks, s.reactions))}
                 />
                 <Button size="sm" aria-label="结束活动" onClick={() => confirm(true)}>
                   结束
@@ -155,7 +157,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                   {!s.host && (
                     <details className="text-caption text-foreground-secondary">
                       <summary className="cursor-pointer">连接与隐私</summary>
-                      直连可见网络地址，也可能使用中继。纪念票保存在本机。
+                      直连可见网络地址，也可能使用中继。
                     </details>
                   )}
                   <div className={styles.inviteActions}>
@@ -168,79 +170,6 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                       </Button>
                     )}
                   </div>
-                </div>
-              </section>
-            </div>
-          ) : ticket ? (
-            <div className={styles.centered}>
-              <section className={styles.ticket}>
-                <div className={styles.stub}>
-                  <span>{labels[s.mode]}</span>
-                  <span>NO. {s.id.slice(0, 8).toUpperCase()}</span>
-                </div>
-                <h2 className="text-heading font-semibold">{s.names.join(' × ')}</h2>
-                <time className="text-caption text-foreground-muted">
-                  {new Date(s.started).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
-                </time>
-                <div className={styles.stats}>
-                  <span>
-                    <Icon name="clock-circle" />
-                    {clock(ticket.seconds)}
-                  </span>
-                  <span>
-                    <Icon name="star" />
-                    {ticket.marks.length}
-                  </span>
-                  <span>
-                    <Icon name="smile" />
-                    {ticket.reactions}
-                  </span>
-                </div>
-                {ticket.marks.length > 0 && <p className="text-caption">{ticket.marks.slice(0, 6).join(' · ')}</p>}
-                <div className={styles.files}>
-                  {s.queue.map((t) => (
-                    <div key={t.id} className={styles.item}>
-                      <a className="flex-1 truncate underline" href={t.link} target="_blank" rel="noreferrer">
-                        {t.title} · {t.artist} · {t.source}
-                      </a>
-                      {t.download && (
-                        <a className="shrink-0 underline" href={t.download} target="_blank" rel="noreferrer">
-                          另存
-                        </a>
-                      )}
-                    </div>
-                  ))}
-                  {s.blobs.map((file, i) => (
-                    <div key={i} className={styles.item}>
-                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label="保存原件"
-                        title="保存原件"
-                        icon={<Icon name="download" />}
-                        onClick={() => downloadFile(file)}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <p className="text-caption text-foreground-muted">
-                  {s.ended}
-                  {s.blobs.length > 0 && ' · 关闭前请另存原件'}
-                </p>
-                <div className={styles.item}>
-                  <Button
-                    size="lg"
-                    variant="primary"
-                    className="min-w-0 flex-1"
-                    icon={<Icon name="download" />}
-                    onClick={() => saveTicket(ticket)}
-                  >
-                    导出票根
-                  </Button>
-                  <Button size="lg" aria-label="关闭并释放文件" onClick={discard}>
-                    完成
-                  </Button>
                 </div>
               </section>
             </div>
@@ -285,13 +214,13 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
           )}
           <Modal
             open={ending && !!active}
-            title="结束并留票？"
+            title="结束活动？"
             onCancel={() => confirm(false)}
             onOk={() => {
               confirm(false);
               send('leave');
             }}
-            okText="结束并留票"
+            okText="确认结束"
           >
             双方将停止同步。
           </Modal>
@@ -300,7 +229,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
       {s && hidden && (
         <div className={styles.compact}>
           <Button size="sm" variant="primary" icon={<Icon name="play-circle" />} onClick={() => minimize(false)}>
-            返回{s.ended ? '纪念票' : labels[s.mode]}
+            {s.started ? '返回' : '查看邀请 · '}{labels[s.mode]}
             {s.mic && <Icon name="audio" label="麦克风已开启" />}
           </Button>
         </div>

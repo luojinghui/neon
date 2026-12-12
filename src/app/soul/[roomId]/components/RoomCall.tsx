@@ -136,7 +136,7 @@ export function RoomCallNotice() {
     {view.error && <div role="status" className="mb-2 flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-xs leading-5 text-danger"><span className="flex-1">{view.error}</span><Button variant="ghost" iconOnly type="button" aria-label="关闭通话提示" onClick={() => session?.clearError()} className="p-2"><CloseOutlined /></Button></div>}
     {call && call.id !== dismissed && <div className="soul-call-notice" role="status">
       <div className="soul-call-notice-icon"><PhoneOutlined /></div>
-      <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-foreground">{call.participants[0]?.name || '星球伙伴'}正在通话</p><p className="mt-0.5 text-xs text-foreground-muted">{call.participants.length}/{call.maxParticipants} 人 · 加入时摄像头关闭</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-foreground">{call.participants[0]?.name || '聊天伙伴'}正在通话</p><p className="mt-0.5 text-xs text-foreground-muted">{call.participants.length}/{call.maxParticipants} 人 · 加入时摄像头关闭</p></div>
       <Button size="sm" variant="primary" type="button" className="px-3 py-2 text-xs font-medium" onClick={() => start('audio')} disabled={call.participants.length >= call.maxParticipants}>{call.participants.length >= call.maxParticipants ? '已满员' : '加入'}</Button>
       <Button variant="ghost" iconOnly type="button" className="p-2" aria-label="暂不加入通话" onClick={() => setDismissed(call.id)}><CloseOutlined /></Button>
     </div>}
@@ -254,7 +254,7 @@ function CallOverlay({ view, session, roomName, mini, onMini, onCamera, mobile }
     };
   }, [mini]);
 
-  return <section ref={panel} tabIndex={-1} role={mini ? 'region' : 'dialog'} aria-modal={mini ? undefined : true} aria-label="星球通话" className={`soul-call-panel ${mini ? 'is-mini' : 'is-full'} ${effectsOpen ? 'is-editing' : ''}`} style={mini && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined} onKeyDown={(event) => {
+  return <section ref={panel} tabIndex={-1} role={mini ? 'region' : 'dialog'} aria-modal={mini ? undefined : true} aria-label="聊天通话" className={`soul-call-panel ${mini ? 'is-mini' : 'is-full'} ${effectsOpen ? 'is-editing' : ''}`} style={mini && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.preventDefault(); if (activePanel) closePanel(); else onMini(!mini); }
     if (!mini && !joining && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], .call-whiteboard')) {
       const key = event.key.toLowerCase();
@@ -278,7 +278,7 @@ function CallOverlay({ view, session, roomName, mini, onMini, onCamera, mobile }
       if (!drag.current || !panel.current) return;
       setPosition({ x: Math.max(8, Math.min(window.innerWidth - panel.current.offsetWidth - 8, drag.current.left + event.clientX - drag.current.x)), y: Math.max(8, Math.min(window.innerHeight - panel.current.offsetHeight - 8, drag.current.top + event.clientY - drag.current.y)) });
     }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <div className="soul-call-title"><h2>{roomName || '星球通话'}</h2><p className="soul-call-status" role="status"><span />{status}</p></div>
+      <div className="soul-call-title"><h2>{roomName || '聊天通话'}</h2><p className="soul-call-status" role="status"><span />{status}</p></div>
       <div className="soul-call-header-actions">
         <Button variant="ghost" iconOnly type="button" className="soul-call-view-button" disabled={joining} aria-label="参会者列表" aria-expanded={participantsOpen} aria-controls="call-participants" onClick={() => { onMini(false); setActivePanel(open => open === 'participants' ? null : 'participants'); }}><TeamOutlined /></Button>
         <Button variant="ghost" iconOnly type="button" className="soul-call-view-button" disabled={joining} aria-label="画面设置" aria-expanded={effectsOpen} onClick={() => { onMini(false); if (!effectsOpen) setSelectedPeer(view.selfId); setActivePanel(open => open === 'effects' ? null : 'effects'); }}><SettingOutlined /></Button>
@@ -291,7 +291,7 @@ function CallOverlay({ view, session, roomName, mini, onMini, onCamera, mobile }
         {view.presentation && <SharingStage view={view} session={session} />}
         {remote.map((member) => <MediaTile key={member.peerId} participant={member} stream={view.peers[member.peerId]?.stream} state={view.peers[member.peerId]?.connectionState} compact={mini} primary={!view.presentation && primaryPeer === member.peerId} slot={thumbnailPeers.indexOf(member.peerId) + 1} onSelect={() => setSelectedPeer(member.peerId)} />)}
         {self && <MediaTile key="local" participant={{ ...self, microphoneEnabled: view.microphoneEnabled, cameraEnabled: view.cameraEnabled }} stream={view.localStream} local compact={mini} primary={!view.presentation && primaryPeer === self.peerId} slot={thumbnailPeers.indexOf(self.peerId) + 1} onSelect={() => setSelectedPeer(self.peerId)} flipBusy={view.mediaBusy} onFlip={mobile ? () => { void session.toggleDevice('video', true); } : undefined} />}
-        {!view.presentation && !remote.length && !view.cameraEnabled && <div className="soul-call-waiting"><div className="soul-call-orbit"><span>✦</span></div><h3>在星球的这一端</h3><p>等待伙伴加入，一起接通信号</p></div>}
+        {!view.presentation && !remote.length && !view.cameraEnabled && <div className="soul-call-waiting"><div className="soul-call-orbit"><span>✦</span></div><h3>在聊天的这一端</h3><p>等待伙伴加入，一起接通信号</p></div>}
       </>}
     </div>
     {effectsOpen && <CallEffectsPanel value={view.effects} status={view.effectsStatus} cameraEnabled={view.cameraEnabled} onChange={value => session.setEffects(value)} onClose={closePanel} />}

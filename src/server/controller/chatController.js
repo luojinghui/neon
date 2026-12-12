@@ -12,7 +12,11 @@ const resolveProfile = ({ uuid, publicKey, userId }) => {
 
 const repository = new RoomRepository({ resolveProfile });
 const roomMembers = new Map();
-const together = new TogetherSessions(requireJoinedRoom, roomMembers);
+const together = new TogetherSessions((socket, roomId) => {
+  const user = requireJoinedRoom(socket, roomId);
+  repository.requireDirectParticipant(roomId, user);
+  return user;
+}, roomMembers);
 const calls = new CallSignaling({ requireJoinedRoom });
 const pokeTimes = new Map();
 let presenceIo = null;
@@ -68,12 +72,16 @@ function requireUser(socket) {
   return socket.data.user;
 }
 
-function requireJoinedRoom(socket, roomId) {
+function requireJoinedRoom(socket, roomId, readOnly = false) {
   const user = requireUser(socket);
   if (!roomId || socket.data.roomId !== roomId || !roomMembers.get(roomId)?.has(socket.id)) {
     throw new RoomRepositoryError('请先加入星球', 'ROOM_JOIN_REQUIRED');
   }
   const room = repository.getRoom(roomId);
+  if (readOnly && room?.kind === 'direct' && !room.removed?.includes(user.publicKey)) {
+    repository.requireDirectParticipant(roomId, user);
+    return user;
+  }
   if (!repository.canPostToRoom(room, user, isSuperAdmin(socket))) {
     throw new RoomRepositoryError('当前星球访问权限已失效，请重新加入', 'ROOM_JOIN_REQUIRED');
   }
@@ -101,12 +109,12 @@ function getMembership(room, user, admin = false) {
 }
 
 function presentRoom(room, user, admin = false) {
-  if (!repository.canPostToRoom(room, user, admin)) return presentRoomPreview(room, user);
+  if (room.kind !== 'direct' && !repository.canPostToRoom(room, user, admin)) return presentRoomPreview(room, user);
   const people = listOnlinePeople(room.id);
   const presence = { onlineCount: people.length, onlineUsers: people.slice(0, 5) };
   if (room.kind === 'direct') {
     const peer = repository.publicPerson(room.participantKeys.find((key) => key !== user?.publicKey));
-    return { ...repository.toPublicRoom(room), name: peer?.name || '私信', peer,
+    return { ...repository.toPublicRoom(room), name: peer?.name || '单聊', peer, readOnly: !!room.removed?.length,
       ...presence, status: 'online', isOwner: false,
       isCreator: false, membership: 'approved', owner: peer, pendingRequestCount: 0 };
   }
@@ -126,20 +134,22 @@ function presentRoom(room, user, admin = false) {
 
 function presentRoomPreview(room, user) {
   return {
-    id: room.id, code: room.code, name: room.isPrivate ? '私密星球' : room.name,
+    id: room.id, code: room.code, name: room.name, description: room.description, rules: room.rules,
+    memberCount: new Set([...(room.isPrivate ? repository.getApprovedMemberRecords(room.id).map(r => r.requesterPublicKey) : room.joinedKeys || [])]).size + Number(!room.isFixed),
     isPrivate: room.isPrivate, hasPassword: Boolean(room.passwordHash), membership: 'none',
     access: repository.getRoomAccessState(room.id, user)
   };
 }
 
 function getRooms(user, admin = false) {
-  return repository.listRooms(user, { isAdmin: admin }).map((room) => presentRoom(room, user, admin));
+  return repository.listRooms(user, { isAdmin: admin }).filter(room => repository.isMember(room, user)).map((room) => presentRoom(room, user, admin));
 }
 
 function broadcastRoomsChanged(io, room) {
-  if (!room || (!room.isPrivate && !room.passwordHash)) return io.emit('rooms:changed');
+  if (!room) return io.emit('rooms:changed');
+  const current = repository.getRoom(room.id) || room;
   for (const socket of io.sockets.sockets.values()) {
-    if (repository.canPostToRoom(room, socket.data.user, isSuperAdmin(socket))) socket.emit('rooms:changed');
+    if (repository.isMember(current, socket.data.user)) socket.emit('rooms:changed');
   }
 }
 
@@ -205,6 +215,8 @@ function notifyTopicInbox(io, recipients) {
 function notifyRoomAccessChanged(io, room, requesterId, requested = false) {
   const access = repository.getRoomAccessState(room.id, { id: requesterId });
   const pendingRequestCount = repository.getRoomAccessRecords(room.id).filter((record) => record.status === 'pending').length;
+  emitToUser(io, room.ownerId, 'social:changed');
+  emitToUser(io, requesterId, 'social:changed');
   emitToUser(io, room.ownerId, requested ? 'room:access:requested' : 'room:access:changed', { roomId: room.id, pendingRequestCount });
   emitToUser(io, requesterId, 'room:access:changed', { roomId: room.id, access });
   emitToUser(io, requesterId, 'rooms:changed');
@@ -263,6 +275,12 @@ function buildRoomMembers(io, room) {
     for (const record of repository.getApprovedMemberRecords(room.id)) {
       if (byUser.has(record.requesterUserId)) continue;
       byUser.set(record.requesterUserId, { userId: record.requesterUserId, name: record.requesterName, avatarUrl: record.requesterAvatarUrl || '', role: 'member', online: false });
+    }
+  }
+  if (!room.isPrivate) {
+    for (const key of room.joinedKeys || []) {
+      const peer = repository.publicPerson(key);
+      if (peer && !byUser.has(peer.userId)) byUser.set(peer.userId, { ...peer, role: 'member', online: false });
     }
   }
   const owner = !room.isFixed ? getRoomOwner(room) : null;
@@ -366,17 +384,75 @@ const onSocket = (socket, io) => {
   }));
   socket.on('social:list', (ack) => respond(ack, () => {
     const user = requireUser(socket);
-    return { notifications: repository.bottles.notifications(user.publicKey), conversations: repository.listDirects(user), favorites: repository.listFavorites(user) };
+    return { notifications: repository.bottles.notifications(user.publicKey), ...repository.conversationList(user), applications: repository.accessInbox(user), favorites: repository.listFavorites(user) };
+  }));
+  socket.on('conversation:preferences', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    repository.setPreferences(repository.getRoomOrThrow(input?.roomId), user, input);
+    emitToUser(io, user.id, 'social:changed');
+  }));
+  socket.on('conversation:contact', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    if (typeof input?.remove !== 'boolean') throw new Error('操作无效');
+    const room = repository.changeContact(user, input.roomId, input.remove);
+    for (const id of [...(roomMembers.get(room.id) || [])]) {
+      const member = io.sockets.sockets.get(id);
+      if (!member) continue;
+      if (input.remove) {
+        together.leave(member);
+        calls.leave(member, io, 'access-revoked');
+      }
+      if (room.removed.includes(member.data.user.publicKey)) {
+        member.emit('room:deleted', { roomId: room.id });
+        leaveCurrentRoom(member, io);
+      } else member.emit('room:updated', presentRoom(room, member.data.user));
+    }
+    notifyDirectChanged(io, room.id);
+    return { blocked: !!room.removed.length };
+  }));
+  socket.on('rooms:discover', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    const query = String(input?.query || '').trim().toLowerCase();
+    const exact = query && repository.searchRoom(query);
+    return [...repository.rooms.values()].filter(room => room.kind !== 'direct' &&
+      (room === exact || (!(room.hidden ?? room.isPrivate) && room.name.toLowerCase().includes(query))))
+      .slice(0, 100).map(room => ({ ...presentRoomPreview(room, user), joined: !!repository.isMember(room, user) }));
+  }));
+  socket.on('room:access:read', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    repository.readApplication(user, input?.roomId, input?.id);
+    emitToUser(io, user.id, 'social:changed');
+  }));
+  socket.on('room:exit', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    const room = repository.leaveGroup(input?.roomId, user, input?.withdraw === true);
+    evictRoomUser(io, room.id, user.id);
+    notifyRoomAccessChanged(io, room, user.id);
+    emitMembersChanged(io, room.id);
+  }));
+  socket.on('conversation:search', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    const room = repository.getRoomOrThrow(input?.roomId);
+    if (!repository.isMember(room, user) || room.removed?.includes(user.publicKey) || (room.kind !== 'direct' && !repository.canPostToRoom(room, user))) throw new Error('无法查看此会话');
+    const query = String(input?.query || '').trim().toLowerCase();
+    const messages = repository.messages.get(room.id) || [];
+    const matches = [];
+    for (let i = messages.length - 1; i >= 0 && matches.length < 100; i--) {
+      const m = messages[i];
+      if (input.files && !m.attachment) continue;
+      if (query && ![m.senderName, m.content, m.attachment?.name].join(' ').toLowerCase().includes(query)) continue;
+      matches.push(repository.toPublicMessage(m, user));
+    }
+    return matches;
   }));
   socket.on('direct:open', (payload, ack) => respond(ack, () => {
     const room = repository.openDirect(requireUser(socket), payload?.publicKey);
-    notifyDirectChanged(io, room.id);
     return { roomId: room.id };
   }));
   socket.on('direct:read', (payload, ack) => respond(ack, () => {
-    const user = requireJoinedRoom(socket, payload?.roomId);
+    const user = requireJoinedRoom(socket, payload?.roomId, true);
     repository.markDirectRead(payload.roomId, user, payload?.messageId);
-    notifyDirectChanged(io, payload.roomId);
+    emitToUser(io, user.id, 'social:changed');
     return null;
   }));
   socket.on('favorite:set', (payload, ack) => respond(ack, () => {
@@ -394,7 +470,7 @@ const onSocket = (socket, io) => {
       const admin = isSuperAdmin(socket);
       const room = repository.searchRoom(payload?.query);
       if (!room) return null;
-      return repository.canViewRoom(room, user, admin) ? presentRoom(room, user, admin) : presentRoomPreview(room, user);
+      return repository.isMember(room, user) ? presentRoom(room, user, admin) : presentRoomPreview(room, user);
     });
   });
 
@@ -433,18 +509,22 @@ const onSocket = (socket, io) => {
     });
   });
 
-  socket.on('room:join', (payload, ack) => {
+  const openRoom = (payload, ack, preview) => {
     respond(ack, () => {
       const user = requireUser(socket);
       const admin = isSuperAdmin(socket);
       const existingRoom = repository.getRoom(payload?.roomId);
       const hadAccess = repository.canViewRoom(existingRoom, user, admin);
+      if (existingRoom?.removed?.includes(user.publicKey)) throw new Error('请先恢复联系');
+      if (preview && existingRoom && existingRoom.kind !== 'direct' && !repository.isMember(existingRoom, user) && !existingRoom.isPrivate) {
+        throw new RoomRepositoryError('请确认加入', 'ROOM_ACCESS_REQUIRED', { room: presentRoomPreview(existingRoom, user), access: repository.getRoomAccessState(existingRoom.id, user) });
+      }
       let room;
       try {
         room = repository.verifyRoomAccess(payload?.roomId, payload?.password, {
           user,
           isAdmin: admin,
-          inviteToken: payload?.inviteToken
+          inviteToken: undefined
         });
       } catch (error) {
         if (error?.code?.startsWith('ROOM_ACCESS_') && existingRoom) {
@@ -470,12 +550,14 @@ const onSocket = (socket, io) => {
 
       return { room: presentRoom(room, user, admin), ...history };
     });
-  });
+  };
+  socket.on('room:open', (payload, ack) => openRoom(payload, ack, true));
+  socket.on('room:join', (payload, ack) => openRoom(payload, ack, false));
 
   socket.on('room:access:request', (payload, ack) => {
     respond(ack, () => {
       const user = requireUser(socket);
-      const record = repository.requestRoomAccess(payload?.roomId, user);
+      const record = repository.requestRoomAccess(payload?.roomId, user, payload?.note);
       const room = repository.getRoom(record.roomId);
       notifyRoomAccessChanged(io, room, record.requesterId, true);
       return { access: repository.getRoomAccessState(room.id, user) };
@@ -521,9 +603,10 @@ const onSocket = (socket, io) => {
   socket.on('room:poke', (payload, ack) => respond(ack, () => {
     const user = requireUser(socket);
     const room = repository.getRoom(payload?.roomId);
-    if (!repository.canPostToRoom(room, user, isSuperAdmin(socket))) {
+    if (!repository.isMember(room,user) || !repository.canPostToRoom(room, user, isSuperAdmin(socket))) {
       throw new RoomRepositoryError('无法向这颗星球打招呼', 'ROOM_FORBIDDEN');
     }
+    if (room.kind === 'direct') throw new Error('请使用聊天发送消息');
     const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
     if (!targetUserId) throw new RoomRepositoryError('先选一个正在这颗星球上的人', 'POKE_TARGET_INVALID');
     if (targetUserId === user.userId) throw new RoomRepositoryError('不能戳自己', 'POKE_SELF');
@@ -538,7 +621,7 @@ const onSocket = (socket, io) => {
     }
     const event = { roomId: room.id, roomName: room.name, from: { userId: user.userId, name: user.name, avatarUrl: user.avatarUrl || '' } };
     for (const targetSocket of io.sockets.sockets.values()) {
-      if (targetSocket.data.user?.userId === targetUserId) targetSocket.emit('room:poked', event);
+      if (targetSocket.data.user?.userId === targetUserId && !room.preferences?.[targetSocket.data.user.publicKey]?.muted && !repository.blocked(user.publicKey, targetSocket.data.user.publicKey)) targetSocket.emit('room:poked', event);
     }
     return { ok: true };
   }));
@@ -570,7 +653,7 @@ const onSocket = (socket, io) => {
 
   socket.on('chat:history', (payload, ack) => {
     respond(ack, () => {
-      const user = requireJoinedRoom(socket, payload?.roomId);
+      const user = requireJoinedRoom(socket, payload?.roomId, true);
       expirePolls(io);
       return repository.getHistory(payload.roomId, { before: payload?.before, limit: payload?.limit, user });
     });
@@ -588,7 +671,7 @@ const onSocket = (socket, io) => {
 
   socket.on('poll:vote', (payload, ack) => {
     respond(ack, () => {
-      const user = requireJoinedRoom(socket, payload?.roomId);
+      const user = requireJoinedRoom(socket, payload?.roomId, true);
       expirePolls(io);
       const message = repository.votePoll(socket.data.roomId, payload?.messageId, user, payload);
       broadcastPollMessage(io, message);
@@ -598,7 +681,7 @@ const onSocket = (socket, io) => {
 
   socket.on('poll:close', (payload, ack) => {
     respond(ack, () => {
-      const user = requireJoinedRoom(socket, payload?.roomId);
+      const user = requireJoinedRoom(socket, payload?.roomId, true);
       expirePolls(io);
       const result = repository.closePoll(socket.data.roomId, payload?.messageId, user);
       broadcastPollClosed(io, result);
@@ -608,7 +691,7 @@ const onSocket = (socket, io) => {
 
   socket.on('poll:get', (payload, ack) => {
     respond(ack, () => {
-      const user = requireJoinedRoom(socket, payload?.roomId);
+      const user = requireJoinedRoom(socket, payload?.roomId, true);
       expirePolls(io);
       return repository.getPoll(socket.data.roomId, payload?.messageId, user);
     });
@@ -686,6 +769,7 @@ const onSocket = (socket, io) => {
       }
       const result = repository.kickMember(payload?.roomId, targetId, user, { isAdmin: admin });
       kickRoomUser(io, result.room.id, targetId, result.mode);
+      emitToUser(io, targetId, 'social:changed');
       emitMembersChanged(io, result.room.id);
       if (result.mode === 'revoked') notifyRoomAccessChanged(io, result.room, targetId);
       broadcastRoomsChanged(io, result.room);

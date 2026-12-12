@@ -37,7 +37,7 @@ export function MomentGallery({ moments, loading, error = '', returnTo, onRetry 
           const firstMedia = moment.media[0] || inlineImages[0];
           const totalMediaCount = moment.media.length + inlineImages.length;
           return (
-            <Link key={moment.id} href={createMomentHref(moment.id, { returnTo })} className={buttonClassName({ variant: 'outline', align: 'start', className: `moment-profile-entry ${firstMedia ? 'has-media' : ''}` })} aria-label={`查看星语详情：${moment.text || (moment.voice ? '语音星河' : moment.attachments?.[0]?.name || '图片与视频')}`}>
+            <Link key={moment.id} href={createMomentHref(moment.id, { returnTo })} className={buttonClassName({ variant: 'outline', align: 'start', className: `moment-profile-entry ${firstMedia ? 'has-media' : ''}` })} aria-label={`查看星语详情：${moment.text || (moment.voice ? '语音动态' : moment.attachments?.[0]?.name || '图片与视频')}`}>
               {!firstMedia && <span className="moment-profile-note-label"><Icon name={moment.voice ? 'audio' : 'edit'} />{moment.voice ? '声音日记' : '随手记'}</span>}
               {firstMedia && (
                 <span className="moment-profile-cover">

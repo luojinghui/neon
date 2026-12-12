@@ -123,8 +123,8 @@ test('private conversations reuse chat while excluding third parties, invitation
     await rejected(socket, 'direct:read', { roomId });
     assert.equal((await accepted(socket, 'social:list')).conversations.length, 0);
   }
-  await rejected(a, 'poll:create', { roomId, question: 'poll', options: ['a', 'b'] });
-  await rejected(a, 'game:create', { roomId, kind: 'dice' });
+  await accepted(a, 'poll:create', { roomId, question: 'poll', options: ['a', 'b'] });
+  await accepted(a, 'game:create', { roomId, kind: 'dice' });
   assert.equal(f.repository.getRoom(roomId).participantKeys.length, 2);
   assert.equal(f.repository.getRoom(roomId).inviteToken, undefined);
 });
@@ -213,7 +213,7 @@ test('admin APIs authenticate, expose all direct history with lossless paginatio
   assert.equal(reviews.items[0].shares[0].url, `/doodle/s/${share.id}`);
   assert.ok(f.audits.some((audit) => audit.action === 'direct.view'));
   assert.ok(f.audits.some((audit) => audit.action === 'moment.delete'));
-  assert.equal((await accepted(c, 'social:list')).conversations.length, 1);
+  assert.equal((await accepted(c, 'social:list')).conversations.length, 0, 'empty conversations are not shown');
 });
 
 test('一起 limits consent, signaling, controls and annotations to the intended pair inside a direct room', async (t) => {
@@ -358,7 +358,7 @@ test('released bottles hide content, blocked contacts cannot match and moderatio
 
 test('66 casts and picks, UTC+8 reset, lease, cancellation and expiry', () => {
   const { Bottles } = require('./bottles');
-  const bottles = new Bottles({ persist() {} });
+  const bottles = new Bottles({ persist() {}, blocked: () => false });
   const a = { publicKey: 'a' }, b = { publicKey: 'b' }, c = { publicKey: 'c' };
   let now = Date.parse('2026-12-12T15:59:00Z');
   const run = (actor, action, values) => bottles.act(actor, { action, ...values }, now).data;
@@ -383,4 +383,69 @@ test('66 casts and picks, UTC+8 reset, lease, cancellation and expiry', () => {
   assert.ok(run(a, 'list').items.every(item => !item.body));
   now += 30 * day;
   assert.equal(run(a, 'list').items.length, 0);
+});
+
+test('deletion is directional, enforces read-only history across devices and needs independent consent to restore', async t => {
+  const f = await fixture(t);
+  const [a, b, second, outsider] = await Promise.all([0, 1, 1, 2].map(i => f.connect(i)));
+  const publicKey = f.profiles[1].publicKey;
+  const { roomId } = await accepted(a, 'direct:open', { publicKey });
+  for (const s of [a, b, second]) await accepted(s, 'room:open', { roomId });
+  await accepted(a, 'favorite:set', { publicKey, favorite: true });
+  await accepted(a, 'chat:send', { roomId, content: '保留历史' });
+  await accepted(b, 'conversation:preferences', { roomId, muted:true, pinned:true });
+  const [item] = (await accepted(second, 'social:list')).conversations;
+  assert.ok(item.muted && item.pinned && item.unreadCount === 1);
+  await rejected(outsider, 'conversation:contact', { roomId, remove:true });
+  await accepted(a, 'conversation:contact', { roomId, remove:true });
+  const mine = await accepted(a, 'social:list');
+  assert.equal(mine.conversations.length + mine.favorites.length, 0);
+  assert.equal(mine.relationships[0].removedByMe, true);
+  await rejected(a, 'room:open', { roomId });
+  await rejected(b, 'direct:open', { publicKey: f.profiles[0].publicKey });
+  await rejected(b, 'together', { roomId, op:'people' });
+  await rejected(second, 'chat:send', { roomId, content:'禁止发送' });
+  assert.equal((await accepted(second, 'chat:history', { roomId })).messages.length, 1);
+  assert.ok((await accepted(b, 'room:open', { roomId })).room.readOnly);
+  await accepted(b, 'conversation:contact', { roomId, remove:true });
+  assert.ok((await accepted(a, 'conversation:contact', { roomId, remove:false })).blocked);
+  assert.equal((await accepted(b, 'conversation:contact', { roomId, remove:false })).blocked, false);
+  assert.equal((await accepted(a, 'room:open', { roomId })).messages.length, 1);
+  await accepted(a, 'chat:send', { roomId, content:'重新联系' });
+});
+
+test('discovery, membership, approval, group unread and leaving are separate', async t => {
+  const f = await fixture(t);
+  const a = await f.connect(0), b = await f.connect(1);
+  for (const hidden of [true,false]) for (const isPrivate of [true,false]) {
+    const { id:roomId } = await accepted(a, 'rooms:create', { name:'新群', hidden, isPrivate });
+    const list = await accepted(b, 'rooms:discover', {query:'新群'});
+    assert.equal(list.some(g=>g.id===roomId), !hidden);
+    assert.equal((await accepted(b, 'rooms:discover', { query:roomId }))[0].id, roomId);
+    await accepted(a,'room:open',{roomId});
+    await accepted(a,'chat:send',{roomId,content:'入群前'});
+    await rejected(b, 'room:open', {roomId});
+    assert.equal((await accepted(b,'social:list')).conversations.length,0);
+    if (isPrivate) {
+      await rejected(b, 'room:join', { roomId, inviteToken:f.repository.getRoom(roomId).inviteToken });
+      await accepted(b,'room:access:request',{roomId});
+      await accepted(b,'room:exit',{roomId,withdraw:true});
+      await accepted(b,'room:access:request',{roomId,note:'入群说明'});
+      const [app] = (await accepted(a,'social:list')).applications;
+      assert.ok(app.unread && app.note === '入群说明');
+      await accepted(a,'room:access:read',{roomId,id:app.id});
+      assert.equal((await accepted(a,'social:list')).applications[0].unread,false);
+      await accepted(a,'room:access:decide',{roomId,requesterId:app.id,decision:'approved'});
+      assert.ok((await accepted(b,'social:list')).applications[0].unread);
+    }
+    await accepted(b,'room:join',{roomId});
+    await rejected(b,'together',{roomId,op:'people'});
+    const msg=await accepted(a,'chat:send',{roomId,content:'入群后'});
+    assert.equal((await accepted(b,'social:list')).conversations[0].unreadCount,1);
+    await accepted(b,'direct:read',{roomId,messageId:msg.id});
+    assert.equal((await accepted(b,'social:list')).conversations[0].unreadCount,0);
+    await accepted(b,'room:exit',{roomId});
+    await rejected(b,'conversation:search',{roomId});
+    await rejected(b,'chat:send',{roomId,content:'不可发送'});
+  }
 });

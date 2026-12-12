@@ -125,16 +125,12 @@ module.exports = async function together(a, joinMobile, output, wait) {
   );
   const end = async () => {
     await click(a, '结束活动');
-    await click(a, '结束并留票');
-    for (const p of [a, b]) {
-      await button(p, '导出票根').waitFor();
-      await fullScreen(p);
-      assert(await insideViewport(button(p, '关闭并释放文件')));
-      const receipt = await download(p, '导出票根');
-      assert(receipt.length > 1000);
-      fs.writeFileSync(path.join(output, p === a ? 'receipt.png' : 'receipt-mobile.png'), receipt);
-      await p.screenshot({ path: path.join(output, p === a ? 'ticket.png' : 'ticket-mobile.png') });
-      await click(p, '关闭并释放文件');
+    await click(a, '确认结束');
+    for (const p of [a,b]) {
+      await p.getByLabel('输入消息',{exact:true}).waitFor();
+      await button(p,'结束活动').waitFor({state:'detached'});
+      assert.equal(await button(p,'导出票根').count(),0);
+      assert.equal(await p.evaluate(()=>localStorage.getItem('neon.together.tickets.v1')), null);
     }
   };
   const start = async (filelist) => {

@@ -99,7 +99,7 @@ export function RulesToggle({ open, onToggle }: { open: boolean; onToggle: () =>
 /** 把成绩以小卡片发到当前星球。 */
 export function ShareScoreButton({ input, label = '晒到聊天' }: { input: GameCreateInput; label?: string }) {
   const connected = useSoulStore((state) => state.connectionState === 'connected' && state.accessState === 'granted');
-  const inRoom = useSoulStore((state) => !!state.roomId && state.room?.kind !== 'direct');
+  const inRoom = useSoulStore((state) => !!state.roomId && !state.room?.readOnly);
   const isSending = useSoulStore((state) => state.isSending);
   const [state, setState] = useState<'idle' | 'pending' | 'done' | 'error'>('idle');
   if (!inRoom) return null;

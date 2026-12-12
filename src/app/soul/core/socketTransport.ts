@@ -135,12 +135,12 @@ export class SocketChatTransport {
     return this.emitWithAck<MomentShareResult>('room:share-moment', { roomId, messageIds });
   }
 
-  public joinRoom(roomId: string, password = '', inviteToken = ''): Promise<JoinRoomResult> {
-    return this.emitWithAck<JoinRoomResult>('room:join', { roomId, password, inviteToken });
+  public joinRoom(roomId: string, password = '', inviteToken = '', confirm = false): Promise<JoinRoomResult> {
+    return this.emitWithAck<JoinRoomResult>(confirm ? 'room:join' : 'room:open', { roomId, password, inviteToken });
   }
 
-  public requestRoomAccess(roomId: string): Promise<{ access: RoomAccessSummary }> {
-    return this.emitWithAck<{ access: RoomAccessSummary }>('room:access:request', { roomId });
+  public requestRoomAccess(roomId: string, note = ''): Promise<{ access: RoomAccessSummary }> {
+    return this.emitWithAck<{ access: RoomAccessSummary }>('room:access:request', { roomId, note });
   }
 
   public getRoomAccessManagement(roomId: string): Promise<RoomAccessManagement> {

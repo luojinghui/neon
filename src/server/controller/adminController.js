@@ -117,6 +117,7 @@ function roomInput(body) {
     name: body?.name,
     description: body?.description,
     tags: body?.tags,
+    hidden: body?.hidden === true,
     isPrivate: body?.isPrivate === true,
     passwordEnabled: body?.passwordEnabled === true,
     password: body?.password

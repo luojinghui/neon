@@ -3,16 +3,44 @@
 import { create } from 'zustand';
 import { SocketChatTransport } from '../soul/core/socketTransport';
 import { ensureCurrentProfile } from '../profile/client';
-import type { ServerChatMessage } from '../soul/core/types';
 
 export type Contact = { publicKey: string; userId: string; name: string; avatarUrl: string };
 export type Conversation = {
-  id: string; peer: Contact; participants: Contact[]; createdAt: string;
-  lastMessageAt: string | null; lastMessage: ServerChatMessage | null; fromBottle?: boolean; messageCount: number; unreadCount: number;
+  id: string;
+  kind: 'direct' | 'planet';
+  name: string;
+  peer: Contact | null;
+  code: string;
+  time: number;
+  preview: string;
+  unreadCount: number;
+  muted?: boolean;
+  pinned?: boolean;
+  owner: boolean;
 };
+export type Application = {
+  id: string;
+  roomId: string;
+  name: string;
+  applicant: string;
+  incoming: boolean;
+  note?: string;
+  status: 'approved' | 'pending' | 'rejected';
+  unread: boolean;
+  time: number;
+};
+type Relationship = { roomId: string; peer: Contact; removedByMe: boolean };
 type InboxNotification = { type: 'bottle.reply'; id: string; time: number; preview: string; unread: boolean };
-type SocialData = { notifications: InboxNotification[]; conversations: Conversation[]; favorites: Contact[] };
-export const useSocialStore = create<SocialData & { ready: boolean; error: string }>(() => ({ notifications: [], conversations: [], favorites: [], ready: false, error: '' }));
+type SocialData = { applications: Application[]; relationships: Relationship[]; notifications: InboxNotification[]; conversations: Conversation[]; favorites: Contact[] };
+export const useSocialStore = create<SocialData & { ready: boolean; error: string }>(() => ({
+  relationships: [],
+  applications: [],
+  notifications: [],
+  conversations: [],
+  favorites: [],
+  ready: false,
+  error: ''
+}));
 let transport: SocketChatTransport | null = null;
 let requestVersion = 0;
 
@@ -24,7 +52,7 @@ export async function refreshSocial() {
     const data = await current.emitWithAck<SocialData>('social:list');
     if (current === transport && version === requestVersion) useSocialStore.setState({ ...data, ready: true, error: '' });
   } catch (error) {
-    if (current === transport && version === requestVersion) useSocialStore.setState({ error: error instanceof Error ? error.message : '私信加载失败' });
+    if (current === transport && version === requestVersion) useSocialStore.setState({ error: error instanceof Error ? error.message : '聊天加载失败' });
   }
 }
 
@@ -45,17 +73,25 @@ export function connectSocial(): () => void {
       if (!active) return;
       if (!bound) {
         bound = true;
-        unsubscribers.push(current.onSocialChanged(() => void refreshSocial()), current.onConnectionChange((connected) => {
-          if (connected) void refreshSocial();
-          else useSocialStore.setState({ ready: false, error: '连接已断开，正在重连…' });
-        }));
+        unsubscribers.push(
+          current.onRoomsChanged(() => void refreshSocial()),
+          current.onSocialChanged(() => void refreshSocial()),
+          current.onConnectionChange((connected) => {
+            if (connected) void refreshSocial();
+            else useSocialStore.setState({ ready: false, error: '连接已断开，正在重连…' });
+          })
+        );
       }
       await refreshSocial();
     } catch (error) {
-      if (active) useSocialStore.setState({ ready: false, error: error instanceof Error ? error.message : '私信连接失败' });
-    } finally { connecting = false; }
+      if (active) useSocialStore.setState({ ready: false, error: error instanceof Error ? error.message : '聊天连接失败' });
+    } finally {
+      connecting = false;
+    }
   };
-  const refresh = () => { if (document.visibilityState === 'visible') void connect(); };
+  const refresh = () => {
+    if (document.visibilityState === 'visible') void connect();
+  };
   void connect();
   const timer = window.setInterval(refresh, 30_000);
   window.addEventListener('online', refresh);
@@ -72,13 +108,19 @@ export function connectSocial(): () => void {
 }
 
 export function countUnread(state: SocialData) {
-  return state.conversations.reduce((total, item) => total + item.unreadCount, 0)
-    + state.notifications.filter(item => item.unread).length;
+  return state.applications.filter((item) => item.unread).length + state.notifications.filter((item) => item.unread).length;
 }
 
 export type Bottle = {
-  id: string; body: string; reply?: string; out: boolean; created: number; updated: number;
-  until?: number; roomId?: string; unread?: boolean;
+  id: string;
+  body: string;
+  reply?: string;
+  out: boolean;
+  created: number;
+  updated: number;
+  until?: number;
+  roomId?: string;
+  unread?: boolean;
   state: 'sea' | 'held' | 'waiting' | 'chat' | 'closed' | 'recalled' | 'expired' | 'released' | 'removed';
 };
 type BottleResult = { item?: Bottle; items?: Bottle[]; left: { cast: number; pick: number } };
@@ -89,7 +131,7 @@ export async function bottleAction(action: BottleAction, input: { id?: string; b
 }
 
 export async function openDirect(publicKey: string): Promise<string> {
-  if (!transport) throw new Error('私信服务正在连接，请稍后重试');
+  if (!transport) throw new Error('聊天服务正在连接，请稍后重试');
   const result = await transport.emitWithAck<{ roomId: string }>('direct:open', { publicKey });
   return `/soul/${encodeURIComponent(result.roomId)}`;
 }
@@ -98,4 +140,13 @@ export async function setFavorite(publicKey: string, favorite: boolean) {
   if (!transport) throw new Error('好友服务正在连接，请稍后重试');
   await transport.emitWithAck<Contact[]>('favorite:set', { publicKey, favorite });
   await refreshSocial();
+}
+
+export function chatUnread(state: SocialData) {
+  return state.conversations.reduce((total, item) => total + (item.muted ? 0 : item.unreadCount), 0);
+}
+
+export async function socialAction<T = void>(event: string, input: object): Promise<T> {
+  if (!transport || !useSocialStore.getState().ready) throw new Error('正在连接，请稍后重试');
+  return transport.emitWithAck<T>(event, input);
 }

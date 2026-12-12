@@ -188,7 +188,7 @@ export function GameLauncher() {
   };
 
   const launchParty = (kind: 'imposter' | 'draw' | 'rps' | 'dice') => {
-    if (direct) return;
+    if (direct && kind === 'imposter') return;
     if (kind === 'dice') {
       void rollDice();
       return;
@@ -229,7 +229,7 @@ export function GameLauncher() {
 
   const partyGrid = (
     <div className={styles.gameGrid} role="group" aria-label="一起玩">
-      {PARTY_GAMES_CATALOG.map((game) => (
+      {PARTY_GAMES_CATALOG.filter(g => !direct || g.id !== 'imposter').map((game) => (
         <Button variant="outline"
           key={game.id}
           type="button"
@@ -246,7 +246,7 @@ export function GameLauncher() {
     </div>
   );
 
-  const tabs = !direct && (
+  const tabs = (
     <Tabs
       size="sm"
       block
@@ -261,7 +261,7 @@ export function GameLauncher() {
   );
   const games = (
     <>
-      {direct || tab === 'arcade' ? arcadeGrid : partyGrid}
+      {tab === 'arcade' ? arcadeGrid : partyGrid}
       {error && <p role="alert" className="px-1 text-caption text-danger">{error}</p>}
     </>
   );

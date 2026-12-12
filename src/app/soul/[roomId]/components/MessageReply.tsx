@@ -9,7 +9,7 @@ function getReplySummary(replyTo: ReplyTo): string {
     case 'file':
       return '[文件]';
     case 'game':
-      return replyTo.content || '[星球小游戏]';
+      return replyTo.content || '[聊天小游戏]';
     case 'video':
       return '[视频]';
     case 'audio':

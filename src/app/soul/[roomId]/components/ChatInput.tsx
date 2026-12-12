@@ -37,6 +37,7 @@ export function ChatInput() {
     const generation = ++draftGeneration.current;
     return () => { draftGeneration.current = generation + 1; };
   }, [roomId]);
+  const peer = useSoulStore(s => s.room?.peer);
   const { placeholder } = useAtmosphere();
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -117,7 +118,7 @@ export function ChatInput() {
           rows={1}
           autoSize={{ minRows: 1, maxRows: 5 }}
           className="w-full"
-          placeholder={placeholder}
+          placeholder={peer ? '发给' + peer.name : placeholder}
           onPaste={event => {
             const pasted = clipboardImages(event.clipboardData);
             if (!pasted.length) return;
