@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +9,7 @@ import { message } from '@/components/ui/message';
 import { Modal } from '@/components/ui/modal';
 import { Tabs } from '@/components/ui/tabs';
 import { Popconfirm } from '@/components/ui/popconfirm';
-import { Badge } from '@/components/ui/display';
+import { Badge, Spin, Tag } from '@/components/ui/display';
 import { bottleAction, useSocialStore, type Bottle, type BottleAction } from '../social/client';
 import styles from './bottle.module.css';
 
@@ -48,7 +48,15 @@ export function LetterInput({ value, change, disabled }: { value: string; change
   );
 }
 
-export function BottleDialog({ initialId, close }: { initialId?: string; close: () => void }) {
+const recordTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+
+function RecordStatus({ bottle }: { bottle: Bottle }) {
+  const actionable = bottle.state === 'held' || (bottle.state === 'waiting' && bottle.out);
+  return <Tag color={actionable ? 'processing' : bottle.state === 'chat' ? 'success' : undefined}>{status(bottle)}</Tag>;
+}
+
+export function BottleDialog({ initialId, close, scene }: { initialId?: string; close: () => void; scene?: 'light' | 'dark' }) {
+  const panelId = useId();
   const router = useRouter();
   const notifications = useSocialStore((s) => s.notifications);
   const [items, setItems] = useState<Bottle[]>();
@@ -65,7 +73,7 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
     try {
       const data = await bottleAction('list');
       if (version.current === current) {
-        setItems(data.items);
+        setItems(data.items ?? []);
         setError('');
       }
     } catch (e) {
@@ -111,32 +119,75 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
   };
   const held = item?.state === 'held';
   const waiting = item?.state === 'waiting';
-  const title = !id ? '漂流记录' : mode === 'report' ? '举报并屏蔽' : held && mode === 'reply' ? '写回信' : item?.out ? (item.reply ? '收到一封回信' : '我扔的瓶子') : '捞到一封信';
+  const canGoBack = mode !== 'detail' || (!initialId && !!id);
+  let title = '漂流记录';
+  if (id) {
+    if (!item) title = '漂流瓶';
+    else if (mode === 'report') title = '举报并屏蔽';
+    else if (held && mode === 'reply') title = '写回信';
+    else if (!item.out) title = '捞到一封信';
+    else title = item.reply ? '收到回信' : '我扔的瓶子';
+  }
   const visible = items?.filter((b) => b.out === out);
+  const tab = out ? 'out' : 'in';
   return (
-    <Modal open centered classNames={{ mask: styles.mask }} title={title} footer={null} width={490} onCancel={back}>
+    <Modal
+      open
+      centered
+      classNames={{ mask: styles.mask, container: styles.records, body: styles.recordsBody }}
+      title={
+        <span className="flex items-center gap-2">
+          {canGoBack && <Button size="sm" variant="ghost" icon={<Icon name="left" />} aria-label="返回" disabled={busy} onClick={back} />}
+          {title}
+          {!id && <span className="text-caption font-normal text-foreground-muted">近 30 天</span>}
+        </span>
+      }
+      footer={null}
+      width={510}
+      closable={{ disabled: busy }}
+      onCancel={(event) => {
+        if (busy) return;
+        if (event.type === 'keydown') back();
+        else close();
+      }}
+    >
       {error && (
-        <p role="alert">
-          {error} <Button onClick={refresh}>重试</Button>
+        <p role="alert" className="flex items-center justify-between gap-2 pb-3 text-foreground-secondary">
+          {error}
+          <Button size="sm" onClick={refresh}>
+            重试
+          </Button>
         </p>
       )}
-      {!items && !error && <p role="status">加载中…</p>}
-      {!id ? (
-        <>
+      {!initialId && (
+        <div hidden={!!id} className={styles.history}>
           <Tabs
             block
+            id={panelId}
+            panelId={panelId + '-list'}
+            data-mode={scene}
             aria-label="漂流记录"
-            activeKey={out ? 'out' : 'in'}
+            activeKey={tab}
             onChange={(v) => setOut(v === 'out')}
             items={[
               { key: 'out', label: '我扔的' },
               { key: 'in', label: '我捞的' }
             ]}
           />
-          <div className="mt-3 max-h-[55dvh] divide-y divide-border overflow-auto">
-            {visible?.length === 0 && <p className="py-8 text-center text-foreground-muted">还没有漂流记录</p>}
+          <div key={tab} id={panelId + '-list'} role="tabpanel" aria-labelledby={panelId + '-tab-' + tab} className={styles.recordList}>
+            {!visible && !error && (
+              <div className={styles.placeholder}>
+                <Spin />
+              </div>
+            )}
+            {visible?.length === 0 && (
+              <div className={styles.placeholder} role="status">
+                <Icon name={out ? 'send' : 'inbox'} size={30} />
+                {out ? '还没扔过瓶子' : '还没捞到瓶子'}
+              </div>
+            )}
             {visible?.map((b) => (
-              <div className="py-2" key={b.id}>
+              <div key={b.id} className={styles.recordRow}>
                 <Button
                   block
                   align="start"
@@ -147,22 +198,31 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
                   }}
                 >
                   <span className="min-w-0 flex-1 text-left">
-                    <span className="block truncate">{b.body || status(b)}</span>
-                    <time className="text-caption text-foreground-muted">{new Date(b.updated).toLocaleString('zh-CN', { hour12: false })}</time>
+                    <span className="block truncate text-foreground">{b.body || (out ? '我扔的瓶子' : '我捞的瓶子')}</span>
+                    <time className="mt-1 block text-caption font-normal tabular-nums text-foreground-muted" dateTime={new Date(b.updated).toISOString()}>
+                      {recordTime.format(b.updated)}
+                    </time>
                   </span>
-                  <span className="text-caption">{status(b)}</span>
                   {b.unread && <Badge dot />}
-                  <Icon name="right" />
+                  <RecordStatus bottle={b} />
+                  <Icon name="right" size="sm" />
                 </Button>
               </div>
             ))}
           </div>
-        </>
-      ) : items && !item ? (
-        <p>漂流记录已失效</p>
-      ) : (
-        item && (
-          <div className="flex flex-col gap-5">
+        </div>
+      )}
+      {id &&
+        (!items ? (
+          !error && (
+            <div className={styles.placeholder}>
+              <Spin />
+            </div>
+          )
+        ) : !item ? (
+          <p className={styles.placeholder}>漂流记录已失效</p>
+        ) : (
+          <div key={mode} className={styles.detail}>
             {mode === 'report' && (waiting || held) ? (
               <>
                 <p>请选择原因。提交后双方不会再捞到彼此的瓶子。</p>
@@ -183,9 +243,10 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
               </>
             ) : (
               <>
-                <p className="text-caption text-foreground-muted">
-                  {status(item)}　{item.body && duration((item.state === 'sea' ? Date.now() : item.updated) - item.created)}
-                </p>
+                <div className="flex items-center gap-2 text-caption text-foreground-muted">
+                  <RecordStatus bottle={item} />
+                  {item.body ? duration((item.state === 'sea' ? Date.now() : item.updated) - item.created) : recordTime.format(item.updated)}
+                </div>
                 {item.body && <p className={styles.body}>{item.body}</p>}
                 {item.reply && (
                   <div className="rounded-lg bg-surface-inset p-4">
@@ -204,7 +265,7 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
                   </div>
                 )}
                 {waiting && item.out && <p className="text-caption text-foreground-secondary">接受后双方可见彼此的公开资料，原信和回信将进入私聊。</p>}
-                <div className="flex flex-wrap gap-3">
+                <div className="mt-auto flex flex-wrap gap-3">
                   {held && (
                     <>
                       <Button className="flex-1" disabled={busy} onClick={() => act('release')}>
@@ -236,8 +297,7 @@ export function BottleDialog({ initialId, close }: { initialId?: string; close: 
               </>
             )}
           </div>
-        )
-      )}
+        ))}
     </Modal>
   );
 }

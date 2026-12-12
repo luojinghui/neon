@@ -7,6 +7,7 @@ import { Button, buttonClassName } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { message } from '@/components/ui/message';
+import { SocketChatError } from '../soul/core/socketTransport';
 import { ProfileShortcut } from '../profile/components/ProfileShortcut';
 import { useSocialStore, bottleAction } from '../social/client';
 import { BottleDialog, LetterInput, errorText } from './BottleDialog';
@@ -26,15 +27,20 @@ export default function BottlePage() {
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState('');
   const [motion, setMotion] = useState<'cast' | 'pick'>();
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<{ cast: number; pick: number }>();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const noticeTimer = useRef<number>(0);
   const timer = useRef<number>(0);
   const token = useRef({ cast: '', pick: '' });
 
   useEffect(() => {
     setDay(daylight());
-    return () => window.clearTimeout(timer.current);
+    return () => {
+      window.clearTimeout(timer.current);
+      window.clearTimeout(noticeTimer.current);
+    };
   }, []);
   useEffect(() => {
     const el = canvas.current!;
@@ -59,12 +65,19 @@ export default function BottlePage() {
     };
   }, [ready, notifications]);
 
+  const showNotice = (text: string) => {
+    window.clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 2000);
+  };
+
   const perform = async (action: 'cast' | 'pick') => {
     if (busy || motion) return;
     setBusy(true);
     try {
       const requestId = (token.current[action] ||= crypto.getRandomValues(new Uint32Array(4)).join('-'));
       const result = await bottleAction(action, { token: requestId, body: action === 'cast' ? draft : undefined });
+      setNotice('');
       token.current[action] = '';
       setLeft(result.left);
       setPanel(undefined);
@@ -77,16 +90,19 @@ export default function BottlePage() {
           if (action === 'pick') {
             setSelected(result.item?.id);
             setPanel('letter');
-          } else message.success('已随海风寄出');
+          } else showNotice('已寄出');
         },
         reduced ? 1 : action === 'cast' ? 1530 : 550
       );
     } catch (e) {
-      message.error(errorText(e));
+      if (e instanceof SocketChatError && e.code === 'BOTTLE_EMPTY') showNotice(e.message);
+      else message.error(errorText(e));
     } finally {
       setBusy(false);
     }
   };
+  const quota = !ready ? '连接中…' : left ? `今日剩余　扔 ${left.cast} · 捞 ${left.pick}` : '加载中…';
+  const switchLabel = day ? '切换月夜' : '切换晨光';
   const locked = !ready || busy || !!motion;
   return (
     <main className={`app-screen ${styles.sea} ${day ? 'light' : 'dark'}`} data-day={day}>
@@ -100,11 +116,12 @@ export default function BottlePage() {
         <Button variant="ghost" feedback="none" icon={<Icon name="history" />} onClick={() => setPanel('history')} disabled={locked}>
           漂流记录
         </Button>
+        <Button feedback="none" variant="ghost" icon={<Icon name="info-circle" />} title="玩法" aria-label="玩法" onClick={() => setPanel('rules')} />
+        <Button feedback="none" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} title={switchLabel} aria-label={switchLabel} onClick={() => setDay(!day)} />
         <ProfileShortcut returnTo="/bottle" />
       </header>
       <div className={styles.title} data-casting={motion === 'cast'}>
         <h1>漂流瓶</h1>
-        <p>给远方，写一封信</p>
       </div>
       <div className={styles.float} data-motion={motion}>
         <Button variant="ghost" data-ui-surface aria-label="捞起海上的漂流瓶" disabled={locked || left?.pick === 0} onClick={() => perform('pick')}>
@@ -139,17 +156,9 @@ export default function BottlePage() {
           </Button>
         </div>
         <p role="status" className="mt-4 text-body">
-          {!ready ? '正在连接海岸…' : left ? `今日还可扔 ${left.cast} 次　·　捞 ${left.pick} 次` : '正在加载…'}
+          {notice || quota}
         </p>
       </div>
-      <footer className={`bottle-footer ${styles.foot}`}>
-        <Button feedback="none" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} onClick={() => setDay(!day)}>
-          {day ? '切换月夜' : '切换晨光'}
-        </Button>
-        <Button feedback="none" variant="ghost" icon={<Icon name="info-circle" />} onClick={() => setPanel('rules')}>
-          玩法
-        </Button>
-      </footer>
       {panel === 'compose' && (
         <Modal
           open
@@ -179,16 +188,17 @@ export default function BottlePage() {
         </Modal>
       )}
       {panel === 'rules' && (
-        <Modal open centered classNames={{ mask: styles.mask }} title="漂流瓶玩法" footer={null} onCancel={() => setPanel(undefined)}>
-          <div className="space-y-3 text-body-lg">
-            <p>每天可以扔 66 次、捞 66 次，北京时间零点重置。没捞到不扣次数。</p>
-            <p>瓶子最多漂 7 天。捞起后可以放回海里，也可以在到期前保留最多 24 小时，稍后从漂流记录回信。</p>
-            <p>每个瓶子只收一封匿名回信。瓶主在 7 天内接受邀请后，双方可见彼此的公开资料，并转入私信。</p>
-            <p>漂流记录保留 30 天，已建立的私聊可从个人中心的消息列表继续。</p>
+        <Modal open centered classNames={{ mask: styles.mask }} title="玩法" width={380} footer={null} onCancel={() => setPanel(undefined)}>
+          <div className="space-y-3 text-body text-foreground-secondary">
+            <p>每天可扔、捞各 66 次。</p>
+            <p>瓶子最多漂 7 天，捞起后最多保留 24 小时。</p>
+            <p>匿名回信，对方接受后即可私聊。</p>
           </div>
         </Modal>
       )}
-      {(panel === 'history' || panel === 'letter') && <BottleDialog initialId={panel === 'letter' ? selected : undefined} close={() => setPanel(undefined)} />}
+      {(panel === 'history' || panel === 'letter') && (
+        <BottleDialog scene={day ? 'light' : 'dark'} initialId={panel === 'letter' ? selected : undefined} close={() => setPanel(undefined)} />
+      )}
     </main>
   );
 }

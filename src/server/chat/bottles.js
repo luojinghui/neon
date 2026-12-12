@@ -145,7 +145,7 @@ class Bottles {
           data.items.push(b);
         } else {
           const pool = data.items.filter((item) => item.state === 'sea' && item.owner !== key && !item.visits.some((v) => v.key === key) && !blocked(data.blocks, item.owner, key));
-          if (!pool.length) throw new Error('海面很安静，暂时没有新瓶子。这次不扣次数。');
+          if (!pool.length) throw Object.assign(new Error('暂时没有新瓶子'), { code: 'BOTTLE_EMPTY' });
           b = pool[randomInt(pool.length)];
           b.visits.push({ key, at: now });
           Object.assign(b, { reader: key, state: 'held', until: Math.min(now + DAY, b.created + 7 * DAY) });

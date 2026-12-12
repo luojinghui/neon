@@ -44,7 +44,7 @@
      the glass layers still sample the page behind. */
   overflow: hidden;
 }
-:global(.dark) .track {
+:global(.dark) .root:not([data-mode='light']) .track, .root[data-mode='dark'] .track {
   --tabs-glass-tint: hsl(0 0% 100% / .07);
   --tabs-glass-filter: blur(20px) saturate(1.6) brightness(.9);
   --tabs-glass-shadow: inset 0 1px 2px hsl(0 0% 0% / .35), inset 0 -.5px 0 hsl(0 0% 100% / .08), inset 0 0 0 .5px hsl(0 0% 100% / .09);
@@ -105,7 +105,7 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .track { --tabs-glass-tint: hsl(var(--surface-inset)); --tabs-thumb-fill: hsl(var(--surface)); --tabs-lens-fill: hsl(var(--surface)); --tabs-sheen: linear-gradient(transparent, transparent); }
-  :global(.dark) .track { --tabs-thumb-fill: hsl(var(--surface-active)); --tabs-lens-fill: hsl(var(--surface-active)); }
+  :global(.dark) .root:not([data-mode='light']) .track, .root[data-mode='dark'] .track { --tabs-thumb-fill: hsl(var(--surface-active)); --tabs-lens-fill: hsl(var(--surface-active)); }
   .track::before, .indicator::before, .track[data-pressed] .indicator::before, .track[data-dragging] .indicator::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .indicator::after { display: none; }
 }

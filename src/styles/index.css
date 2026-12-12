@@ -600,7 +600,7 @@
   --foreground: 211 70% 97%;
   --foreground-secondary: 211 50% 92%;
 }
-[data-day] :is(.bottle-footer, .bottle-actions) {
+[data-day] .bottle-actions {
   --foreground-secondary: 205 65% 98%;
   --foreground: 205 65% 98%;
 }

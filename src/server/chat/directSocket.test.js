@@ -299,7 +299,10 @@ test('bottles remain anonymous until consent, reuse a direct and count acceptanc
   const id = fresh.item.id;
   assert.equal(fresh.left.cast, 65);
   assert.equal((await action(a, 'cast', { body: '见字如面', token: 'request-1' })).item.id, id);
-  await rejected(a, 'bottle:action', { action: 'pick', token: 'request-2' });
+  const empty = await rejected(a, 'bottle:action', { action: 'pick', token: 'request-2' });
+  assert.equal(empty.code, 'BOTTLE_EMPTY');
+  assert.equal(empty.error, '暂时没有新瓶子');
+  assert.equal((await action(a, 'quota')).left.pick, 66);
   const picked = await action(b, 'pick', { token: 'request-3' });
   assert.equal(picked.left.pick, 65);
   assert.equal(picked.item.body, fresh.item.body);
