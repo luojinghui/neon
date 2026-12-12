@@ -1,4 +1,4 @@
-import { isPlazaMessageId, PLAZA_PATH } from '../cloud/navigation';
+import { isPlazaMessageId, PLAZA_PATH, RELAY_PATH } from '../cloud/navigation';
 
 const MAX_RETURN_LENGTH = 2048;
 const MAX_RETURN_DEPTH = 4;
@@ -18,7 +18,7 @@ function isPlazaReturnTo(value: string): boolean {
 }
 
 export function isSimpleAppReturn(value: string): boolean {
-  return SIMPLE_RETURNS.has(value)
+  return value === RELAY_PATH || SIMPLE_RETURNS.has(value)
     || ROOM_RETURN_PATTERN.test(value)
     || ISLAND_RETURN_PATTERN.test(value)
     || isPlazaReturnTo(value);

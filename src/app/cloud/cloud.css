@@ -165,3 +165,9 @@
   .cloud-json-dialog .cloud-json-view { max-height: 70vh; max-height: 70dvh; }
 
 }
+
+/* Leave room for the third tab and both account controls on narrow phones. */
+@media (max-width: 420px) {
+  .cloud-page .app-topbar-grid { grid-template-columns: minmax(36px,1fr) auto minmax(78px,1fr); }
+  .cloud-tabs a[data-ui-surface][data-active], .cloud-tabs a[data-ui-surface] { padding-inline: .375rem; }
+}

@@ -20,15 +20,19 @@ import VersionModal from './components/VersionModal';
 import CloudTabs from './components/CloudTabs';
 import Plaza from './plaza/Plaza';
 import PlazaShareContent from './plaza/PlazaShareContent';
-import { CLOUD_PATH, PLAZA_PATH, plazaSharePath } from './navigation';
+import { CLOUD_PATH, PLAZA_PATH, RELAY_PATH, plazaSharePath } from './navigation';
+import dynamic from 'next/dynamic';
 import './cloud.css';
+
+const Relay = dynamic(() => import('./relay/Relay'), { ssr: false });
 
 function CloudPage() {
   const params = useSearchParams();
+  const isRelay = params.get('tab') === 'relay';
   const isPlaza = params.get('tab') === 'plaza';
   const messageId = isPlaza ? params.get('id') : null;
-  const queryPassword = isPlaza ? null : params.get('pwd');
-  const viewKey = isPlaza ? messageId !== null ? `share:${messageId}` : 'plaza' : 'cloud';
+  const queryPassword = isPlaza || isRelay ? null : params.get('pwd');
+  const viewKey = isRelay ? 'relay' : isPlaza ? messageId !== null ? `share:${messageId}` : 'plaza' : 'cloud';
   const scrollPositions = useRef<Record<string, number>>({});
   const handledQueryPassword = useRef<string | null>(null);
   const message = useMessage();
@@ -67,7 +71,7 @@ function CloudPage() {
   useEffect(() => {
     if (handledSendVersion.current === sendSuccessVersion) return;
     handledSendVersion.current = sendSuccessVersion;
-    if (isPlaza || !showContentInfo || !password) return;
+    if (isRelay || isPlaza || !showContentInfo || !password) return;
 
     const frame = requestAnimationFrame(() => {
       const state = useCloudStore.getState();
@@ -91,16 +95,16 @@ function CloudPage() {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [sendSuccessVersion, showContentInfo, password, isPlaza]);
+  }, [sendSuccessVersion, showContentInfo, password, isPlaza, isRelay]);
 
   return (
     <div className={`cloud-page${isPlaza ? ' plaza-page' : ''} app-screen w-full bg-background flex flex-col select-none`}>
-      <TopBar middle={<CloudTabs />} backHref="/" backLabel="首页" right={<><ProfileShortcut returnTo={isPlaza ? messageId !== null ? plazaSharePath(messageId) : PLAZA_PATH : CLOUD_PATH} /><ThemeToggle /></>} />
+      <TopBar middle={<CloudTabs />} backHref="/" backLabel="首页" right={<><ProfileShortcut returnTo={isRelay ? RELAY_PATH : isPlaza ? messageId !== null ? plazaSharePath(messageId) : PLAZA_PATH : CLOUD_PATH} /><ThemeToggle /></>} />
 
       {/* Content */}
       <main ref={contentRef} onScroll={event => { scrollPositions.current[viewKey] = event.currentTarget.scrollTop; }} className="content app-scroll-main w-full pt-[var(--app-page-top)] pb-8 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="app-content-width">
-          <div data-cloud-view="cloud" hidden={isPlaza} className="space-y-4">
+          <div data-cloud-view="cloud" hidden={isPlaza || isRelay} className="space-y-4">
             <ContentEditor />
 
             <Show is={queryFilesCount > 0}>
@@ -113,6 +117,7 @@ function CloudPage() {
               </div>
             </Show>
           </div>
+          {isRelay && <div data-cloud-view="relay"><Relay /></div>}
           <div data-cloud-view="plaza" hidden={!isPlaza || messageId !== null}>
             <Plaza active={isPlaza && messageId === null} />
           </div>

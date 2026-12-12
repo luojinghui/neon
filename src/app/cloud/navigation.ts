@@ -1,4 +1,5 @@
 export const CLOUD_PATH = '/cloud';
+export const RELAY_PATH = '/cloud?tab=relay';
 export const PLAZA_PATH = '/cloud?tab=plaza';
 
 export const plazaSharePath = (messageId: string) => `${PLAZA_PATH}&id=${encodeURIComponent(messageId)}`;

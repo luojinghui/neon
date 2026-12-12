@@ -1,4 +1,4 @@
-import { isPlazaMessageId, PLAZA_PATH } from '../cloud/navigation';
+import { isPlazaMessageId, PLAZA_PATH, RELAY_PATH } from '../cloud/navigation';
 import { isSafeMomentDetailReturn, isSimpleAppReturn } from '../moments/navigation';
 
 const ROOM_RETURN_PATTERN = /^\/soul\/[A-Za-z0-9_-]+$/;
@@ -37,6 +37,7 @@ export function getProfileBackLabel(returnTo: string): string {
   if (ROOM_RETURN_PATTERN.test(returnTo)) return '聊天';
   if (returnTo === '/island' || ISLAND_RETURN_PATTERN.test(returnTo)) return '浮岛';
   if (returnTo === '/soul') return '星球';
+  if (returnTo === RELAY_PATH) return '接力';
   if (returnTo === '/cloud') return '云传';
   if (isPlazaReturnTo(returnTo)) return '广场';
   if (returnTo === '/moments') return '星河';

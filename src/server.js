@@ -1,4 +1,5 @@
 const express = require('express');
+const { mountRelay } = require('./server/cloud/relay');
 const { mountFireworks } = require('./server/fireworks/service');
 const http = require('http');
 const next = require('next');
@@ -85,6 +86,7 @@ nextApp
     });
 
     mountAdminController(app, io);
+    server.once('close', mountRelay(io));
     server.once('close', mountFireworks(app, io));
     app.use('/api/push', createPushRouter());
     chatController.mountCallSharing(app, io);
