@@ -19,9 +19,12 @@ export function TogetherButton() {
       variant="ghost"
       disabled={!start}
       onClick={() => start?.()}
-      icon={<Icon name="play-circle-filled" tone="primary" />}
+      aria-label="一起"
+      title="一起看 · 一起听"
+      className="inline-flex h-8 items-center justify-center gap-1.5 px-2 text-xs"
     >
-      一起
+      <Icon name="play-circle" />
+      <span className="hidden sm:inline">一起</span>
     </Button>
   );
 }
@@ -79,7 +82,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
               <div className={styles.row}>
                 <span className={styles.symbol}>
                   <Icon
-                    name={s.mode === 'album' ? 'picture' : s.mode === 'video' ? 'video-camera' : 'play-circle-filled'}
+                    name={s.mode === 'album' ? 'picture' : s.mode === 'video' ? 'play-circle' : 'headphones'}
                     tone="primary"
                     size="lg"
                   />
@@ -111,13 +114,21 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
               {!s.started ? (
                 <div className={styles.ticket}>
                   <b>{s.host ? '等待 ' + s.names[1] + ' 接受邀请' : s.names[0] + ' 邀请你' + labels[s.mode]}</b>
-                  <p>{s.queue[0]?.title || s.files[0]?.name}</p>
-                  <p>
-                    {s.files.length
-                      ? `${s.files.length} 个文件 · ${bytes(total(s.files))} · 双方均可保留完整原件与元数据。`
-                      : '双方独立访问在线曲库。'}
-                    WebRTC 可能直连或经过中继，直连可能暴露网络地址。结束后各自留存本机票根。
-                  </p>
+                  <div className={styles.item}>
+                    <span className="min-w-0 flex-1 truncate">{s.queue[0]?.title || s.files[0]?.name}</span>
+                    {s.files.length > 0 && (
+                      <span className="text-caption">
+                        {s.mode === 'album' && s.files.length + ' 张 · '}
+                        {bytes(total(s.files))}
+                      </span>
+                    )}
+                  </div>
+                  {!s.host && (
+                    <details className="text-caption text-foreground-secondary">
+                      <summary className="cursor-pointer">连接与隐私</summary>
+                      直连可见网络地址，也可能使用中继。{s.files.length > 0 && '双方可保存原件。'}纪念票保存在本机。
+                    </details>
+                  )}
                   <div className={styles.row}>
                     <Button onClick={() => send('leave')}>{s.host ? '取消邀请' : '婉拒'}</Button>
                     {!s.host && (
@@ -189,7 +200,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                         {s.host ? '正在发送' : '正在接收'} · {Math.floor(s.progress * 100)}%
                       </b>
                       <progress className="w-full" max={1} value={s.progress} />
-                      <p>{bytes(total(s.files))} · 完整传输并校验后才能开始，请保持页面打开。</p>
+                      <p>{bytes(total(s.files))} · 请保持页面打开</p>
                     </div>
                   ) : (
                     <Player s={s} send={send} />

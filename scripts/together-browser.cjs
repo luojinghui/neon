@@ -7,8 +7,80 @@ const download = async (p, name) => {
   const [item] = await Promise.all([p.waitForEvent('download'), click(p, name)]);
   return fs.readFileSync(await item.path());
 };
-module.exports = async function together(a, b, output, wait) {
-  for (const p of [a, b]) p.setDefaultTimeout(12000);
+module.exports = async function together(a, joinMobile, output, wait) {
+  a.setDefaultTimeout(12000);
+  const tab = (p, name) => p.getByRole('tab', { name, exact: true });
+  const media = (p) => p.locator('input[aria-label="选择本地媒体"]');
+  const shot = (p, name) => p.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+  const insideViewport = async (el) =>
+    el.evaluate((node) => {
+      const r = node.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+    });
+  // The server enforces a two-second cooldown between invitations from the same socket.
+  let nextInvite = 0;
+  const invite = async () => {
+    await wait(() => Date.now() >= nextInvite, 'invitation cooldown');
+    await click(a, '发送邀请');
+    nextInvite = Date.now() + 2100;
+  };
+  await click(a, '一起');
+  await a.getByText('等对方打开这段聊天').waitFor();
+  await shot(a, 'launcher-alone');
+  await media(a).setInputFiles({ name: '空文件.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(0) });
+  await a.getByText('文件为空，请重新选择').waitFor();
+  // A sparse file exercises the size limit without transferring a large buffer through Playwright.
+  const oversized = path.join(output, 'too-large.mp4');
+  fs.writeFileSync(oversized, '');
+  try {
+    fs.truncateSync(oversized, 256 * 1024 * 1024 + 1);
+    await media(a).setInputFiles(oversized);
+    await a.getByText('超过 256 MB，请选择更小的文件').waitFor();
+  } finally {
+    fs.unlinkSync(oversized);
+  }
+  await media(a).setInputFiles({ name: '旅行.mp4', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64) });
+  await a.getByText('旅行.mp4').waitFor();
+  assert.equal(await button(a, '发送邀请').count(), 0);
+  const b = await joinMobile();
+  b.setDefaultTimeout(12000);
+  await button(a, '发送邀请').waitFor();
+  assert(await button(a, '发送邀请').isEnabled());
+  await invite();
+  await button(b, '接受并同步').waitFor();
+  await click(a, '取消邀请');
+  await button(b, '接受并同步').waitFor({ state: 'detached' });
+  console.log('PASS file before guest joins, live presence, invite and cancel');
+
+  // Real touch scrolling in a short webview must reach the last game without moving the header.
+  await b.setViewportSize({ width: 360, height: 420 });
+  await button(b, '星游').tap();
+  const body = b.locator('.ui-modal-body');
+  await body.waitFor();
+  await button(b, '霓虹特工').waitFor();
+  await shot(b, 'games-start');
+  const box = await body.boundingBox();
+  const touch = await b.context().newCDPSession(b);
+  const swipe = async (type, y) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + 50, y: box.y + y }]
+    });
+  await swipe('touchStart', box.height - 16);
+  for (let y = box.height - 32; y > 8; y -= 16) await swipe('touchMove', y);
+  await swipe('touchEnd', 0);
+  await wait(
+    () => body.evaluate((el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2),
+    'game list swipe reaches bottom'
+  );
+  assert(await insideViewport(tab(b, '星游')));
+  await shot(b, 'games-end');
+  await tab(b, '一起玩').tap();
+  await b.getByRole('group', { name: '一起玩' }).waitFor();
+  await click(b, '关闭弹窗');
+  await touch.detach();
+  console.log('PASS short-screen game sheet swipe, pinned tabs and category change');
+
   const png = Buffer.from(
     await a.evaluate(() => {
       const c = document.createElement('canvas');
@@ -45,10 +117,10 @@ module.exports = async function together(a, b, output, wait) {
   const start = async (filelist) => {
     await click(a, '一起');
     if (filelist) {
-      if (filelist.length > 1) await click(a, '一起看相册');
+      if (filelist.length > 1) await tab(a, '相册').click();
       await a.locator('input[aria-label="选择本地媒体"]').setInputFiles(filelist);
     } else {
-      await click(a, '一起听音乐');
+      await tab(a, '音乐').click();
       await click(a, '贝多芬');
       await a
         .getByText(/Ludwig van Beethoven/)
@@ -56,7 +128,9 @@ module.exports = async function together(a, b, output, wait) {
         .waitFor();
       await button(a, '选这首').first().click();
     }
-    await click(a, '发送邀请');
+    await button(a, '发送邀请').waitFor();
+    await shot(a, filelist ? (filelist.length > 1 ? 'choose-album' : 'choose-video') : 'choose-song');
+    await invite();
     await click(b, filelist ? '接受并同步' : '加入一起听');
     await wait(
       async () => (await button(b, '标记').count()) && (await button(b, '标记').isEnabled()),
@@ -82,6 +156,25 @@ module.exports = async function together(a, b, output, wait) {
     mimeType: 'image/png',
     buffer: i ? png : Buffer.concat([png, Buffer.alloc(1100000)])
   }));
+  await b.evaluate(() => {
+    document.documentElement.classList.remove('light');
+    document.documentElement.classList.add('dark');
+  });
+  await click(b, '一起');
+  await shot(b, 'mobile-launch');
+  await tab(b, '视频').focus();
+  await b.keyboard.press('ArrowRight');
+  await media(b).setInputFiles(Array.from({ length: 12 }, (_, i) => ({ ...files[1], name: '相册' + i + '.png' })));
+  await button(b, '发送邀请').waitFor();
+  assert(await insideViewport(button(b, '发送邀请')));
+  await button(b, '移除 相册11.png').scrollIntoViewIfNeeded();
+  assert(await insideViewport(button(b, '发送邀请')));
+  await shot(b, 'mobile-album');
+  await b.keyboard.press('Escape');
+  await b.setViewportSize({ width: 390, height: 844 });
+  await click(b, '一起');
+  await shot(b, 'mobile-dark');
+  await click(b, '关闭弹窗');
   await start(files);
   await b
     .getByText(process.env.TOGETHER_LOCAL_RELAY ? /TURN 中继/ : /WebRTC 直连/)

@@ -101,7 +101,7 @@ async function waitFor(check, label, timeout = 30000) {
       return page;
     }
     if (process.env.WEBRTC_TOGETHER_ONLY) {
-      await require('./together-browser.cjs')(await participant(), await participant(true), output, waitFor);
+      await require('./together-browser.cjs')(await participant(), () => participant(true), output, waitFor);
       assert.deepEqual(errors, []); return;
     }
     if (process.env.WEBRTC_CLIPBOARD_ONLY) {

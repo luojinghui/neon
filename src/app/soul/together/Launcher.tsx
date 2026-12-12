@@ -1,11 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Icon } from '@/components/ui/icon';
+import { Tabs } from '@/components/ui/tabs';
+import { useSoulStore } from '../store';
 import { soulChat } from '../core';
 import { history, saveTicket, storeTickets } from './ticket';
-import { labels, bytes, total, message, type Mode, type Track } from './types';
+import { LocalMedia } from './LocalMedia';
+import { message, type Mode, type Track } from './types';
 import styles from './together.module.css';
 
 type Person = { key: string; name: string };
@@ -66,7 +69,7 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
         <Input
           prefix={<Icon name="search" />}
           aria-label="搜索音乐"
-          placeholder="曲名、演奏者或作曲家"
+          placeholder="搜索音乐"
           value={query}
           onChange={(e) => set(e.target.value)}
           allowClear
@@ -76,20 +79,18 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
         </Button>
       </form>
       <div className={styles.row}>
-        {data.jamendo ? (
-          ['Musopen', 'Jamendo'].map((source) => (
-            <Button
-              key={source}
-              size="sm"
-              aria-pressed={source === filters.source}
-              onClick={() => search({ query, source, page: 0 })}
-            >
-              {source}
-            </Button>
-          ))
-        ) : (
-          <span className="text-caption text-foreground-muted">Musopen · 公共领域录音</span>
-        )}
+        {data.jamendo
+          ? ['Musopen', 'Jamendo'].map((source) => (
+              <Button
+                key={source}
+                size="sm"
+                aria-pressed={source === filters.source}
+                onClick={() => search({ query, source, page: 0 })}
+              >
+                {source}
+              </Button>
+            ))
+          : null}
         {filters.source === 'Musopen' &&
           ['巴赫', '贝多芬', '莫扎特'].map((q) => (
             <Button
@@ -105,21 +106,23 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
             </Button>
           ))}
       </div>
-      <div className={styles.songs} key={filters.page + filters.query + filters.source}>
+      <div className={styles.results} key={filters.page + filters.query + filters.source}>
         {error ? (
           <p role="alert">{error}</p>
         ) : busy ? (
           '加载曲库…'
         ) : !data.tracks.length ? (
-          '没有找到，换个曲名或作曲家试试'
+          '未找到歌曲'
         ) : (
           data.tracks.map((t) => (
             <div className={styles.item} key={t.id}>
               <div className="min-w-0 flex-1">
-                <b className="line-clamp-2" title={t.title}>
+                <b className="block truncate" title={t.title}>
                   {t.title}
                 </b>
-                <Source track={t} />
+                <p className="truncate text-caption text-foreground-muted">
+                  {t.artist} · {t.source}
+                </p>
               </div>
               <Button size="sm" onClick={() => pick(t)}>
                 {label}
@@ -144,12 +147,133 @@ export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Tra
     </div>
   );
 }
-const accept = {
-  video: 'video/mp4,video/webm',
-  audio: 'audio/mp4,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/webm',
-  album: 'image/jpeg,image/png,image/webp,image/gif'
-};
-const choices = ['video', 'album', 'online', 'audio'] as const;
+function Tickets() {
+  const [tickets, setTickets] = useState(history);
+  return (
+    <div className={styles.stack}>
+      {!tickets.length && <p>暂无纪念票</p>}
+      {tickets.map((t) => (
+        <section key={t.id} className={styles.ticket}>
+          <b>
+            {t.title} · {t.names.join(' × ')}
+          </b>
+          <p>
+            {new Date(t.started).toLocaleString()} · {t.marks.length} 个标记
+          </p>
+          <details>
+            <summary>查看内容</summary>
+            {t.contents.map((v, i) => (
+              <div key={i}>
+                {t.sources[i] ? (
+                  <a className="underline" href={t.sources[i]} target="_blank" rel="noreferrer">
+                    {v}
+                  </a>
+                ) : (
+                  v
+                )}
+              </div>
+            ))}
+            {t.marks.join(' / ')}
+          </details>
+          <div className={styles.row}>
+            <Button size="sm" onClick={() => saveTicket(t)}>
+              导出票根
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const rest = tickets.filter((v) => v.id !== t.id);
+                storeTickets(rest);
+                setTickets(rest);
+              }}
+            >
+              删除
+            </Button>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const tabs = [
+  {
+    key: 'video',
+    label: (
+      <>
+        <Icon name="play-circle" />
+        视频
+      </>
+    )
+  },
+  {
+    key: 'album',
+    label: (
+      <>
+        <Icon name="picture" />
+        相册
+      </>
+    )
+  },
+  {
+    key: 'online',
+    label: (
+      <>
+        <Icon name="headphones" />
+        音乐
+      </>
+    )
+  }
+];
+
+function usePartners(roomId: string) {
+  const version = useSoulStore((state) => state.membersVersion);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function update() {
+      try {
+        const next = await soulChat.together<Person[]>({ roomId, op: 'people' });
+        if (!active) return;
+        setPeople(next);
+        setError('');
+        // Never silently substitute another recipient if the intended partner leaves.
+        setTarget((old) => old || (next.length === 1 ? next[0].key : ''));
+      } catch (e) {
+        if (active) setError(message(e));
+      } finally {
+        if (active) {
+          setLoading(false);
+          // Busy partners can become available without rejoining the room.
+          timer = setTimeout(update, 5000);
+        }
+      }
+    }
+    void update();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [roomId, version, revision]);
+  return {
+    people,
+    partner: people.find((p) => p.key === target),
+    setTarget,
+    error,
+    loading,
+    refresh: () => {
+      setLoading(true);
+      setRevision((v) => v + 1);
+    }
+  };
+}
+
 export function Launcher({
   roomId,
   close,
@@ -159,224 +283,218 @@ export function Launcher({
   close: () => void;
   invite: (target: string, mode: Mode, files: File[], track?: string) => Promise<void>;
 }) {
-  const [people, show] = useState<Person[]>([]),
-    [target, setTarget] = useState('');
-  const [mode, choose] = useState<Mode>('video'),
-    [files, setFiles] = useState<File[]>([]);
-  const [track, pick] = useState<Track>(),
-    [tickets, showTickets] = useState(history);
-  const [error, fail] = useState(''),
-    [busy, load] = useState(false),
-    [archive, open] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const refresh = () => {
+  const [view, show] = useState<'main' | 'tickets' | 'people' | 'info'>('main');
+  const [mode, choose] = useState<Mode>('video');
+  const [files, setFiles] = useState<File[]>([]);
+  const [track, pick] = useState<Track>();
+  const [error, fail] = useState('');
+  const [busy, load] = useState(false);
+  const { people, partner, setTarget, error: presenceError, loading, refresh } = usePartners(roomId);
+  const panelId = useId();
+  const selected = mode === 'online' ? !!track : !!files.length;
+  const multiple = people.length > 1 || (!partner && people.length > 0);
+  const switchMode = (key: string) => {
+    choose(key as Mode);
+    setFiles([]);
+    pick(undefined);
     fail('');
-    soulChat
-      .together<Person[]>({ roomId, op: 'people' })
-      .then((v) => {
-        show(v);
-        setTarget(v.length === 1 ? v[0].key : '');
-      })
-      .catch((e) => fail(message(e)));
   };
-  useEffect(refresh, [roomId]);
   const send = async () => {
+    if (!partner || !selected || busy) return;
     load(true);
+    fail('');
     try {
-      await invite(target, mode, files, track?.id);
+      await invite(partner.key, mode, files, track?.id);
     } catch (e) {
       fail(message(e));
+      refresh();
     } finally {
       load(false);
     }
   };
-  return (
-    <Modal open onCancel={close} footer={null} title={archive ? '我的纪念票' : '邀请伙伴一起'} width={540}>
-      <div className={styles.stack}>
-        <div className={styles.row}>
+  const title = (
+    <div className={styles.item}>
+      {view === 'main' ? (
+        <>
+          <span className="flex-1">一起</span>
           <Button
             size="sm"
             variant="ghost"
-            icon={<Icon name={archive ? 'left' : 'history'} />}
-            onClick={() => open(!archive)}
+            disabled={busy}
+            icon={<Icon name="history" />}
+            onClick={() => show('tickets')}
           >
-            {archive ? '发起活动' : `纪念票 · ${tickets.length}`}
+            纪念票
           </Button>
-          <small className="text-foreground-muted">
-            {archive ? '仅存本机 · 最近 30 张' : '仅邀请当前会话的在线伙伴'}
-          </small>
-        </div>
-        {archive ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-label="共享说明"
+            icon={<Icon name="info-circle" />}
+            onClick={() => show('info')}
+          />
+        </>
+      ) : (
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Icon name="left" />}
+            aria-label="返回"
+            onClick={() => show('main')}
+          />
+          {{ people: '选择伙伴', info: '共享说明', tickets: '我的纪念票' }[view]}
+        </>
+      )}
+    </div>
+  );
+  const footer = (
+    <div className={styles.actions} aria-live="polite">
+      {(error || presenceError) && (
+        <p role="alert" className="text-danger text-caption">
+          {error || presenceError}
+        </p>
+      )}
+      <div className={styles.item}>
+        {presenceError || !people.length ? (
           <>
-            {!tickets.length && <p>第一次一起看或听结束后，就有第一张票了。</p>}
-            {tickets.map((t) => (
-              <section key={t.id} className={styles.ticket}>
-                <b>
-                  {t.title} · {t.names.join(' × ')}
-                </b>
-                <p>
-                  {new Date(t.started).toLocaleString()} · {t.marks.length} 个标记
-                </p>
-                <details>
-                  <summary>查看内容</summary>
-                  {t.contents.map((v, i) => (
-                    <div key={i}>
-                      {t.sources[i] ? (
-                        <a className="underline" href={t.sources[i]} target="_blank" rel="noreferrer">
-                          {v}
-                        </a>
-                      ) : (
-                        v
-                      )}
-                    </div>
-                  ))}
-                  {t.marks.join(' / ')}
-                </details>
-                <div className={styles.row}>
-                  <Button size="sm" onClick={() => saveTicket(t)}>
-                    导出票根
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      const rest = tickets.filter((v) => v.id !== t.id);
-                      storeTickets(rest);
-                      showTickets(rest);
-                    }}
-                  >
-                    删除
-                  </Button>
-                </div>
-              </section>
-            ))}
+            <span role="status" className="min-w-0 flex-1 text-foreground-secondary">
+              {loading ? '正在查找伙伴…' : presenceError ? '伙伴列表不可用' : '等对方打开这段聊天'}
+            </span>
+            <Button onClick={refresh} loading={loading} icon={<Icon name="refresh" />}>
+              刷新
+            </Button>
           </>
         ) : (
           <>
-            <div className={styles.row}>
-              {people.length ? (
-                people.map((p) => (
-                  <Button
-                    key={p.key}
-                    aria-pressed={p.key === target}
-                    onClick={() => setTarget(p.key)}
-                    icon={<Icon name={target === p.key ? 'check-circle' : 'user'} />}
-                  >
-                    {p.name}
-                  </Button>
-                ))
-              ) : (
-                <span>暂时没有空闲伙伴，请对方打开这段聊天</span>
-              )}
-              <Button variant="ghost" onClick={refresh} aria-label="刷新在线伙伴" icon={<Icon name="refresh" />} />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {choices.map((m, i) => (
+            <div className="min-w-0 flex-1">
+              {multiple ? (
                 <Button
-                  key={m}
-                  aria-pressed={mode === m}
-                  icon={<Icon name={(['video-camera', 'picture', 'play-circle-filled', 'file'] as const)[i]} />}
-                  onClick={() => {
-                    choose(m);
-                    setFiles([]);
-                    pick(undefined);
-                    fail('');
-                  }}
+                  variant={partner ? 'ghost' : selected ? 'primary' : 'outline'}
+                  disabled={busy}
+                  className="max-w-full"
+                  icon={<Icon name="team" />}
+                  onClick={() => show('people')}
                 >
-                  {m === 'audio' ? '本地音频' : labels[m]}
+                  <span className="truncate">{partner?.name || '选择伙伴'}</span>
+                  <Icon name="down" size="sm" />
                 </Button>
-              ))}
+              ) : (
+                <div className={styles.item} role="status">
+                  <span className={styles.online} />
+                  <span className="truncate">{partner?.name}</span>
+                </div>
+              )}
             </div>
+            {partner && selected && (
+              <Button variant="primary" size="lg" loading={busy} icon={<Icon name="send" />} onClick={send}>
+                发送邀请
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <Modal
+      open
+      centered
+      width={448}
+      title={title}
+      onCancel={close}
+      confirmLoading={busy}
+      footer={view === 'main' ? footer : null}
+      classNames={{ body: styles.launchBody }}
+    >
+      {view === 'tickets' ? (
+        <Tickets />
+      ) : view === 'info' ? (
+        <div className={styles.stack}>
+          <p>只分享有权发送的内容。对方接受后可保存原件，包括照片位置信息。</p>
+          <p>直连时双方可见网络地址，也可能使用中继。在线音乐由双方各自播放。</p>
+          <p>最近 30 张纪念票保存在本机。</p>
+        </div>
+      ) : view === 'people' ? (
+        <div className={styles.stack}>
+          {!people.length && <p role="status">暂无在线伙伴</p>}
+          {people.map((p) => (
+            <Button
+              block
+              variant="ghost"
+              align="start"
+              key={p.key}
+              aria-pressed={partner?.key === p.key}
+              onClick={() => {
+                setTarget(p.key);
+                fail('');
+                show('main');
+              }}
+            >
+              <span className={styles.online} />
+              <span className="min-w-0 flex-1 truncate text-left">{p.name}</span>
+              {partner?.key === p.key && <Icon name="check" />}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <div className={styles.stack}>
+          <Tabs
+            block
+            size="lg"
+            items={tabs}
+            activeKey={mode === 'audio' ? 'online' : mode}
+            aria-label="一起做什么"
+            disabled={busy}
+            onChange={switchMode}
+            panelId={panelId}
+          />
+          <div id={panelId} className={styles.stack}>
             {mode === 'online' ? (
               track ? (
-                <div className={styles.ticket}>
-                  <b>{track.title}</b>
-                  <Source track={track} />
-                  <Button size="sm" onClick={() => pick(undefined)}>
-                    重新选歌
+                <div className={styles.item}>
+                  <div className="min-w-0 flex-1">
+                    <b className="block truncate">{track.title}</b>
+                    <Source track={track} />
+                  </div>
+                  <Button disabled={busy} onClick={() => pick(undefined)}>
+                    换一首
                   </Button>
                 </div>
               ) : (
-                <Catalog roomId={roomId} pick={pick} label="选这首" />
+                <>
+                  <Button variant="ghost" icon={<Icon name="file" />} onClick={() => switchMode('audio')}>
+                    本地歌曲
+                  </Button>
+                  <Catalog
+                    roomId={roomId}
+                    pick={(t) => {
+                      pick(t);
+                      fail('');
+                    }}
+                    label="选这首"
+                  />
+                </>
               )
             ) : (
               <>
-                <input
-                  hidden
-                  key={mode}
-                  type="file"
-                  aria-label="选择本地媒体"
-                  ref={input}
-                  multiple={mode === 'album'}
-                  accept={accept[mode]}
-                  onChange={(e) => {
-                    setFiles(Array.from(e.target.files || []));
-                    e.target.value = '';
-                  }}
-                />
-                <Button block size="lg" icon={<Icon name="plus" />} onClick={() => input.current?.click()}>
-                  {mode === 'album'
-                    ? '选择照片 · 最多 30 张'
-                    : mode === 'video'
-                      ? '选择视频 · MP4 / WebM'
-                      : '选择本地歌曲'}
-                </Button>
-                {files.length > 0 && (
-                  <div className={styles.songs}>
-                    {files.map((f, i) => (
-                      <div className={styles.item} key={i}>
-                        <span className="flex-1 truncate">
-                          {i + 1}. {f.name}
-                        </span>
-                        {i > 0 && (
-                          <Button
-                            size="sm"
-                            onClick={() => {
-                              const next = files.slice();
-                              [next[i], next[i - 1]] = [next[i - 1], next[i]];
-                              setFiles(next);
-                            }}
-                          >
-                            上移
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          aria-label={'移除 ' + f.name}
-                          onClick={() => setFiles(files.filter((x) => x !== f))}
-                          icon={<Icon name="close" />}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                {mode === 'audio' && (
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    icon={<Icon name="left" />}
+                    onClick={() => switchMode('online')}
+                  >
+                    在线曲库
+                  </Button>
                 )}
-                <p className="text-caption">
-                  {bytes(total(files))} / 256 MiB · 对方可保存完整原件，包括照片定位信息。请确认有权分享。
-                </p>
+                <LocalMedia mode={mode} busy={busy} files={files} setFiles={setFiles} fail={fail} />
               </>
             )}
-            <p className="text-caption text-foreground-secondary">
-              同意后通过 WebRTC 连接，可能使用 TURN 中继。直连可能暴露网络地址。结束后双方各自保留一张本机纪念票。
-            </p>
-            <Button
-              variant="primary"
-              block
-              disabled={
-                !target || (mode === 'online' ? !track : !files.length || files.length > 30 || total(files) > 268435456)
-              }
-              loading={busy}
-              onClick={send}
-            >
-              发送邀请
-            </Button>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

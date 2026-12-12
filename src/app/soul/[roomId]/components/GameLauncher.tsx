@@ -157,6 +157,7 @@ export function GameSetupModal({ kind, onClose }: { kind: 'rps' | 'draw'; onClos
 
 export function GameLauncher() {
   const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState<'arcade' | 'party'>('arcade');
   const [setup, setSetup] = useState<'rps' | 'draw' | null>(null);
   const [imposterSetup, setImposterSetup] = useState(false);
@@ -245,14 +246,36 @@ export function GameLauncher() {
     </div>
   );
 
+  const tabs = !direct && (
+    <Tabs
+      size="sm"
+      block
+      aria-label="游戏类型"
+      activeKey={tab}
+      onChange={(key) => setTab(key as 'arcade' | 'party')}
+      items={[
+        { key: 'arcade', label: '星游' },
+        { key: 'party', label: '一起玩' }
+      ]}
+    />
+  );
+  const games = (
+    <>
+      {direct || tab === 'arcade' ? arcadeGrid : partyGrid}
+      {error && <p role="alert" className="px-1 text-caption text-danger">{error}</p>}
+    </>
+  );
+  const toggle = (next: boolean) => {
+    if (next) setSheet(window.matchMedia('(max-width: 640px), (pointer: coarse)').matches);
+    setOpen(next);
+    if (!next) setError('');
+  };
+
   return (
     <>
       <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setError('');
-        }}
+        open={open && !sheet}
+        onOpenChange={toggle}
         trigger="click"
         placement="top"
         width="min(324px, calc(100vw - 24px))"
@@ -261,30 +284,7 @@ export function GameLauncher() {
         radius="lg"
         arrow={false}
         bodyStyle={{ padding: 0 }}
-        content={
-          <div className={styles.gameMenu}>
-            {!direct ? (
-              <Tabs
-                size="sm"
-                block
-                activeKey={tab}
-                onChange={(key) => setTab(key as 'arcade' | 'party')}
-                items={[
-                  { key: 'arcade', label: '星游' },
-                  { key: 'party', label: '一起玩' }
-                ]}
-              />
-            ) : null}
-
-            {direct || tab === 'arcade' ? arcadeGrid : partyGrid}
-
-            {error ? (
-              <p role="alert" className="px-1 text-caption text-danger">
-                {error}
-              </p>
-            ) : null}
-          </div>
-        }
+        content={<div className={styles.gameMenu}>{tabs}{games}</div>}
       >
         <Button
           size="sm"
@@ -298,6 +298,20 @@ export function GameLauncher() {
           <span className="hidden sm:inline">星游</span>
         </Button>
       </Popover>
+      {sheet && open && (
+        <Modal
+          open
+          centered
+          title={tabs || '星游'}
+          aria-label="星游"
+          width={420}
+          classNames={{ body: styles.gameScroll }}
+          onCancel={() => toggle(false)}
+          footer={null}
+        >
+          {games}
+        </Modal>
+      )}
 
       {setup ? <GameSetupModal key={setup} kind={setup} onClose={() => setSetup(null)} /> : null}
       {imposterSetup ? (

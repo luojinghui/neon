@@ -6,7 +6,7 @@ function check(ok, error = '无效的一起请求') {
   if (!ok) throw new Error(error);
 }
 const formats = {
-  video: ['video/mp4', 'video/webm'],
+  video: ['video/mp4', 'video/webm', 'video/quicktime'],
   album: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   audio: ['audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/webm']
 };

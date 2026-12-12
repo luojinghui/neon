@@ -22,7 +22,12 @@ export function downloadFile(file: File) {
   const url = URL.createObjectURL(file);
   // The remote filename is untrusted. Pin the extension to the accepted media type.
   const ext = file.type.split('/')[1].replace('x-wav', 'wav');
-  download(url, (file.name.replace(/\.[^.]*$/, '') || 'Neon') + '.' + (file.type === 'audio/mp4' ? 'm4a' : ext));
+  download(
+    url,
+    (file.name.replace(/\.[^.]*$/, '') || 'Neon') +
+      '.' +
+      (file.type === 'audio/mp4' ? 'm4a' : file.type === 'video/quicktime' ? 'mov' : ext)
+  );
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
