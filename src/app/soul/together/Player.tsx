@@ -127,7 +127,7 @@ export function Player({
     const target = () => Math.min(el.duration || Infinity, pb.at + (pb.playing ? Math.max(0, due()) / 1000 : 0));
     if (!pb.playing) {
       el.pause();
-      el.currentTime = target();
+      if (Math.abs(el.currentTime - target()) > 0.01) el.currentTime = target();
       setTime(el.currentTime);
       return;
     }
@@ -159,12 +159,19 @@ export function Player({
     playsInline: true,
     preload: 'auto',
     onTimeUpdate: () => setTime(current()),
-    onWaiting: () => {
-      if (both && pb.playing && !media.current?.seeking) play(false);
+    // Local files are already verified in full. Mobile browsers may defer canplay
+    // until play() is called. A transient waiting event must not pause the peer.
+    onLoadedMetadata: () => {
+      const el = media.current;
+      if (el instanceof HTMLVideoElement && el.videoHeight) size(el.videoWidth / el.videoHeight);
+      if (!online) report();
     },
     onDurationChange: () => setDuration(media.current?.duration || 0),
     onCanPlay: report,
-    onError: () => fail('无法播放，请检查格式或网络'),
+    onError: () => {
+      if (both && pb.playing) play(false);
+      fail(online ? '在线音源加载失败' : video ? '视频解码失败，请换用 H.264 + AAC 的 MP4 文件' : '音频解码失败，请换用 MP3 或 WAV 文件');
+    },
     onEnded: () => {
       if (s.host) {
         if (online && s.index + 1 < s.queue.length) send('change', { index: s.index + 1, autoplay: true });
@@ -265,7 +272,6 @@ export function Player({
                     picture.current = v;
                   }}
                   {...mediaProps}
-                  onLoadedMetadata={(e) => size(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
                 />
               )
             )}
@@ -318,12 +324,13 @@ export function Player({
         <Button
           variant="primary"
           onClick={() => {
-            void media.current
-              ?.play()
-              .then(() => {
-                unlock(false);
-                play(true);
-              })
+            const el = media.current;
+            if (!el) return;
+            // Resume this device at the shared position without rewinding the peer.
+            const position = pb.at + Math.max(0, Date.now() + s.offset - pb.time) / 1000;
+            if (position < el.duration) el.currentTime = position;
+            void el.play()
+              .then(() => unlock(false))
               .catch(() => fail('无法播放，请检查权限'));
           }}
         >

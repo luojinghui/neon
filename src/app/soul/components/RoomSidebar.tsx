@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { TopBarBack } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -88,9 +89,7 @@ export function RoomSidebar({ activeId, className = '' }: Props) {
   return (
     <aside className={`min-h-0 w-full shrink-0 flex-col border-border bg-background lg:w-[21rem] lg:border-r xl:w-[23rem] ${className}`} aria-label="星球列表">
       <header className="app-header-row flex shrink-0 items-center gap-2 px-3">
-        <Link href="/" replace className="inline-flex size-9 items-center justify-center rounded-full text-foreground-secondary hover:bg-surface-hover" aria-label="返回首页">
-          <Icon name="left" />
-        </Link>
+        <TopBarBack />
         <h1 className="min-w-0 flex-1 truncate text-body-lg font-semibold">星球</h1>
         <Button size="sm" variant="ghost" iconOnly icon={<Icon name="search" />} disabled={!connected} aria-label="通过代码加入星球" onClick={() => setSearch(true)} />
         <Button size="sm" variant="ghost" iconOnly icon={<Icon name="plus" />} disabled={!connected} aria-label="创建星球" onClick={() => setForm('new')} />

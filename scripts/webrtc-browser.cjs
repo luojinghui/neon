@@ -101,7 +101,15 @@ async function waitFor(check, label, timeout = 30000) {
       return page;
     }
     if (process.env.WEBRTC_TOGETHER_ONLY) {
-      await require('./together-browser.cjs')(await participant(), () => participant(true), output, waitFor);
+      const desktop = await participant();
+      for (const id of ['starlight-camp', 'soul-harbor']) {
+        await desktop.locator('nav a[href="/soul/' + id + '"]').click();
+        await desktop.waitForURL('**/soul/' + id);
+        await desktop.getByText(id === 'soul-harbor' ? '欢迎来坐坐' : '先把点子放下', { exact: false }).first().waitFor({ timeout: 6000 });
+        assert.deepEqual(errors, []);
+      }
+      console.log('PASS switch between joined rooms');
+      await require('./together-browser.cjs')(desktop, () => participant(true), output, waitFor);
       assert.deepEqual(errors, []); return;
     }
     if (process.env.WEBRTC_CLIPBOARD_ONLY) {

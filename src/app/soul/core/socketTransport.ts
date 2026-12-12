@@ -311,9 +311,9 @@ export class SocketChatTransport {
     return () => { socket.off('social:changed', listener); };
   }
 
-  public emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
+  public async emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
     const socket = this.requireSocket();
-    if (!socket.connected) return Promise.reject(new Error('聊天服务未连接'));
+    if (!socket.connected) throw new Error('聊天服务未连接');
 
     return new Promise((resolve, reject) => {
       const timer = window.setTimeout(() => reject(new Error('请求超时，请重试')), 8000);

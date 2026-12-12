@@ -12,7 +12,7 @@ const formats = {
 };
 type Local = keyof typeof formats;
 const options = {
-  video: { title: '选择视频', hint: 'MP4 / WebM / MOV', icon: 'play-circle' },
+  video: { title: '选择视频', hint: 'MP4 / WebM / MOV，推荐 MP4（H.264 + AAC）', icon: 'play-circle' },
   album: { title: '选择照片', hint: '最多 30 张', icon: 'picture' },
   audio: { title: '选择本地歌曲', hint: 'MP3 / M4A / WAV / OGG / WebM', icon: 'headphones' }
 } as const;

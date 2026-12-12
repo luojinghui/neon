@@ -75,6 +75,8 @@ function Tickets() {
   );
 }
 
+// Only expose third-party streams on deployments with a verified catalog.
+const onlineMusic = process.env.NEXT_PUBLIC_TOGETHER_ONLINE_MUSIC === 'true';
 const tabs = [
   {
     key: 'video',
@@ -95,7 +97,7 @@ const tabs = [
     )
   },
   {
-    key: 'online',
+    key: onlineMusic ? 'online' : 'audio',
     label: (
       <>
         <Icon name="headphones" />
@@ -349,7 +351,7 @@ export function Launcher({
               block
               size="lg"
               items={tabs}
-              activeKey={mode === 'audio' ? 'online' : mode}
+              activeKey={onlineMusic && mode === 'audio' ? 'online' : mode}
               aria-label="一起做什么"
               disabled={busy}
               onChange={switchMode}
@@ -369,7 +371,7 @@ export function Launcher({
                 />
               ) : (
                 <>
-                  {mode === 'audio' && (
+                  {onlineMusic && mode === 'audio' && (
                     <Button
                       variant="ghost"
                       disabled={busy}

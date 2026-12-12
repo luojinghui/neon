@@ -24,6 +24,14 @@ type TopBarProps = {
   className?: string;
 };
 
+export function TopBarBack({ href = '/', label = '首页', className }: { href?: string; label?: string; className?: string }) {
+  return (
+    <Link href={href} replace className={buttonClassName({ iconOnly: true, className })} aria-label={`返回${label}`}>
+      <LeftOutlined className="text-sm" />
+    </Link>
+  );
+}
+
 export function TopBar({ middle, right, backHref = '/', backLabel = '首页', leading, position = 'fixed', className }: TopBarProps) {
   const middleNode = typeof middle === 'string' ? <span className="truncate text-base font-semibold">{middle}</span> : middle ?? <span className="text-base font-semibold">标题</span>;
 
@@ -32,16 +40,7 @@ export function TopBar({ middle, right, backHref = '/', backLabel = '首页', le
       <div className="app-content-width">
         <div className="app-header-row app-topbar-grid">
           <div className="flex min-w-0 items-center">
-            {leading ?? (
-              <Link
-                href={backHref}
-                replace
-                className={buttonClassName({ iconOnly: true })}
-                aria-label={`返回${backLabel}`}
-              >
-                <LeftOutlined className="text-sm" />
-              </Link>
-            )}
+            {leading ?? <TopBarBack href={backHref} label={backLabel} />}
           </div>
 
           <div className="app-topbar-title text-foreground">{middleNode}</div>

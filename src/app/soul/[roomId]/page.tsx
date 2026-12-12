@@ -3,13 +3,12 @@
 import { Button } from '@/components/ui/button';
 import '@/styles/index.css';
 import { useEffect, useState } from 'react';
-import { InfoCircleOutlined, LeftOutlined } from '@ant-design/icons';
-import { buttonClassName } from '@/components/ui/button-styles';
+import { InfoCircleOutlined } from '@ant-design/icons';
 import { Badge } from '@/components/ui/display';
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { TopBar } from '@/components/topbar';
+import { TopBar, TopBarBack } from '@/components/topbar';
 import { Card } from '@/components/ui/card';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { createProfileHref } from '@/app/profile/navigation';
@@ -34,9 +33,11 @@ import './room-atmosphere.css';
 function ChatRoomPage() {
   const params = useParams<{ roomId: string }>();
   const router = useRouter();
-  const room = useSoulStore((s) => s.room);
-  const roomName = useSoulStore((s) => s.roomName);
-  const accessState = useSoulStore((s) => s.accessState);
+  // A route change can render before the previous room's socket cleanup and store reset.
+  const room = useSoulStore((s) => s.room?.id === params.roomId ? s.room : null);
+  const roomName = room?.name || '';
+  const access = useSoulStore((s) => s.accessState);
+  const accessState = access === 'granted' && !room ? 'joining' : access;
   const connected = useSoulStore((s) => s.connectionState === 'connected');
   const [roomInfoOpen, setRoomInfoOpen] = useState(false);
   const pokeNotice = useSoulStore((state) => state.pokeNotice);
@@ -88,14 +89,11 @@ function ChatRoomPage() {
           </div>
         }
         leading={
-          <Link
+          <TopBarBack
             href={direct ? '/profile?section=messages' : '/soul'}
-            replace
-            className={buttonClassName({ iconOnly: true, className: direct ? '' : 'lg:hidden' })}
-            aria-label={direct ? '返回个人中心' : '返回星球列表'}
-          >
-            <LeftOutlined className="text-sm" />
-          </Link>
+            label={direct ? '个人中心' : '星球列表'}
+            className={direct ? undefined : 'lg:hidden'}
+          />
         }
       />
 

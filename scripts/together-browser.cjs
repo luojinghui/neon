@@ -140,6 +140,7 @@ module.exports = async function together(a, joinMobile, output, wait) {
   const start = async (filelist) => {
     await click(a, '一起');
     if (filelist) {
+      if (filelist[0].mimeType.startsWith('audio/')) await tab(a, '音乐').click();
       if (filelist.length > 1) await tab(a, '相册').click();
       await a.locator('input[aria-label="选择本地媒体"]').setInputFiles(filelist);
     } else {
@@ -315,6 +316,19 @@ module.exports = async function together(a, joinMobile, output, wait) {
   await paint();
   await end();
   console.log('PASS local video play, pause and synchronized pen');
+  // Multi-block H.264/AAC, including a temporary stall on the other device.
+  const mp4 = fs.readFileSync(path.join(__dirname, '../public/virtual/assets/video1.mp4'));
+  await start([{ name: '短片.mp4', mimeType: 'video/mp4', buffer: mp4 }]);
+  await click(a, '同步播放');
+  await wait(async () => (await playing(a)) && (await playing(b)), 'both playing MP4');
+  await b.locator('video').dispatchEvent('waiting');
+  await wait(async () => (await Promise.all([a, b].map(p =>
+    p.locator('video').evaluate(el => !el.paused && el.currentTime > 1 && el.videoWidth > 0)
+  ))).every(Boolean), 'buffering does not pause both players', 5000);
+  await click(b, '同步暂停');
+  await end();
+  console.log('PASS MP4 with audio continues after waiting');
+
   // Browser playback fixture keeps the network-independent test deterministic.
   const wav = Buffer.alloc(44 + 160000);
   wav.write('RIFF');
@@ -329,6 +343,17 @@ module.exports = async function together(a, joinMobile, output, wait) {
   wav.writeUInt16LE(16, 34);
   wav.write('data', 36);
   wav.writeUInt32LE(wav.length - 44, 40);
+  if (process.env.NEXT_PUBLIC_TOGETHER_ONLINE_MUSIC !== 'true') {
+    await start([{ name: '音乐.wav', mimeType: 'audio/wav', buffer: wav }]);
+    await click(b, '同步播放');
+    for (const p of [a, b]) {
+      await wait(() => p.locator('audio[src]').evaluate(el => !el.paused && el.currentTime > 0.2), 'local audio');
+    }
+    assert.deepEqual(await download(b, '存原件'), wav);
+    await end();
+    console.log('PASS local music transfer and playback');
+    return;
+  }
   for (const p of [a, b])
     await p.route('https://archive.org/download/**', (r) =>
       r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'audio/wav', body: wav })
