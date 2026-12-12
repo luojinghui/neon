@@ -297,14 +297,14 @@ test('bottles remain anonymous until consent, reuse a direct and count acceptanc
   const action = (socket, action, values) => accepted(socket, 'bottle:action', { action, ...values });
   const fresh = await action(a, 'cast', { body: '见字如面', token: 'request-1' });
   const id = fresh.item.id;
-  assert.equal(fresh.left.cast, 65);
+  assert.equal(fresh.left.cast, 19);
   assert.equal((await action(a, 'cast', { body: '见字如面', token: 'request-1' })).item.id, id);
   const empty = await rejected(a, 'bottle:action', { action: 'pick', token: 'request-2' });
   assert.equal(empty.code, 'BOTTLE_EMPTY');
   assert.equal(empty.error, '暂时没有新瓶子');
-  assert.equal((await action(a, 'quota')).left.pick, 66);
+  assert.equal((await action(a, 'quota')).left.pick, 20);
   const picked = await action(b, 'pick', { token: 'request-3' });
-  assert.equal(picked.left.pick, 65);
+  assert.equal(picked.left.pick, 19);
   assert.equal(picked.item.body, fresh.item.body);
   assert.doesNotMatch(JSON.stringify(picked), /Person1|person-1|用户1|11111111/);
   assert.equal((await action(a, 'list')).items[0].state, 'sea');
@@ -356,25 +356,30 @@ test('released bottles hide content, blocked contacts cannot match and moderatio
   assert.equal((await accepted(a, 'bottle:action', { action: 'list' })).items.find(item => item.id === id).state, 'removed');
 });
 
-test('66 casts and picks, UTC+8 reset, lease, cancellation and expiry', () => {
+test('20 casts and picks, UTC+8 reset, lease, cancellation and expiry', () => {
   const { Bottles } = require('./bottles');
   const bottles = new Bottles({ persist() {}, blocked: () => false });
   const a = { publicKey: 'a' }, b = { publicKey: 'b' }, c = { publicKey: 'c' };
   let now = Date.parse('2026-12-12T15:59:00Z');
   const run = (actor, action, values) => bottles.act(actor, { action, ...values }, now).data;
   const day = 86400000;
-  for (let i = 0; i < 66; i++) {
+  for (let i = 0; i < 20; i++) {
     const token = 'request-' + i;
-    assert.equal(run(a, 'cast', { token, body: 'test ' + i }).left.cast, 65 - i);
-    assert.equal(run(b, 'pick', { token }).left.pick, 65 - i);
+    assert.equal(run(a, 'cast', { token, body: 'test ' + i }).left.cast, 19 - i);
+    assert.equal(run(b, 'pick', { token }).left.pick, 19 - i);
   }
-  assert.throws(() => run(a, 'cast', { token: 'request-67', body: 'extra' }), /用完/);
-  assert.throws(() => run(b, 'pick', { token: 'request-67' }), /用完/);
+  assert.throws(() => run(a, 'cast', { token: 'request-21', body: 'extra' }), /用完/);
+  assert.throws(() => run(b, 'pick', { token: 'request-21' }), /用完/);
+  // Existing daily usage can exceed the new limit on rollout.
+  bottles.data.usage.find(u => u.key === 'a').cast.push({ token: 'legacy-cast' });
+  bottles.data.usage.find(u => u.key === 'b').pick.push({ token: 'legacy-pick' });
+  assert.deepEqual(run(a, 'quota').left, { cast: 0, pick: 20 });
+  assert.deepEqual(run(b, 'quota').left, { cast: 20, pick: 0 });
   now += 60000;
-  assert.equal(run(a, 'quota').left.cast, 66);
-  assert.equal(run(b, 'quota').left.pick, 66);
+  assert.equal(run(a, 'quota').left.cast, 20);
+  assert.equal(run(b, 'quota').left.pick, 20);
   now += day;
-  const { id } = run(c, 'pick', { token: 'request-68' }).item;
+  const { id } = run(c, 'pick', { token: 'request-22' }).item;
   assert.throws(() => run(b, 'reply', { id, body: 'late' }));
   run(c, 'reply', { id, body: 'hello' });
   run(c, 'cancel', { id });

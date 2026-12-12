@@ -1,7 +1,7 @@
 const { randomUUID, randomInt, createHash } = require('node:crypto');
 
 const DAY = 86400000;
-const LIMIT = 66;
+const LIMIT = 20;
 const dayOf = (now) => Math.floor((now + 8 * 3600000) / DAY);
 const blocked = (pairs, a, b) => pairs.some((pair) => pair.includes(a) && pair.includes(b));
 
@@ -209,7 +209,7 @@ class Bottles {
       } else throw unavailable;
     }
     result.data = {
-      left: { cast: LIMIT - usage.cast.length, pick: LIMIT - usage.pick.length },
+      left: { cast: Math.max(0, LIMIT - usage.cast.length), pick: Math.max(0, LIMIT - usage.pick.length) },
       item: b ? this.present(b, key) : undefined
     };
     if (action === 'list') {

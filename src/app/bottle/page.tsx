@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
-import { TopBar, TopBarBack } from '@/components/topbar';
+import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
@@ -23,7 +23,7 @@ export default function BottlePage() {
   const ready = useSocialStore((s) => s.ready);
   const notifications = useSocialStore((s) => s.notifications);
   const [day, setDay] = useState(true);
-  const [panel, setPanel] = useState<'history' | 'compose' | 'rules' | 'letter'>();
+  const [panel, setPanel] = useState<'history' | 'compose' | 'letter'>();
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState('');
   const [motion, setMotion] = useState<'cast' | 'pick'>();
@@ -108,18 +108,12 @@ export default function BottlePage() {
     <main className={`app-screen ${styles.sea} ${day ? 'light' : 'dark'}`} data-day={day}>
       <canvas className={styles.scene} ref={canvas} aria-hidden="true" />
       <TopBar
-        leading={
-          <div className="flex items-center gap-1">
-            <TopBarBack href="/soul" label="星球列表" />
-            <Button size="sm" variant="ghost" icon={<Icon name="history" size="sm" />} aria-haspopup="dialog" onClick={() => setPanel('history')} disabled={locked}>
-              历史
-            </Button>
-          </div>
-        }
+        backHref="/soul"
+        backLabel="星河"
         middle={<h1 className="text-title font-semibold">漂流瓶</h1>}
         right={
           <>
-            <Button size="sm" variant="ghost" icon={<Icon name="info-circle" />} title="玩法" aria-label="玩法" onClick={() => setPanel('rules')} />
+            <Button size="sm" variant="ghost" icon={<Icon name="history" />} title="历史" aria-label="历史" aria-haspopup="dialog" disabled={locked} onClick={() => setPanel('history')} />
             <Button size="sm" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} title={switchLabel} aria-label={switchLabel} onClick={() => setDay(!day)} />
             <ProfileShortcut returnTo="/bottle" />
           </>
@@ -181,20 +175,11 @@ export default function BottlePage() {
             }}
             disabled={busy}
           />
-          <div className="mt-3 flex items-center justify-between border-t border-border pt-4">
+          <div className="mt-4 flex items-center justify-between gap-3">
             <span className="text-caption text-foreground-muted">{draft.length} / 300</span>
             <Button data-pill="" variant="primary" icon={<Icon name="send" />} loading={busy} disabled={!draft.trim() || locked} onClick={() => perform('cast')}>
               扔向大海
             </Button>
-          </div>
-        </Modal>
-      )}
-      {panel === 'rules' && (
-        <Modal open centered classNames={{ mask: styles.mask }} title="玩法" width={380} footer={null} onCancel={() => setPanel(undefined)}>
-          <div className="space-y-3 text-body text-foreground-secondary">
-            <p>每天可扔、捞各 66 次。</p>
-            <p>瓶子最多漂 7 天，捞起后最多保留 24 小时。</p>
-            <p>匿名回信，对方接受后即可私聊。</p>
           </div>
         </Modal>
       )}

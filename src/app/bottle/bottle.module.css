@@ -5,6 +5,12 @@
   color: hsl(var(--foreground));
   background: hsl(var(--surface));
 }
+@media (max-width: 26rem) {
+  .sea :global(.app-topbar-grid) {
+    grid-template-columns: 1fr auto minmax(max-content, 1fr);
+    column-gap: 0.5rem;
+  }
+}
 .scene {
   position: absolute;
   inset: 0;
@@ -121,18 +127,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.letter {
-  resize: none;
-  display: block;
-  width: 100%;
-  height: clamp(7rem, 27dvh, 15rem);
-  background: transparent;
-  border: none;
-  outline: none;
-}
-.letter:focus-visible {
-  box-shadow: 0 1px hsl(var(--primary));
-}
 @keyframes bob {
   50% {
     transform: translateY(-3px) rotate(28deg);
@@ -209,16 +203,11 @@
     animation: none;
   }
 }
-.editor[data-ui-textarea],
-.editor[data-ui-textarea]:focus-within {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
 .mask {
   backdrop-filter: blur(10px);
 }
 .editor .letter {
+  height: clamp(7rem, 27dvh, 15rem);
   font-size: var(--font-size-body-lg);
   line-height: 2;
   resize: none;
