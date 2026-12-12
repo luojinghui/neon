@@ -126,7 +126,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
             <div className={styles.row}><Button variant={variant} disabled>禁用</Button><Button variant={variant} loading>加载中</Button></div>
           </Example>)}</div>
           <div className={styles.exampleGrid}>
-            <Example title="尺寸" name="sm / md / lg"><div className={styles.row}><Button size="sm">小按钮</Button><Button>中按钮</Button><Button size="lg">大按钮</Button></div></Example>
+            <Example title="尺寸" name="sm / md / lg"><div className={styles.row}><Button size="sm">小按钮</Button><Button>中按钮</Button><Button size="lg">大按钮</Button><Button variant="primary" size="lg" data-pill="">胶囊按钮</Button></div></Example>
             <Example title="交互状态" name="loading / aria-pressed"><div className={styles.row}><Button loading={loading} icon={<Icon name="refresh" />} onClick={showLoading}>模拟加载</Button><Button variant="ghost" aria-pressed={selected} icon={<Icon name={selected ? 'check' : 'plus'} />} onClick={() => setSelected(!selected)}>{selected ? '已选中' : '选择'}</Button></div></Example>
           </div>
         </Section>

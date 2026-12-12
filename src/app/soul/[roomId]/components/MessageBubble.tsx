@@ -91,7 +91,11 @@ function MessageContent({
       }`}
     >
       {message.replyTo && <MessageReply replyTo={message.replyTo} />}
-      <MessageText content={message.content} />
+      {message.bottle ? <span className="flex flex-col gap-2">
+        <strong>来自漂流瓶 · 已接受回信</strong>
+        <span>原信　{message.bottle.body}</span>
+        <span className="border-t border-current/20 pt-2">回信　{message.bottle.reply}</span>
+      </span> : <MessageText content={message.content} />}
     </div>
   );
 }

@@ -275,3 +275,5 @@ import { Dropdown } from '@/components/ui/dropdown';
 - 菜单项：`icon`、`label`、`description`、`extra`（快捷键/数值）、`danger`、`disabled`、`checked`（显示勾选，`menuitemcheckbox`）、`href`（真实链接）、`keepOpen`（选择后不关闭）。
 - 浮层：`trigger`（默认 click）、`placement`（默认 bottomRight）、`open` / `defaultOpen` / `onOpenChange`、`disabled`、`header`、`divided`（是否显示组间分隔线，默认 true）、`width`。触发元素自动获得 `aria-haspopup="menu"`。
 - `Menu` / `Menu.Item` 保留给常驻列表（设置页、侧栏），浮层里的操作菜单统一使用 `Dropdown`；带表单、表情回复、确认框等复杂内容的浮层继续用 `Popover`。
+
+沉浸式页面可使用 `<Button data-pill="" size="lg" variant="primary">扔一个</Button>`。胶囊形沿用当前主题，lg 提供 50px 的触摸高度。

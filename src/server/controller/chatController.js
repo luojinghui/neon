@@ -354,9 +354,19 @@ const onSocket = (socket, io) => {
     broadcastRoomsChanged(io);
     return presentRoom(room, user);
   }));
+  socket.on('bottle:action', (input, ack) => respond(ack, () => {
+    const result = repository.bottles.act(requireUser(socket), input);
+    if (result.message) io.to(result.message.roomId).emit('chat:message', result.message);
+    if (result.changed.size) {
+      for (const client of io.sockets.sockets.values()) {
+        if (result.changed.has(client.data.user?.publicKey)) client.emit('social:changed');
+      }
+    }
+    return result.data;
+  }));
   socket.on('social:list', (ack) => respond(ack, () => {
     const user = requireUser(socket);
-    return { conversations: repository.listDirects(user), favorites: repository.listFavorites(user) };
+    return { notifications: repository.bottles.notifications(user.publicKey), conversations: repository.listDirects(user), favorites: repository.listFavorites(user) };
   }));
   socket.on('direct:open', (payload, ack) => respond(ack, () => {
     const room = repository.openDirect(requireUser(socket), payload?.publicKey);
@@ -773,6 +783,12 @@ function adminDeleteUserData(profile, io) {
 }
 
 module.exports = {
+  expireBottles: () => repository.bottles.sweep(Date.now()),
+  adminBottleReports: () => repository.bottles.reports(),
+  adminReviewBottle: (id, remove, io) => {
+    repository.bottles.moderate(id, remove);
+    if (remove) io.emit('social:changed');
+  },
   adminListDirects: () => repository.listDirects(null, { isAdmin: true }),
   adminDirectHistory: (roomId, before) => {
     if (repository.getRoomOrThrow(roomId).kind !== 'direct') throw new RoomRepositoryError('私信不存在', 'ROOM_NOT_FOUND');

@@ -2,7 +2,7 @@ import { isPlazaMessageId, PLAZA_PATH } from '../cloud/navigation';
 
 const MAX_RETURN_LENGTH = 2048;
 const MAX_RETURN_DEPTH = 4;
-const SIMPLE_RETURNS = new Set(['/', '/soul', '/cloud', '/moments', '/doodle', '/profile', '/island', '/games']);
+const SIMPLE_RETURNS = new Set(['/', '/bottle', '/soul', '/cloud', '/moments', '/doodle', '/profile', '/island', '/games']);
 const ROOM_RETURN_PATTERN = /^\/soul\/[A-Za-z0-9_-]+$/;
 const ISLAND_RETURN_PATTERN = /^\/island\/[A-Za-z0-9_-]+$/;
 const USER_ID_PATTERN = /^[A-Za-z0-9]{3,20}$/;

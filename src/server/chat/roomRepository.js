@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { Bottles } = require('./bottles');
 const { PublicTopics } = require('./publicTopics');
 const { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } = require('crypto');
 const { ImposterError, createImposter, actImposter, peekImposter, publicImposter, summarizeImposter } = require('./imposterGame');
@@ -77,6 +78,7 @@ class RoomRepository {
     this.roomAccess = new Map();
     this.passwordAccess = new Map();
     this.favorites = new Map();
+    this.bottles = new Bottles(this);
     this.publicTopics = new PublicTopics(this);
     this.gameActivity = new Map();
     this.writeQueue = Promise.resolve();
@@ -95,6 +97,7 @@ class RoomRepository {
         return;
       }
 
+      this.bottles.load(data.bottles);
       let migrated = false;
       if (Array.isArray(data.publicTopics)) this.publicTopics.items = data.publicTopics;
       for (const storedRoom of Array.isArray(data.rooms) ? data.rooms : []) {
@@ -281,7 +284,7 @@ class RoomRepository {
     return profile;
   }
 
-  openDirect(user, publicKey) {
+  openDirect(user, publicKey, { persist = true } = {}) {
     const target = this.requireContact(user, publicKey);
     const keys = [user.publicKey, target.publicKey].sort();
     const existing = [...this.rooms.values()].find((room) => room.kind === 'direct' && room.participantKeys.every((key, index) => key === keys[index]));
@@ -294,7 +297,7 @@ class RoomRepository {
     };
     this.rooms.set(room.id, room);
     this.messages.set(room.id, []);
-    this.persist();
+    if (persist) this.persist();
     return room;
   }
 
@@ -307,7 +310,7 @@ class RoomRepository {
           id: room.id, createdAt: room.createdAt, lastMessageAt: room.lastMessageAt,
           participants: room.participantKeys.map((key) => this.publicPerson(key)).filter(Boolean),
           peer: this.publicPerson(room.participantKeys.find((key) => key !== user?.publicKey)),
-          messageCount: messages.length,
+          messageCount: messages.length, fromBottle: messages.some(message => message.bottle),
           lastMessage: last ? this.toPublicMessage(last) : null,
           unreadCount: isAdmin ? 0 : messages.filter((message) => message.senderKey !== user.publicKey && message.timestamp > (room.readCursors?.[user.publicKey] || 0)).length
         };
@@ -1183,6 +1186,7 @@ class RoomRepository {
       content: message.type === 'game' ? this.summarizeGame(message.game) : message.content,
       timestamp: message.timestamp
     };
+    if (message.bottle) output.bottle = { body: message.bottle.body, reply: message.bottle.reply };
     if (message.attachment) {
       const { url, name, size, mimeType } = message.attachment;
       output.attachment = { url, name, size, mimeType };
@@ -1349,6 +1353,7 @@ class RoomRepository {
         deletedAccessCount += 1;
       }
     }
+    this.bottles.removeUser(profile?.publicKey);
     this.favorites.delete(profile?.publicKey);
     for (const keys of this.favorites.values()) keys.delete(profile?.publicKey);
     this.persist();
@@ -1701,6 +1706,7 @@ class RoomRepository {
       {
         version: CHAT_DATA_VERSION,
         publicTopics: this.publicTopics.items,
+        bottles: this.bottles.data,
         rooms: this.sortRooms([...this.rooms.values()]),
         messages: [...this.messages.values()].flat(),
         roomAccess: [...this.roomAccess.values()],

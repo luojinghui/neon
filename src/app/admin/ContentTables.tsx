@@ -67,6 +67,7 @@ function DirectHistory({ conversation, onUnauthorized, refreshToken }: Props & {
     <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs text-foreground-muted"><span>{message.senderName} · @{message.senderId}</span><time>{date(message.timestamp)}</time></div>
     {message.replyTo && <blockquote className="mb-2 border-l-2 border-border pl-3 text-xs text-foreground-muted">回复 {message.replyTo.senderName}：{message.replyTo.content}</blockquote>}
     <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
+    {message.bottle && <p className="whitespace-pre-wrap break-words">原信　{message.bottle.body}<br />回信　{message.bottle.reply}</p>}
     {message.attachment && (['image', 'gif'].includes(message.type) ? <ImagePreview images={[{ id: message.id, url: message.attachment.url, name: message.attachment.name }]} imageId={message.id} className="mt-2 block max-w-xs">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={message.attachment.url} alt={message.attachment.name} className="max-h-64 rounded-lg object-contain" />
@@ -165,4 +166,31 @@ export function DoodleShareTable(props: Props) {
     { title: '有效期至', render: (_, item) => date(item.expiresAt) }
   ];
   return <section><h2 className="mb-2 text-lg font-semibold">画镜分享链接</h2><p className="mb-4 text-xs text-foreground-muted">显示已生成的分享链接，包括未关联审核记录的历史分享。</p><LoadError error={error} retry={() => void load()} /><Table rowKey="id" loading={loading} columns={columns} dataSource={data?.items || []} scroll={{ x: 900 }} pagination={{ pageSize: 20 }} /></section>;
+}
+
+type BottleReport = { id: string; body: string; reply?: string; reason: string; at: number; reportedReply: boolean; resolved?: string };
+
+export function BottleReports(props: Props) {
+  const { data, error, load, loading, report } = useAdminData<{ items: BottleReport[] }>('/bottle-reports', props.refreshToken, props.onUnauthorized);
+  const review = async (id: string, action: 'remove' | 'dismiss') => {
+    try {
+      await adminRequest('/bottle-reports/' + id + '/' + action, { method: 'POST' });
+      await load();
+    } catch (error) { report(error); }
+  };
+  return <section className="space-y-3">
+    <h2 className="text-title">漂流瓶举报</h2>
+    <LoadError error={error} retry={() => void load()} />
+    {loading && <p>加载中…</p>}
+    {data?.items.length === 0 && <p>暂无举报</p>}
+    {data?.items.map(item => <article className="space-y-2 rounded-lg border border-border p-4" key={item.id}>
+      <p>{date(item.at)} · 举报{item.reportedReply ? '回信' : '原信'} · {item.reason}</p>
+      <p className="whitespace-pre-wrap break-words">原信　{item.body}</p>
+      {item.reply && <p className="whitespace-pre-wrap break-words">回信　{item.reply}</p>}
+      {item.resolved || <div className="flex gap-2">
+        <Button onClick={() => void review(item.id, 'dismiss')}>标为已审阅</Button>
+        <Popconfirm title="下架该漂流瓶？" onConfirm={() => review(item.id, 'remove')}><Button>下架</Button></Popconfirm>
+      </div>}
+    </article>)}
+  </section>;
 }

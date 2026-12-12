@@ -53,3 +53,7 @@
 .button[data-ui-surface] { border-radius: inherit; min-height: 0; border: 0; padding: 0; background: transparent; }
 .button[data-ui-surface]:is(:hover, :active, [aria-pressed='true'], [aria-selected='true'], [aria-current='true'], [aria-expanded='true'], [aria-checked='true']) { background: transparent; }
 @media (prefers-reduced-motion: reduce) { .button { transition: none; } .button:is(:hover, :active) { transform: none !important; } }
+
+/* Capsule actions for immersive full-screen surfaces. */
+.button[data-pill] { border-radius: 9999px; padding-inline: 1.375rem; }
+.button.lg[data-pill] { --button-height: 3.125rem; font-size: var(--font-size-body-lg); gap: .625rem; }

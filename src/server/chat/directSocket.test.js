@@ -290,3 +290,94 @@ test('一起 selects server catalog IDs and waits for both peers again after swi
   assert.equal(events.at(-1).playing, true);
   await action(a, 'leave', { id });
 });
+
+test('bottles remain anonymous until consent, reuse a direct and count acceptance once', async t => {
+  const f = await fixture(t);
+  const a = await f.connect(0), b = await f.connect(1), c = await f.connect(2);
+  const action = (socket, action, values) => accepted(socket, 'bottle:action', { action, ...values });
+  const fresh = await action(a, 'cast', { body: '见字如面', token: 'request-1' });
+  const id = fresh.item.id;
+  assert.equal(fresh.left.cast, 65);
+  assert.equal((await action(a, 'cast', { body: '见字如面', token: 'request-1' })).item.id, id);
+  await rejected(a, 'bottle:action', { action: 'pick', token: 'request-2' });
+  const picked = await action(b, 'pick', { token: 'request-3' });
+  assert.equal(picked.left.pick, 65);
+  assert.equal(picked.item.body, fresh.item.body);
+  assert.doesNotMatch(JSON.stringify(picked), /Person1|person-1|用户1|11111111/);
+  assert.equal((await action(a, 'list')).items[0].state, 'sea');
+  assert.equal((await action(c, 'list')).items.length, 0);
+  await rejected(c, 'bottle:action', { action: 'pick', token: 'request-4' });
+  await rejected(c, 'bottle:action', { action: 'reply', body: 'wrong', id });
+  await action(b, 'reply', { id, body: '收到了' });
+  await rejected(b, 'bottle:action', { action: 'reply', body: 'again', id });
+  await rejected(b, 'bottle:action', { action: 'accept', id });
+  const inbox = await accepted(a, 'social:list');
+  assert.equal(inbox.conversations.length, 0);
+  assert.equal(inbox.notifications[0].unread, true);
+  assert.doesNotMatch(JSON.stringify(inbox), /Person2|person-2|用户2|22222222/);
+  await action(a, 'read', { id });
+  assert.equal((await accepted(a, 'social:list')).notifications[0].unread, false);
+  const { roomId } = await accepted(a, 'direct:open', { publicKey: f.profiles[1].publicKey });
+  await accepted(b, 'room:join', { roomId });
+  const incoming = once(b, 'chat:message');
+  assert.equal((await action(a, 'accept', { id })).item.roomId, roomId);
+  assert.equal((await incoming)[0].bottle.reply, '收到了');
+  assert.equal((await action(a, 'accept', { id })).item.roomId, roomId);
+  assert.equal((await accepted(a, 'social:list')).notifications.length, 0);
+  assert.equal((await accepted(b, 'social:list')).conversations[0].unreadCount, 1);
+  assert.equal((await accepted(a, 'social:list')).conversations[0].unreadCount, 0);
+  await rejected(c, 'bottle:action', { action: 'accept', id });
+  await f.repository.writeQueue;
+  const reloaded = new RoomRepository({ dataFile: f.repository.dataFile, resolveProfile: f.repository.resolveProfile });
+  assert.equal(reloaded.getHistory(roomId).messages.length, 1);
+  assert.equal(reloaded.getHistory(roomId).messages[0].bottle.body, '见字如面');
+  assert.equal(reloaded.bottles.act(f.profiles[1], { action: 'list' }).data.items[0].roomId, roomId);
+});
+
+test('released bottles hide content, blocked contacts cannot match and moderation requires sign-in', async t => {
+  const f = await fixture(t);
+  const a = await f.connect(0), b = await f.connect(1), c = await f.connect(2);
+  const { item: { id } } = await accepted(a, 'bottle:action', { action: 'cast', token: 'request-1', body: 'sample' });
+  await accepted(b, 'bottle:action', { action: 'pick', token: 'request-2' });
+  await accepted(b, 'bottle:action', { action: 'release', id });
+  await rejected(b, 'bottle:action', { action: 'pick', token: 'request-3' });
+  await accepted(c, 'bottle:action', { action: 'pick', token: 'request-4' });
+  await accepted(c, 'bottle:action', { action: 'report', id, reason: '广告' });
+  assert.equal((await accepted(b, 'bottle:action', { action: 'list' })).items[0].body, '');
+  await accepted(a, 'bottle:action', { action: 'cast', token: 'request-5', body: 'another' });
+  await rejected(c, 'bottle:action', { action: 'pick', token: 'request-6' });
+  assert.equal((await f.api('/bottle-reports', { admin: false })).status, 401);
+  const { items } = await (await f.api('/bottle-reports')).json();
+  assert.equal(items[0].body, 'sample');
+  assert.equal((await f.api('/bottle-reports/' + items[0].id + '/remove', { method: 'POST' })).status, 204);
+  assert.equal((await accepted(a, 'bottle:action', { action: 'list' })).items.find(item => item.id === id).state, 'removed');
+});
+
+test('66 casts and picks, UTC+8 reset, lease, cancellation and expiry', () => {
+  const { Bottles } = require('./bottles');
+  const bottles = new Bottles({ persist() {} });
+  const a = { publicKey: 'a' }, b = { publicKey: 'b' }, c = { publicKey: 'c' };
+  let now = Date.parse('2026-12-12T15:59:00Z');
+  const run = (actor, action, values) => bottles.act(actor, { action, ...values }, now).data;
+  const day = 86400000;
+  for (let i = 0; i < 66; i++) {
+    const token = 'request-' + i;
+    assert.equal(run(a, 'cast', { token, body: 'test ' + i }).left.cast, 65 - i);
+    assert.equal(run(b, 'pick', { token }).left.pick, 65 - i);
+  }
+  assert.throws(() => run(a, 'cast', { token: 'request-67', body: 'extra' }), /用完/);
+  assert.throws(() => run(b, 'pick', { token: 'request-67' }), /用完/);
+  now += 60000;
+  assert.equal(run(a, 'quota').left.cast, 66);
+  assert.equal(run(b, 'quota').left.pick, 66);
+  now += day;
+  const { id } = run(c, 'pick', { token: 'request-68' }).item;
+  assert.throws(() => run(b, 'reply', { id, body: 'late' }));
+  run(c, 'reply', { id, body: 'hello' });
+  run(c, 'cancel', { id });
+  assert.throws(() => run(a, 'accept', { id }));
+  now += 7 * day;
+  assert.ok(run(a, 'list').items.every(item => !item.body));
+  now += 30 * day;
+  assert.equal(run(a, 'list').items.length, 0);
+});

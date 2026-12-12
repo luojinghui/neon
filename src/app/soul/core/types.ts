@@ -275,6 +275,7 @@ export interface OutgoingMessage {
 }
 
 export interface ServerChatMessage {
+  bottle?: { body: string; reply: string };
   id: string;
   roomId: string;
   senderId: string;

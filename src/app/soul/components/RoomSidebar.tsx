@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -101,6 +102,11 @@ export function RoomSidebar({ activeId, className = '' }: Props) {
         <Input prefix={<Icon name="search" />} allowClear value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索星球" aria-label="筛选星球" />
       </div>
 
+      <Link href="/bottle" className="mx-3 mb-3 flex items-center gap-3 rounded-lg bg-gradient-to-r from-info/10 to-primary-soft px-4 py-2 text-foreground hover:bg-surface-hover">
+        <Image unoptimized src="/bottle.svg" alt="" width={32} height={50} className="rotate-[28deg]" />
+        <span className="flex-1 font-medium">漂流瓶<span className="block text-caption text-foreground-secondary">向陌生人寄一封匿名信</span></span>
+        <Icon name="right" />
+      </Link>
       <nav className="chat-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="星球会话">
         {error && state !== 'ready' && (
           <div role="status" className="flex items-center gap-3 px-2 py-4 text-body text-foreground-secondary">

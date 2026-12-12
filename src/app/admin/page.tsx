@@ -43,14 +43,14 @@ import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { AdminApiError, adminRequest } from './client';
-import { DirectDataTable, DoodleShareTable, MomentDataTable } from './ContentTables';
+import { BottleReports, DirectDataTable, DoodleShareTable, MomentDataTable } from './ContentTables';
 import { IslandManagement } from './IslandManagement';
 import { PushManagement } from './PushManagement';
 import { Icon } from '@/components/ui/icon';
 import type { AdminCloudItem, AdminDoodleItem, AdminIdentity, AdminProfileItem, AdminRoomAccessItem, AdminRoomItem } from './types';
 
 type Notice = { type: 'error' | 'success'; text: string } | null;
-type AdminTab = 'cloud' | 'rooms' | 'islands' | 'access' | 'users' | 'doodles' | 'directs' | 'moments' | 'shares' | 'push';
+type AdminTab = 'cloud' | 'rooms' | 'islands' | 'access' | 'users' | 'doodles' | 'bottles' | 'directs' | 'moments' | 'shares' | 'push';
 
 function formatDate(value?: string | null): string {
   if (!value) return '—';
@@ -792,6 +792,7 @@ function Dashboard({ admin, onLogout, onUnauthorized }: { admin: AdminIdentity; 
     { key: 'cloud', label: '云传数据', icon: <CloudOutlined /> },
     { key: 'rooms', label: '聊天室', icon: <GlobalOutlined /> },
     { key: 'islands', label: '浮岛数据', icon: <Icon name="compass" size="sm" /> },
+    { key: 'bottles', label: '漂流瓶举报', icon: <SolutionOutlined /> },
     { key: 'directs', label: '全部私信', icon: <SolutionOutlined /> },
     { key: 'moments', label: '星语管理', icon: <PictureOutlined /> },
     { key: 'access', label: '访问申请', icon: <SolutionOutlined /> },
@@ -855,6 +856,7 @@ function Dashboard({ admin, onLogout, onUnauthorized }: { admin: AdminIdentity; 
 
         <Card as="div" padding="none" bodyWrap={false} id="admin-content-panel" role="tabpanel" aria-labelledby={`admin-content-tabs-tab-${tab}`} className="min-w-0 p-4 sm:p-5">
           {tab === 'cloud' && <CloudDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} setNotice={setNotice} />}
+          {tab === 'bottles' && <BottleReports refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'directs' && <DirectDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'moments' && <MomentDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'shares' && <DoodleShareTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
