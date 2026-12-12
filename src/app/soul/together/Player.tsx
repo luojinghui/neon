@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { Canvas } from './Canvas';
-import { Catalog, Source } from './Launcher';
+import { Source } from './Launcher';
+import { Catalog } from './Music';
 import { clock, download, type Track } from './types';
 import type { Command, State } from './useTogether';
 import styles from './together.module.css';
@@ -494,7 +495,7 @@ export function Player({
                 </div>
               ))}
             </div>
-            <Catalog roomId={s.roomId} label="加入" pick={(track) => send('enqueue', { track: track.id })} />
+            <Catalog roomId={s.roomId} queue={s.queue} add={(track) => send('enqueue', { track: track.id })} />
           </div>
         </Modal>
       )}

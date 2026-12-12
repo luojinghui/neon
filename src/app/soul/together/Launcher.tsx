@@ -1,7 +1,7 @@
 import { useState, useEffect, useId } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Catalog, PreviewBar, usePreview } from './Music';
 import { Icon } from '@/components/ui/icon';
 import { Tabs } from '@/components/ui/tabs';
 import { useSoulStore } from '../store';
@@ -22,128 +22,6 @@ export function Source({ track }: { track: Track }) {
       <a className="underline" target="_blank" rel="noreferrer" href={track.license}>
         许可
       </a>
-    </div>
-  );
-}
-export function Catalog({ roomId, pick, label }: { roomId: string; pick: (t: Track) => void; label: string }) {
-  const [query, set] = useState('');
-  const [filters, search] = useState({ query: '', source: 'Musopen', page: 0 });
-  const [data, show] = useState<{ tracks: Track[]; more: boolean; jamendo: boolean }>({
-    tracks: [],
-    more: false,
-    jamendo: false
-  });
-  const [error, fail] = useState(''),
-    [busy, load] = useState(true);
-  useEffect(() => {
-    let active = true;
-    load(true);
-    fail('');
-    const timeout = setTimeout(() => {
-      soulChat
-        .together<typeof data>({ roomId, op: 'browse', ...filters })
-        .then((v) => {
-          if (active) show(v);
-        })
-        .catch((e) => {
-          if (active) fail(message(e));
-        })
-        .finally(() => {
-          if (active) load(false);
-        });
-    }, 275);
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [roomId, filters]);
-  return (
-    <div className={styles.stack}>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          search({ ...filters, query, page: 0 });
-        }}
-      >
-        <Input
-          prefix={<Icon name="search" />}
-          aria-label="搜索音乐"
-          placeholder="搜索音乐"
-          value={query}
-          onChange={(e) => set(e.target.value)}
-          allowClear
-        />
-        <Button type="submit" loading={busy}>
-          搜索
-        </Button>
-      </form>
-      <div className={styles.row}>
-        {data.jamendo
-          ? ['Musopen', 'Jamendo'].map((source) => (
-              <Button
-                key={source}
-                size="sm"
-                aria-pressed={source === filters.source}
-                onClick={() => search({ query, source, page: 0 })}
-              >
-                {source}
-              </Button>
-            ))
-          : null}
-        {filters.source === 'Musopen' &&
-          ['巴赫', '贝多芬', '莫扎特'].map((q) => (
-            <Button
-              size="sm"
-              variant="ghost"
-              key={q}
-              onClick={() => {
-                set(q);
-                search({ ...filters, query: q, page: 0 });
-              }}
-            >
-              {q}
-            </Button>
-          ))}
-      </div>
-      <div className={styles.results} key={filters.page + filters.query + filters.source}>
-        {error ? (
-          <p role="alert">{error}</p>
-        ) : busy ? (
-          '加载曲库…'
-        ) : !data.tracks.length ? (
-          '未找到歌曲'
-        ) : (
-          data.tracks.map((t) => (
-            <div className={styles.item} key={t.id}>
-              <div className="min-w-0 flex-1">
-                <b className="block truncate" title={t.title}>
-                  {t.title}
-                </b>
-                <p className="truncate text-caption text-foreground-muted">
-                  {t.artist} · {t.source}
-                </p>
-              </div>
-              <Button size="sm" onClick={() => pick(t)}>
-                {label}
-              </Button>
-            </div>
-          ))
-        )}
-      </div>
-      <div className="flex justify-center items-center gap-3 text-caption">
-        <Button
-          size="sm"
-          disabled={!filters.page || busy}
-          onClick={() => search({ ...filters, page: filters.page - 1 })}
-        >
-          上一页
-        </Button>
-        {filters.page + 1}
-        <Button size="sm" disabled={!data.more || busy} onClick={() => search({ ...filters, page: filters.page + 1 })}>
-          下一页
-        </Button>
-      </div>
     </div>
   );
 }
@@ -286,7 +164,8 @@ export function Launcher({
   const [view, show] = useState<'main' | 'tickets' | 'people' | 'info'>('main');
   const [mode, choose] = useState<Mode>('video');
   const [files, setFiles] = useState<File[]>([]);
-  const [track, pick] = useState<Track>();
+  const player = usePreview();
+  const track = player.selected;
   const [error, fail] = useState('');
   const [busy, load] = useState(false);
   const { people, partner, setTarget, error: presenceError, loading, refresh } = usePartners(roomId);
@@ -296,11 +175,12 @@ export function Launcher({
   const switchMode = (key: string) => {
     choose(key as Mode);
     setFiles([]);
-    pick(undefined);
+    player.clear();
     fail('');
   };
   const send = async () => {
     if (!partner || !selected || busy) return;
+    player.pause();
     load(true);
     fail('');
     try {
@@ -330,7 +210,10 @@ export function Launcher({
             variant="ghost"
             disabled={busy}
             icon={<Icon name="history" />}
-            onClick={() => show('tickets')}
+            onClick={() => {
+              player.pause();
+              show('tickets');
+            }}
           >
             纪念票
           </Button>
@@ -340,7 +223,10 @@ export function Launcher({
             disabled={busy}
             aria-label="共享说明"
             icon={<Icon name="info-circle" />}
-            onClick={() => show('info')}
+            onClick={() => {
+              player.pause();
+              show('info');
+            }}
           />
         </>
       ) : (
@@ -358,7 +244,8 @@ export function Launcher({
     </div>
   );
   const footer = (
-    <div className={styles.actions} aria-live="polite">
+    <div className={styles.actions}>
+      {mode === 'online' && <PreviewBar player={player} disabled={busy} />}
       {(error || presenceError) && (
         <p role="alert" className="text-danger text-caption">
           {error || presenceError}
@@ -383,7 +270,10 @@ export function Launcher({
                   disabled={busy}
                   className="max-w-full"
                   icon={<Icon name="team" />}
-                  onClick={() => show('people')}
+                  onClick={() => {
+                    player.pause();
+                    show('people');
+                  }}
                 >
                   <span className="truncate">{partner?.name || '选择伙伴'}</span>
                   <Icon name="down" size="sm" />
@@ -467,34 +357,16 @@ export function Launcher({
             />
             <div id={panelId} className={styles.selection}>
               {mode === 'online' ? (
-                track ? (
-                  <div className={styles.songChoice}>
-                    <div className={styles.record}>
-                      <div>NEON</div>
-                    </div>
-                    <div className="min-w-0 max-w-full">
-                      <b className="block truncate">{track.title}</b>
-                      <Source track={track} />
-                    </div>
-                    <Button disabled={busy} onClick={() => pick(undefined)}>
-                      换一首
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <Button variant="ghost" icon={<Icon name="file" />} onClick={() => switchMode('audio')}>
-                      本地歌曲
-                    </Button>
-                    <Catalog
-                      roomId={roomId}
-                      pick={(t) => {
-                        pick(t);
-                        fail('');
-                      }}
-                      label="选这首"
-                    />
-                  </>
-                )
+                <Catalog
+                  roomId={roomId}
+                  disabled={busy}
+                  preview={player.preview}
+                  local={() => switchMode('audio')}
+                  listen={(t) => {
+                    fail('');
+                    player.listen(t);
+                  }}
+                />
               ) : (
                 <>
                   {mode === 'audio' && (

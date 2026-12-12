@@ -34,3 +34,65 @@ test('local media enforces count, format, total size and safe names', () => {
   assert.throws(() => manifest('album', [{ ...f, size: 268435457 }]));
   assert.throws(() => manifest('album', Array(31).fill(f)));
 });
+
+test('default selection mixes composers without dropping or repeating recordings across pages', async () => {
+  const first = await browse({});
+  assert.equal(new Set(first.tracks.map((t) => t.title.split(' - ')[0])).size, 12);
+  const all = [...first.tracks];
+  for (let page = 1; page < 20; page++) {
+    const next = await browse({ page });
+    all.push(...next.tracks);
+    if (!next.more) break;
+  }
+  assert.equal(new Set(all.map((t) => t.id)).size, all.length);
+  assert.equal(all.length, require('./musopen.json').length);
+  assert.match((await browse({ query: '巴赫' })).tracks[1].title, /Variation 1$/);
+});
+test('duplicate recordings are hidden across providers, pages and the shared queue', () => {
+  const { uniqueTracks } = require('../../lib/togetherTracks');
+  const track = { id: '1', title: 'Sonata 1', artist: 'Shelley Katz', url: 'a' };
+  const repeat = { id: '2', title: '  SONATA   １ ', artist: 'shelley KATZ', url: 'b' };
+  const variants = [
+    { ...repeat, id: '3', url: 'c', title: 'Sonata 2' },
+    { ...repeat, id: '4', url: 'd', artist: 'Other' }
+  ];
+  const rest = [
+    repeat,
+    { ...repeat, id: '1', title: 'Other title' },
+    { ...repeat, id: '5', url: 'a', title: 'Alias' },
+    ...variants
+  ];
+  assert.deepEqual(uniqueTracks([track, ...rest]), [track, ...variants]);
+  assert.deepEqual(uniqueTracks(rest, [track]), variants);
+});
+test('Jamendo filters repeats and invalid rows before indexing, keeping pagination by raw page size', async (t) => {
+  const old = process.env.JAMENDO_CLIENT_ID;
+  process.env.JAMENDO_CLIENT_ID = 'fixture';
+  t.after(() => {
+    if (old === undefined) delete process.env.JAMENDO_CLIENT_ID;
+    else process.env.JAMENDO_CLIENT_ID = old;
+  });
+  const song = {
+    id: 501,
+    name: 'Night',
+    artist_name: 'Sky',
+    audio: 'https://cdn.jamendo.com/a.mp3',
+    shareurl: 'https://www.jamendo.com/track/501',
+    license_ccurl: 'https://creativecommons.org/licenses/by/3.0/'
+  };
+  const results = [
+    song,
+    { ...song, id: 502, name: ' NIGHT ', audio: 'https://cdn.jamendo.com/b.mp3' },
+    { ...song, id: 503, artist_name: 'Sea', audio: 'https://cdn.jamendo.com/c.mp3' },
+    null,
+    ...Array(8).fill(song)
+  ];
+  t.mock.method(global, 'fetch', async () => Response.json({ headers: { status: 'success' }, results }));
+  const result = await browse({ source: 'Jamendo' });
+  assert.deepEqual(
+    result.tracks.map((t) => t.id),
+    ['j501', 'j503']
+  );
+  assert.equal(result.more, true);
+  assert.throws(() => lookup('j502'), /失效/);
+});

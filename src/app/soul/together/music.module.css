@@ -1,0 +1,144 @@
+.catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sources,
+.filters,
+.queued,
+.row,
+.player,
+.action,
+.progress {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.filters,
+.sources {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.sources:empty {
+  display: none;
+}
+.results {
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface) / 0.82);
+  box-shadow: var(--shadow-card);
+}
+.song {
+  border-radius: var(--radius-md);
+}
+.row,
+.queued {
+  width: 100%;
+  padding: 11px 14px;
+  gap: 12px;
+  text-align: left;
+  border-bottom: 1px solid hsl(var(--border) / 0.5);
+}
+.queued {
+  padding: 9px;
+}
+.song:last-child .row,
+.queued:last-child {
+  border-color: transparent;
+}
+.song[data-active='true'] {
+  background: linear-gradient(110deg, hsl(var(--primary-soft)), hsl(var(--accent-soft)));
+}
+.info {
+  flex: 1;
+  min-width: 0;
+}
+.info > span:first-child {
+  color: hsl(var(--foreground));
+}
+.action {
+  flex: none;
+  font-size: var(--font-size-caption);
+  gap: 5px;
+}
+.disc {
+  flex: none;
+  width: 38px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, hsl(var(--surface)) 4%, var(--label) 6% 29%, transparent 31%),
+    conic-gradient(
+      transparent,
+      hsl(var(--surface) / 0.26),
+      transparent 42%,
+      hsl(var(--surface) / 0.16),
+      transparent 90%
+    ),
+    repeating-radial-gradient(hsl(var(--foreground)) 0 1px, hsl(var(--foreground-secondary)) 1px 2px);
+  --label: hsl(var(--primary));
+}
+.song:nth-child(3n + 2) .disc {
+  --label: hsl(var(--accent));
+}
+.song:nth-child(3n) .disc {
+  --label: hsl(var(--success));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .disc[data-playing='true'] {
+    animation: turn 3s linear infinite;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.preview {
+  min-width: 0;
+  border-bottom: 1px solid hsl(var(--border));
+  padding-bottom: 8px;
+}
+.progress {
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground-secondary));
+  gap: 6px;
+}
+.progress input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  color-scheme: light;
+  accent-color: hsl(var(--primary));
+  cursor: pointer;
+}
+:global(.dark) .progress input {
+  color-scheme: dark;
+}
+@media (max-width: 480px) {
+  .row {
+    padding: 11px 10px;
+    gap: 9px;
+  }
+}
+.credit {
+  display: flex;
+  gap: 8px;
+  font-size: var(--font-size-caption);
+  color: hsl(var(--foreground-muted));
+}
+.credit a {
+  flex: none;
+  text-decoration: underline;
+}
+@media (max-height: 500px) {
+  .credit {
+    display: none;
+  }
+  .preview {
+    padding-bottom: 0;
+    border: 0;
+  }
+}

@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { getIceConfiguration } = require('../webrtc/callSignaling');
+const { uniqueTracks } = require('../../lib/togetherTracks');
 const { lookup, browse } = require('./catalog');
 
 function check(ok, error = '无效的一起请求') {
@@ -198,7 +199,7 @@ class TogetherSessions {
       case 'enqueue': {
         check(s.mode === 'online' && s.queue.length < 30, '歌单已满');
         const track = lookup(p.track);
-        check(!s.queue.some((t) => t.id === track.id), '已在共同歌单中');
+        check(uniqueTracks([track], s.queue).length > 0, '已在共同歌单中');
         s.queue.push(track);
         return emit('queue', { queue: s.queue });
       }

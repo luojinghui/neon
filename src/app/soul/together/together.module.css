@@ -133,11 +133,6 @@
   object-fit: cover;
   border-radius: var(--radius-md);
 }
-.results .item {
-  padding: 9px 0;
-  border-bottom: 1px solid hsl(var(--border));
-}
-
 /* Use Modal's portal, viewport tracking, focus containment and scroll lock.
    The chat stays mounted underneath, including on wide screens. */
 .fullscreen:global(.ui-modal-root) {
@@ -183,8 +178,7 @@
 .centered,
 .session,
 .player,
-.dock,
-.songChoice {
+.dock {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -304,15 +298,6 @@
   height: clamp(140px, calc(var(--dialog-viewport-height) - 342px), 630px);
   border-radius: var(--radius-lg);
   background: hsl(var(--surface-inset));
-}
-.songChoice {
-  margin: auto;
-  max-width: 100%;
-  align-items: center;
-  gap: 22px;
-}
-.songChoice .record {
-  width: min(56vw, 34dvh, 260px);
 }
 .selection > audio {
   margin-block: auto;

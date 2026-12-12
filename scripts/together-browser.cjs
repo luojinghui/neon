@@ -149,7 +149,22 @@ module.exports = async function together(a, joinMobile, output, wait) {
         .getByText(/Ludwig van Beethoven/)
         .first()
         .waitFor();
-      await button(a, '选这首').first().click();
+      const listen = a.getByRole('button', { name: /^试听 Ludwig van Beethoven/ }).first();
+      await listen.waitFor();
+      assert.equal(await button(a, '发送邀请').count(), 0);
+      await listen.click();
+      await button(a, '暂停试听').waitFor();
+      await wait(
+        () => a.getByRole('slider', { name: '试听进度' }).evaluate((el) => el.valueAsNumber > 0),
+        'local preview playing'
+      );
+      await click(a, '暂停试听');
+      await button(a, '继续试听').waitFor();
+      assert.equal(await button(b, '加入一起听').count(), 0);
+      await click(a, '关闭试听');
+      assert.equal(await button(a, '发送邀请').count(), 0);
+      await listen.click();
+      await button(a, '暂停试听').waitFor();
     }
     await button(a, '发送邀请').waitFor();
     await shot(a, filelist ? (filelist.length > 1 ? 'choose-album' : 'choose-video') : 'choose-song');
