@@ -32,7 +32,8 @@ async function waitFor(check, label, timeout = 30000) {
       DOODLE_REVIEW_DATA_FILE: path.join(directory, 'reviews.json'), DOODLE_SHARE_DATA_FILE: path.join(directory, 'shares.json'),
       MOMENT_DATA_FILE: path.join(directory, 'moments.json'), DOODLE_REVIEW_UPLOAD_DIRECTORY: path.join(directory, 'review-media'),
       DOODLE_UPLOAD_DIRECTORY: path.join(directory, 'doodles'), MOMENT_UPLOAD_DIRECTORY: path.join(directory, 'moments'),
-      WEBRTC_STUN_URLS: ' ', WEBRTC_TURN_URLS: '', WEBRTC_TURN_SECRET: '', WEBRTC_RELAY_ONLY: 'false' }
+      WEBRTC_STUN_URLS: ' ', WEBRTC_TURN_URLS: '', WEBRTC_TURN_SECRET: '', WEBRTC_RELAY_ONLY: 'false',
+      ...(process.env.TOGETHER_LOCAL_RELAY ? {WEBRTC_TURN_URLS: 'turn:127.0.0.1:34790', WEBRTC_TURN_SECRET: process.env.TOGETHER_LOCAL_RELAY, WEBRTC_RELAY_ONLY: 'true'} : {}) }
   });
   let logs = ''; server.stdout.on('data', (data) => { logs += data; }); server.stderr.on('data', (data) => { logs += data; });
   let browser;
@@ -40,7 +41,7 @@ async function waitFor(check, label, timeout = 30000) {
   const errors = [];
   try {
     await waitFor(async () => (await fetch(`${url}/healthz`)).ok, 'test server');
-    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}), args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}), args: [...(process.env.WEBRTC_TOGETHER_ONLY ? ['--allow-loopback-in-peer-connection'] : []), '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
     async function participant(mobile = false, permissions = true) {
       const context = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1' } : { viewport: { width: 1280, height: 900 } });
       if (permissions) await context.grantPermissions(['microphone', 'camera'], { origin: url });
@@ -98,6 +99,10 @@ async function waitFor(check, label, timeout = 30000) {
       await waitFor(() => page.getByRole('button', { name: '语音通话', exact: true }).isEnabled(), 'room join');
       assert.equal(await page.evaluate(() => window.__captures.length), 0, 'room arrival must not capture devices');
       return page;
+    }
+    if (process.env.WEBRTC_TOGETHER_ONLY) {
+      await require('./together-browser.cjs')(await participant(), await participant(true), output, waitFor);
+      assert.deepEqual(errors, []); return;
     }
     if (process.env.WEBRTC_CLIPBOARD_ONLY) {
       await require('./clipboard-browser.cjs')(await participant(), url, output);

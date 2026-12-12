@@ -1,0 +1,187 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const button = (p, name) => p.getByRole('button', { name, exact: true });
+const click = (p, name) => button(p, name).click();
+const download = async (p, name) => {
+  const [item] = await Promise.all([p.waitForEvent('download'), click(p, name)]);
+  return fs.readFileSync(await item.path());
+};
+module.exports = async function together(a, b, output, wait) {
+  for (const p of [a, b]) p.setDefaultTimeout(12000);
+  const png = Buffer.from(
+    await a.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 800;
+      c.height = 500;
+      const g = c.getContext('2d'),
+        sky = g.createLinearGradient(0, 0, 0, 500);
+      sky.addColorStop(0, '#245780');
+      sky.addColorStop(0.66, '#f9bc91');
+      sky.addColorStop(0.67, '#518d97');
+      sky.addColorStop(1, '#255661');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, 800, 500);
+      g.fillStyle = '#ffedb7';
+      g.beginPath();
+      g.arc(510, 255, 51, 0, Math.PI * 2);
+      g.fill();
+      return c.toDataURL().split(',')[1];
+    }),
+    'base64'
+  );
+  const end = async () => {
+    await click(a, '结束活动');
+    await click(a, '结束并留票');
+    for (const p of [a, b]) {
+      await button(p, '导出票根').waitFor();
+      const receipt = await download(p, '导出票根');
+      assert(receipt.length > 1000);
+      fs.writeFileSync(path.join(output, p === a ? 'receipt.png' : 'receipt-mobile.png'), receipt);
+      await p.screenshot({ path: path.join(output, p === a ? 'ticket.png' : 'ticket-mobile.png') });
+      await click(p, '关闭并释放文件');
+    }
+  };
+  const start = async (filelist) => {
+    await click(a, '一起');
+    if (filelist) {
+      if (filelist.length > 1) await click(a, '一起看相册');
+      await a.locator('input[aria-label="选择本地媒体"]').setInputFiles(filelist);
+    } else {
+      await click(a, '一起听音乐');
+      await click(a, '贝多芬');
+      await a
+        .getByText(/Ludwig van Beethoven/)
+        .first()
+        .waitFor();
+      await button(a, '选这首').first().click();
+    }
+    await click(a, '发送邀请');
+    await click(b, filelist ? '接受并同步' : '加入一起听');
+    await wait(
+      async () => (await button(b, '标记').count()) && (await button(b, '标记').isEnabled()),
+      'transferred and ready',
+      16000
+    );
+  };
+  const paint = async () => {
+    await click(b, '画线');
+    const svg = b.locator('svg[data-drawing=true]');
+    const box = await svg.boundingBox();
+    await b.mouse.move(box.x + box.width * 0.53, box.y + box.height * 0.4);
+    await b.mouse.down();
+    await b.mouse.move(box.x + box.width * 0.72, box.y + box.height * 0.69, { steps: 10 });
+    await b.mouse.up();
+    await a.locator('polyline[vector-effect]').first().waitFor();
+    assert((await download(b, '存画面')).length > 800);
+    await click(b, '撤销');
+    await wait(async () => (await a.locator('polyline[vector-effect]').count()) === 0, 'stroke undone');
+  };
+  const files = ['海边.png', '晚霞.png'].map((name, i) => ({
+    name,
+    mimeType: 'image/png',
+    buffer: i ? png : Buffer.concat([png, Buffer.alloc(1100000)])
+  }));
+  await start(files);
+  await b
+    .getByText(process.env.TOGETHER_LOCAL_RELAY ? /TURN 中继/ : /WebRTC 直连/)
+    .first()
+    .waitFor();
+  assert.deepEqual(await download(b, '存原件'), files[0].buffer);
+  await click(a, '下一张');
+  await wait(() => button(b, '下一张').isDisabled(), 'shared photo');
+  await click(b, '自由浏览');
+  await click(b, '上一张');
+  assert(await button(a, '下一张').isDisabled());
+  await click(b, '返回同步');
+  await paint();
+  await click(a, '标记');
+  await click(b, '❤️');
+  await click(a, '开麦');
+  await button(a, '关麦').waitFor();
+  await click(a, '关麦');
+  await a.screenshot({ path: path.join(output, 'album.png') });
+  await b.screenshot({ path: path.join(output, 'album-mobile.png') });
+  await end();
+  console.log('PASS pair, multi-block photo transfer, download, page, annotation, export, microphone, tickets');
+  const video = Buffer.from(
+    await a.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 480;
+      canvas.height = 300;
+      const stream = canvas.captureStream(12);
+      const ctx = canvas.getContext('2d');
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.start();
+      for (let i = 0; i < 38; i++) {
+        ctx.fillStyle = 'teal';
+        ctx.fillRect(0, 0, 480, 300);
+        ctx.fillStyle = 'white';
+        ctx.fillRect(i * 10, 80, 50, 50);
+        await new Promise((r) => setTimeout(r, 85));
+      }
+      await new Promise((r) => {
+        recorder.onstop = r;
+        recorder.stop();
+      });
+      stream.getTracks().forEach((t) => t.stop());
+      return await new Promise((r) => {
+        const reader = new FileReader();
+        reader.onload = () => r(reader.result.split(',')[1]);
+        reader.readAsDataURL(new Blob(chunks));
+      });
+    }),
+    'base64'
+  );
+  await start([{ name: '旅行.webm', mimeType: 'video/webm', buffer: video }]);
+  await a.screenshot({ path: path.join(output, 'video.png') });
+  await click(a, '同步播放');
+  const playing = (p) =>
+    p
+      .locator('video')
+      .first()
+      .evaluate((el) => el.currentTime > 0.25 && !el.paused);
+  await wait(async () => (await playing(a)) && (await playing(b)), 'playing video');
+  await click(b, '同步暂停');
+  await wait(
+    () =>
+      a
+        .locator('video')
+        .first()
+        .evaluate((el) => el.paused),
+    'remote pause'
+  );
+  await paint();
+  await end();
+  console.log('PASS local video play, pause and synchronized pen');
+  // Browser playback fixture keeps the network-independent test deterministic.
+  const wav = Buffer.alloc(44 + 160000);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (const p of [a, b])
+    await p.route('https://archive.org/download/**', (r) =>
+      r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'audio/wav', body: wav })
+    );
+  await start(null);
+  await click(b, '同步播放');
+  await wait(() => a.locator('audio[src]').evaluate((el) => el.currentTime > 0.2), 'remote music playback');
+  assert.deepEqual(await download(a, '下载'), wav);
+  await click(b, '点歌 · 1');
+  await button(b, '加入').first().click();
+  await button(a, '点歌 · 2').waitFor();
+  await a.screenshot({ path: path.join(output, 'music.png') });
+  await b.screenshot({ path: path.join(output, 'music-mobile.png') });
+  console.log('PASS music search, independent playback, shared queue');
+};

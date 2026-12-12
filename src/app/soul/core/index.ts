@@ -121,6 +121,14 @@ export class SoulChat {
     useSoulStore.getState().reset();
   }
 
+  public together<T = void>(payload: Record<string, unknown>) {
+    return this.transport.emitWithAck<T>('together', payload);
+  }
+
+  public subscribeTogether(listener: (event: import('../together/types').TogetherEvent) => void) {
+    return this.transport.subscribeTogether(listener);
+  }
+
   public getCallTransport() {
     return this.transport.callTransport();
   }

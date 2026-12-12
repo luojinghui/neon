@@ -215,3 +215,78 @@ test('admin APIs authenticate, expose all direct history with lossless paginatio
   assert.ok(f.audits.some((audit) => audit.action === 'moment.delete'));
   assert.equal((await accepted(c, 'social:list')).conversations.length, 1);
 });
+
+test('一起 limits consent, signaling, controls and annotations to the intended pair inside a direct room', async (t) => {
+  const f = await fixture(t);
+  const a = await f.connect(0),
+    b = await f.connect(1),
+    other = await f.connect(2);
+  const { roomId } = await accepted(a, 'direct:open', { publicKey: f.profiles[1].publicKey });
+  await accepted(a, 'room:join', { roomId });
+  await accepted(b, 'room:join', { roomId });
+  const act = (s, op, data = {}) => accepted(s, 'together', { roomId, op, ...data });
+  const people = await act(a, 'people');
+  assert.deepEqual(people, [{ key: f.profiles[1].publicKey, name: f.profiles[1].name }]);
+  const incoming = once(b, 'together:event');
+  await act(a, 'invite', {
+    target: people[0].key,
+    mode: 'album',
+    files: ['a', 'b'].map((name) => ({ name, size: 300, type: 'image/jpeg' }))
+  });
+  const [invite] = await incoming;
+  const { id } = invite;
+  assert.equal(invite.host, false);
+  assert.equal(JSON.stringify(invite).includes(f.profiles[0].uuid), false);
+  await rejected(other, 'together', { roomId, id, op: 'accept' });
+  await rejected(a, 'together', { roomId, id, op: 'accept' });
+  await rejected(a, 'together', { roomId, id, op: 'signal', signal: { type: 'offer', sdp: 'premature' } });
+  const started = once(a, 'together:event');
+  await act(b, 'accept', { id });
+  assert.equal((await started)[0].kind, 'start');
+  await act(b, 'ready', { id, epoch: 0 });
+  await rejected(b, 'together', { roomId, id, op: 'change', index: 1, epoch: 0 });
+  await act(a, 'ready', { id, epoch: 0 });
+  await act(b, 'change', { id, epoch: 0, index: 1 });
+  await rejected(a, 'together', { roomId, id, op: 'stroke', epoch: 0, points: [0, 0], at: 0 });
+  await rejected(a, 'together', { roomId, id, op: 'stroke', epoch: 1, points: [-1, 2], at: 0 });
+  const drawing = once(b, 'together:event');
+  await act(a, 'stroke', { id, epoch: 1, points: [0, 0.5, 1, 1], at: 0, author: 1 });
+  const [line] = await drawing;
+  assert.equal(line.author, 0);
+  assert.equal(line.index, 1);
+  const ended = once(a, 'together:event');
+  await accepted(b, 'room:leave');
+  assert.equal((await ended)[0].kind, 'end');
+  await rejected(a, 'together', { roomId, id, op: 'mark', epoch: 1, at: 2 });
+});
+
+test('一起 selects server catalog IDs and waits for both peers again after switching songs', async (t) => {
+  const f = await fixture(t),
+    a = await f.connect(0),
+    b = await f.connect(1);
+  const { roomId } = await accepted(a, 'direct:open', { publicKey: f.profiles[1].publicKey });
+  for (const socket of [a, b]) await accepted(socket, 'room:join', { roomId });
+  const action = (socket, op, data = {}) => accepted(socket, 'together', { roomId, op, ...data });
+  const { tracks } = await action(a, 'browse', { query: '莫扎特' });
+  const invitation = once(b, 'together:event');
+  await action(a, 'invite', { mode: 'online', target: f.profiles[1].publicKey, track: tracks[0].id });
+  const [{ id }] = await invitation;
+  await action(b, 'accept', { id });
+  await rejected(b, 'together', { roomId, op: 'enqueue', id, track: 'https://example.net/untrusted' });
+  await action(b, 'enqueue', { id, track: tracks[1].id });
+  await rejected(a, 'together', { roomId, op: 'enqueue', id, track: tracks[1].id });
+  await action(a, 'change', { id, epoch: 0, index: 1, autoplay: true });
+  const events = [];
+  a.on('together:event', (e) => events.push(e));
+  await action(a, 'ready', { id, epoch: 1 });
+  await rejected(b, 'together', { roomId, op: 'playback', id, epoch: 1, at: 1, playing: true });
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ['ready']
+  );
+  await action(b, 'ready', { id, epoch: 1 });
+  await action(a, 'clock', { id });
+  assert.equal(events.at(-1).kind, 'playback');
+  assert.equal(events.at(-1).playing, true);
+  await action(a, 'leave', { id });
+});

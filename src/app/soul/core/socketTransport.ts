@@ -85,6 +85,12 @@ export class SocketChatTransport {
     this.socket = null;
   }
 
+  public subscribeTogether(listener: (event: import('../together/types').TogetherEvent) => void) {
+    const socket = this.requireSocket();
+    socket.on('together:event', listener);
+    return () => { socket.off('together:event', listener); };
+  }
+
   public callTransport(): CallTransport {
     // 延迟取 socket：页面重挂载或重连时 socket 可能被重建，创建 transport 时不应要求已就绪。
     const listen = (event: string, listener: (...args: any[]) => void) => {

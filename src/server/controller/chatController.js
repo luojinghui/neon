@@ -1,3 +1,4 @@
+const { TogetherSessions } = require('../together/sessions');
 const { RoomRepository, RoomRepositoryError } = require('../chat/roomRepository');
 const { profileRepository } = require('../user/profileRepository');
 const { CallSignaling } = require('../webrtc/callSignaling');
@@ -11,6 +12,7 @@ const resolveProfile = ({ uuid, publicKey, userId }) => {
 
 const repository = new RoomRepository({ resolveProfile });
 const roomMembers = new Map();
+const together = new TogetherSessions(requireJoinedRoom, roomMembers);
 const calls = new CallSignaling({ requireJoinedRoom });
 const pokeTimes = new Map();
 let presenceIo = null;
@@ -213,6 +215,7 @@ function evictRoomUser(io, roomId, userId) {
   const members = roomMembers.get(roomId);
   for (const targetSocket of io.sockets.sockets.values()) {
     if (targetSocket.data.user?.id !== userId || targetSocket.data.roomId !== roomId) continue;
+    together.leave(targetSocket);
     calls.leave(targetSocket, io, 'access-revoked');
     targetSocket.leave(roomId);
     targetSocket.data.roomId = null;
@@ -228,6 +231,7 @@ function broadcastRoomUpdated(io, room) {
     if (!memberSocket) continue;
     const admin = isSuperAdmin(memberSocket);
     if (!repository.canPostToRoom(room, memberSocket.data.user, admin)) {
+      together.leave(memberSocket);
       calls.leave(memberSocket, io, 'access-revoked');
       memberSocket.leave(room.id);
       memberSocket.data.roomId = null;
@@ -276,6 +280,7 @@ function kickRoomUser(io, roomId, userId, mode) {
   for (const targetSocket of io.sockets.sockets.values()) {
     if (targetSocket.data.user?.id !== userId || targetSocket.data.roomId !== roomId) continue;
     targetSocket.emit('room:kicked', { roomId, mode });
+    together.leave(targetSocket);
     calls.leave(targetSocket, io, 'kicked');
     targetSocket.leave(roomId);
     targetSocket.data.roomId = null;
@@ -288,6 +293,7 @@ function leaveCurrentRoom(socket, io) {
   const roomId = socket.data.roomId;
   if (!roomId) return;
 
+  together.leave(socket);
   calls.leave(socket, io);
   socket.leave(roomId);
   const members = roomMembers.get(roomId);
@@ -303,6 +309,7 @@ function removeDeletedRoomMembers(roomId, io) {
   for (const socketId of members) {
     const memberSocket = io.sockets.sockets.get(socketId);
     if (!memberSocket) continue;
+    together.leave(memberSocket);
     calls.leave(memberSocket, io, 'room-deleted');
     memberSocket.leave(roomId);
     memberSocket.data.roomId = null;
@@ -369,6 +376,7 @@ const onSocket = (socket, io) => {
     return favorites;
   }));
   calls.bind(socket, io);
+  together.bind(socket, io);
 
   socket.on('rooms:search', (payload, ack) => {
     respond(ack, () => {
