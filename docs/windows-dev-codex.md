@@ -99,7 +99,7 @@ node --inspect=127.0.0.1:9229 .\scripts\windows-dev.cjs serve
 | 端口被其他程序占用 | 保留对方进程；首次配置前使用其他端口 |
 | 管理员已有但密码不匹配 | 脚本会停止并保留账号；检查原 `credentials.json` 是否丢失/被修改，以及是否手动改过账号 |
 | 重新移动了项目目录 | 配置和进程归属绑定原路径；不要继续用旧的运行状态文件，应由 Codex检查并重新配置，保留原数据 |
-| 微笑识别/默认头像/动态表情失败 | 分别检查 `cdn.jsdelivr.net`、`storage.googleapis.com`、`api.dicebear.com`、`fonts.gstatic.com` 的浏览器访问 |
+| 微笑识别/动态表情失败 | 分别检查 `cdn.jsdelivr.net`、`storage.googleapis.com`、`fonts.gstatic.com` 的浏览器访问 |
 
 脚本面向 Windows x64。MongoDB 7.0 当前官方支持列表包括 Windows 11、Server 2019/2022；Windows ARM64/32 位不适用，Windows 10 不在该官方支持列表中。依赖下载、首次安装运行库、旧 CPU 的 MongoDB 指令集支持仍取决于目标电脑，不能只凭 Node 已安装判断完整环境可运行。见 [MongoDB Windows 安装要求](https://www.mongodb.com/docs/v7.0/tutorial/install-mongodb-on-windows-zip/)。
 

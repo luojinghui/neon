@@ -1,3 +1,5 @@
+import avatars from '@/lib/profile-avatars.json';
+
 export type BannerPreset = 'sunrise' | 'coral' | 'aurora' | 'lagoon' | 'violet' | 'midnight';
 
 export type ProfileBanner =
@@ -29,23 +31,24 @@ export interface ProfileUpdateInput {
 }
 
 export const BANNER_PRESETS: Array<{ id: BannerPreset; label: string }> = [
-  { id: 'sunrise', label: '日出' },
-  { id: 'coral', label: '珊瑚' },
-  { id: 'aurora', label: '极光' },
-  { id: 'lagoon', label: '海湾' },
-  { id: 'violet', label: '暮紫' },
-  { id: 'midnight', label: '夜航' }
+  { id: 'sunrise', label: '橘星沙丘' },
+  { id: 'coral', label: '云端漫游' },
+  { id: 'aurora', label: '极光松林' },
+  { id: 'lagoon', label: '漂流鲸' },
+  { id: 'violet', label: '紫暮电台' },
+  { id: 'midnight', label: '深空轨道' }
 ];
 
 export function getBannerPreset(id: string) {
   return BANNER_PRESETS.find((preset) => preset.id === id) || BANNER_PRESETS[0];
 }
 
-const DEFAULT_AVATAR_STYLE = 'croodles';
-const DEFAULT_AVATAR_BACKGROUNDS = 'ffd6e0,ffe9b8,d4f4dd,d6e9ff,e8dcff';
+export const AVATAR_PRESETS = avatars;
 
 export function getDefaultAvatar(seed: string): string {
-  return `https://api.dicebear.com/9.x/${DEFAULT_AVATAR_STYLE}/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${DEFAULT_AVATAR_BACKGROUNDS}`;
+  let hash = 0;
+  for (const char of seed) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return AVATAR_PRESETS[hash % AVATAR_PRESETS.length].url;
 }
 
 export function getProfileAvatar(profile: Pick<PublicProfile, 'avatarUrl' | 'publicKey' | 'userId'>): string {

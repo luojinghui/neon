@@ -1,5 +1,6 @@
 'use client';
 
+import { BANNER_PRESETS } from '@/app/profile/types';
 import { Switch } from '@/components/ui/switch';
 
 import { Select } from '@/components/ui/select';
@@ -632,7 +633,7 @@ function UserDataTable({ refreshToken, onUnauthorized, setNotice }: DataTablePro
           <label className="grid gap-1.5"><span className="text-sm font-medium">专属 ID</span><Input value={draft.userId} maxLength={20} prefix="@" onChange={(event) => setDraft((value) => ({ ...value, userId: event.target.value.replace(/[^A-Za-z0-9]/g, '') }))} /></label>
           <label className="grid gap-1.5"><span className="text-sm font-medium">个人描述</span><Input.TextArea value={draft.bio} rows={3} maxLength={160} showCount onChange={(event) => setDraft((value) => ({ ...value, bio: event.target.value }))} /></label>
           <label className="grid gap-1.5"><span className="text-sm font-medium">头像地址</span><Input value={draft.avatarUrl} placeholder="留空使用默认头像，或填写已有 /uploads/profile/... 地址" onChange={(event) => setDraft((value) => ({ ...value, avatarUrl: event.target.value }))} /></label>
-          <div className="grid gap-1.5"><label htmlFor="admin-banner-preset" className="text-body font-medium">背景预设</label><Select id="admin-banner-preset" aria-label="背景预设" value={draft.bannerPreset} onChange={(value) => setDraft((current) => ({ ...current, bannerPreset: value }))} options={[...(draft.bannerPreset === '__keep_image' ? [{ value: '__keep_image', label: '保留现有自定义背景' }] : []), ...([['sunrise', '日出'], ['coral', '珊瑚'], ['aurora', '极光'], ['lagoon', '海湾'], ['violet', '暮紫'], ['midnight', '夜航']] as const).map(([value, label]) => ({ value, label }))]} /></div>
+          <div className="grid gap-1.5"><label htmlFor="admin-banner-preset" className="text-body font-medium">背景预设</label><Select id="admin-banner-preset" aria-label="背景预设" value={draft.bannerPreset} onChange={(value) => setDraft((current) => ({ ...current, bannerPreset: value }))} options={[...(draft.bannerPreset === '__keep_image' ? [{ value: '__keep_image', label: '保留现有自定义背景' }] : []), ...BANNER_PRESETS.map(({ id, label }) => ({ value: id, label }))]} /></div>
         </div>
       </Modal>
     </section>

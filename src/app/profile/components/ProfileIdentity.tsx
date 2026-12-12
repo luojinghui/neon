@@ -1,18 +1,17 @@
 'use client';
 
 import { Popover } from '@/components/ui/popover';
-import { Dropdown } from '@/components/ui/dropdown';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { CameraOutlined, CheckOutlined, CloseOutlined, EditOutlined, LoadingOutlined, PictureOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
+import { CameraOutlined, CheckOutlined, CloseOutlined, EditOutlined, PictureOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 
 import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { ImagePreview } from '@/components/image-viewer/ImagePreview';
 import { ContactActions } from '@/app/social/ContactActions';
 import { updateCurrentProfile, uploadProfileMedia } from '../client';
-import { BANNER_PRESETS, getProfileAvatar, type ProfileUpdateInput, type PublicProfile } from '../types';
+import { AVATAR_PRESETS, BANNER_PRESETS, getProfileAvatar, type ProfileUpdateInput, type PublicProfile } from '../types';
 import { ProfileBannerView } from './ProfileBanner';
 
 type EditableField = 'name' | 'userId' | 'bio';
@@ -29,12 +28,14 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
   const [appearance, setAppearance] = useState<'avatar' | 'banner' | null>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const bannerInput = useRef<HTMLInputElement>(null);
   const canEdit = isOwner && !profile.isSystem;
   const controlsDisabled = busy || editing !== null;
+
+  const avatar = getProfileAvatar(profile);
+  const valid = editing === 'userId' ? /^[A-Za-z0-9]{3,20}$/.test(draft) : editing !== 'name' || Boolean(draft.trim());
 
   const persist = async (changes: Partial<ProfileUpdateInput>) => {
     const updated = await updateCurrentProfile({
@@ -44,14 +45,12 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
     onSaved(updated);
     setEditing(null);
     setAppearance(null);
-    setSaved(true);
   };
 
   const save = async (changes: Partial<ProfileUpdateInput>) => {
     if (busy) return;
     setBusy(true);
     setError('');
-    setSaved(false);
     try { await persist(changes); }
     catch (saveError) { setError(saveError instanceof Error ? saveError.message : '保存失败，请重试'); }
     finally { setBusy(false); }
@@ -61,7 +60,6 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
     if (!file || controlsDisabled) return;
     setBusy(true);
     setError('');
-    setSaved(false);
     try {
       const url = await uploadProfileMedia(file, kind);
       await persist(kind === 'avatar' ? { avatarUrl: url } : { banner: { type: 'image', value: url } });
@@ -79,7 +77,6 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
     setEditing(field);
     setAppearance(null);
     setError('');
-    setSaved(false);
   };
 
   const editButton = (field: EditableField, label: string) => canEdit && (
@@ -91,24 +88,22 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
   const fieldEditor = (field: EditableField, label: string) => (
     <form className={`profile-inline-editor is-${field}`} onSubmit={(event) => {
       event.preventDefault();
-      const value = draft.trim();
-      if (field === 'name' && !value) { setError('请输入个人名称'); return; }
-      if (field === 'userId' && !/^[A-Za-z0-9]{3,20}$/.test(value)) { setError('专属 ID 需为 3–20 位数字或字母'); return; }
-      void save({ [field]: value });
+      if (valid) void save({ [field]: draft.trim() });
     }} onKeyDown={(event) => {
-      if (event.key === 'Escape' && !busy) { event.preventDefault(); setEditing(null); setError(''); }
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) { event.preventDefault(); setEditing(null); setError(''); }
     }}>
       <label className="sr-only" htmlFor={`profile-edit-${field}`}>{label}</label>
       {field === 'bio' ? (
-        <Textarea id={`profile-edit-${field}`} autoFocus maxLength={160} rows={3} value={draft} disabled={busy} onChange={(event) => setDraft(event.target.value)} placeholder="介绍一下你自己，或者写下此刻想说的话" />
+        <Textarea id={`profile-edit-${field}`} autoFocus maxLength={160} rows={1} autoSize={{ minRows: 1, maxRows: 6 }}
+          value={draft} disabled={busy} onChange={(event) => setDraft(event.target.value)} />
       ) : (
-        <Input id={`profile-edit-${field}`} autoFocus maxLength={field === 'name' ? 32 : 20} value={draft} disabled={busy} onChange={(event) => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        <Input id={`profile-edit-${field}`} autoFocus maxLength={field === 'name' ? 32 : 20} value={draft}
+          prefix={field === 'userId' ? '@' : undefined} disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          onChange={(event) => setDraft(field === 'userId' ? event.target.value.replace(/[^a-zA-Z0-9]/g, '') : event.target.value)} />
       )}
-      <div className="profile-inline-actions">
-        <span>{field === 'bio' ? `${draft.length} / 160` : field === 'userId' ? '3–20 位字母或数字' : '让朋友更容易认出你'}</span>
-        <Button variant="ghost" type="button" disabled={busy} onClick={() => { setEditing(null); setError(''); }}><CloseOutlined />取消</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{busy ? <LoadingOutlined /> : <CheckOutlined />}保存</Button>
-      </div>
+      <Button variant="ghost" size="sm" aria-label="取消" icon={<CloseOutlined />} disabled={busy}
+        onClick={() => { setEditing(null); setError(''); }} />
+      <Button variant="primary" size="sm" type="submit" aria-label="保存" icon={<CheckOutlined />} loading={busy} disabled={!valid} />
     </form>
   );
 
@@ -116,43 +111,54 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
     <div className="profile-cover">
       <ProfileBannerView banner={profile.banner} className="h-full" />
       {canEdit && <Popover
-        trigger="click"
+        trigger="click" fitViewport boundaryPadding={12}
         placement="bottomRight"
         bodyStyle={{ padding: 12 }}
         open={appearance === 'banner'}
         onOpenChange={(open) => setAppearance(open ? 'banner' : null)}
         content={<div className="profile-cover-options">
-          <p>选一种心情，装点你的主页</p>
           <div className="profile-cover-presets">
-            {BANNER_PRESETS.map((preset) => <Button variant="ghost" key={preset.id} type="button" disabled={busy} aria-label={`使用${preset.label}背景`} aria-pressed={profile.banner.type === 'preset' && profile.banner.value === preset.id} onClick={() => void save({ banner: { type: 'preset', value: preset.id } })}>
+            {BANNER_PRESETS.map((preset) => <Button variant="outline" key={preset.id} type="button" disabled={busy} aria-label={`使用${preset.label}封面`} aria-pressed={profile.banner.type === 'preset' && profile.banner.value === preset.id} onClick={() => void save({ banner: { type: 'preset', value: preset.id } })}>
               <ProfileBannerView banner={{ type: 'preset', value: preset.id }} />{preset.label}
             </Button>)}
           </div>
-          <Button variant="ghost" type="button" className="profile-media-option" disabled={busy} onClick={() => bannerInput.current?.click()}><PictureOutlined />上传自己的封面</Button>
+          <Button variant="ghost" type="button" className="profile-media-option" icon={<PictureOutlined />} disabled={busy} onClick={() => bannerInput.current?.click()}>上传封面</Button>
         </div>}
       >
-        <Button variant="outline" type="button" className="profile-cover-edit" disabled={controlsDisabled}><PictureOutlined />更换封面</Button>
+        <Button variant="outline" type="button" className="profile-cover-edit" icon={<PictureOutlined />} loading={busy && appearance === 'banner'} disabled={controlsDisabled}>更换封面</Button>
       </Popover>}
     </div>
 
     <div className="profile-identity">
       <div className="profile-identity-row">
         <div className="profile-avatar">
-          <ImagePreview images={[{ id: 'avatar', url: getProfileAvatar(profile), name: `${profile.name}的头像` }]} imageId="avatar" className="relative h-full w-full" title="头像">
-            <Image src={getProfileAvatar(profile)} alt={`${profile.name}的头像`} fill sizes="120px" priority unoptimized className="profile-avatar-image" />
+          <ImagePreview images={[{ id: 'avatar', url: avatar, name: `${profile.name}的头像` }]} imageId="avatar" className="relative h-full w-full" title="头像">
+            <Image src={avatar} alt={`${profile.name}的头像`} fill sizes="120px" priority unoptimized className="profile-avatar-image" />
           </ImagePreview>
-          {canEdit && <Dropdown
+          {canEdit && <Popover
+            trigger="click" fitViewport boundaryPadding={12}
             placement="bottomLeft"
-            aria-label="头像操作"
+            bodyStyle={{ padding: 12 }}
             open={appearance === 'avatar'}
             onOpenChange={(open) => setAppearance(open ? 'avatar' : null)}
-            items={[
-              { key: 'upload', icon: <CameraOutlined />, label: '上传新头像', disabled: busy, onClick: () => avatarInput.current?.click() },
-              { key: 'reset', icon: <UndoOutlined />, label: '恢复默认头像', disabled: busy || !profile.avatarUrl, onClick: () => void save({ avatarUrl: '' }) }
-            ]}
+            content={<div className="profile-cover-options">
+              <div className="profile-avatar-presets">
+                {AVATAR_PRESETS.map(({ url, label }) => (
+                  <Button key={url} variant="ghost" data-ui-surface="" aria-label={`使用${label}头像`}
+                    aria-pressed={avatar === url} disabled={busy} onClick={() => void save({ avatarUrl: url })}>
+                    <Image src={url} alt="" width={60} height={60} unoptimized />
+                  </Button>
+                ))}
+              </div>
+              <div className="profile-avatar-actions">
+                <Button variant="ghost" icon={<CameraOutlined />} disabled={busy} onClick={() => avatarInput.current?.click()}>上传头像</Button>
+                <Button variant="ghost" icon={<UndoOutlined />} disabled={busy || !profile.avatarUrl} onClick={() => void save({ avatarUrl: '' })}>恢复默认</Button>
+              </div>
+            </div>}
           >
-            <Button variant="outline" iconOnly type="button" className="profile-avatar-edit" disabled={controlsDisabled} aria-label="更换头像" title="更换头像"><CameraOutlined /></Button>
-          </Dropdown>}
+            <Button variant="outline" icon={<CameraOutlined />} className="profile-avatar-edit" loading={busy && appearance === 'avatar'}
+              disabled={controlsDisabled} aria-label="更换头像" title="更换头像" />
+          </Popover>}
         </div>
         <div className="profile-name-block">
           {editing === 'name' ? fieldEditor('name', '个人名称') : <div className="profile-name-line">
@@ -175,12 +181,10 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
 
       <div className="profile-bio">
         {editing === 'bio' ? fieldEditor('bio', '个人简介') : <div className="profile-bio-display">
-          <p className={profile.bio ? '' : 'is-empty'}>{profile.bio || (canEdit ? '留一句介绍，让相遇有个开始。' : '还没有留下个人介绍。')}</p>
+          <p className={profile.bio ? '' : 'is-empty'}>{profile.bio || (canEdit ? '添加简介' : '暂无简介')}</p>
           {editButton('bio', '编辑个人简介')}
         </div>}
       </div>
-      {busy && <p className="profile-save-status" role="status"><LoadingOutlined />正在保存…</p>}
-      {saved && !busy && <p className="profile-save-status" role="status"><CheckOutlined />已保存</p>}
       {error && <p className="profile-save-error" role="alert">{error}</p>}
     </div>
     {canEdit && <>

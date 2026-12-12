@@ -67,6 +67,11 @@ async function check(browser, engine, width) {
       for (const [skin, name] of skins) {
         await popup.getByRole('radio', { name, exact: true }).click();
         await page.waitForFunction(skin => document.documentElement.dataset.skin === skin, skin);
+        const selected = popup.getByRole('radio', { name, exact: true, checked: true });
+        assert.deepEqual(await selected.evaluate(button => {
+          const dot = getComputedStyle(button.firstElementChild);
+          return [getComputedStyle(button).borderRadius, dot.borderRadius, dot.outlineStyle];
+        }), ['50%', '50%', 'solid'], 'theme selection and keyboard focus stay circular');
         const colors = await syncBackground(page);
         assert.equal(colors.root, colors.body, 'page and body share their skin background');
         if (surface) assert.equal(colors.surface, surface, 'card surface stays neutral');

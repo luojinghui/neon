@@ -5,6 +5,7 @@ const { createHash, randomUUID } = require('crypto');
 const USER_ID_PATTERN = /^[A-Za-z0-9]{3,20}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROFILE_MEDIA_PATTERN = /^\/uploads\/profile\/[a-f0-9-]+\.(?:png|jpg|webp|gif)$/;
+const AVATAR_PRESETS = new Set(require('../../lib/profile-avatars.json').map(({ url }) => url));
 const BANNER_PRESETS = new Set(['sunrise', 'coral', 'aurora', 'lagoon', 'violet', 'midnight']);
 
 class ProfileRepositoryError extends Error {
@@ -247,7 +248,7 @@ class ProfileRepository {
 
   normalizeAvatar(value) {
     const avatarUrl = this.optionalText(value, 300);
-    if (avatarUrl && !PROFILE_MEDIA_PATTERN.test(avatarUrl)) throw new ProfileRepositoryError('头像地址不合法', 'PROFILE_MEDIA_INVALID');
+    if (avatarUrl && !AVATAR_PRESETS.has(avatarUrl) && !PROFILE_MEDIA_PATTERN.test(avatarUrl)) throw new ProfileRepositoryError('头像地址不合法', 'PROFILE_MEDIA_INVALID');
     return avatarUrl;
   }
 

@@ -187,7 +187,6 @@ mongorestore --uri="mongodb://127.0.0.1:27017/neon_test" --archive=neon-test.arc
 | 勾选 | 条件 | 影响的功能 |
 | --- | --- | --- |
 | [ ] | 同源 `/mediapipe/0.10.35/` 资源可访问 | 微笑识别、相机编辑和通话画面效果的模型及 WASM |
-| [ ] | 浏览器可访问 `api.dicebear.com` | 默认头像 |
 | [ ] | 浏览器可访问 `fonts.gstatic.com` | 聊天动态 GIF 表情 |
 | [ ] | STUN/TURN 地址可达 | 跨网络音视频通话 |
 | [ ] | 允许摄像头 | 漫游相机拍照、微笑快门、视频通话 |

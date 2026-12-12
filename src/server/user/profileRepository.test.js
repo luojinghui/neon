@@ -135,3 +135,21 @@ test('super admin profile CRUD keeps indexes consistent', async () => {
     await cleanupFixture(fixture);
   }
 });
+
+test('only bundled avatar presets and uploaded profile media can be saved', async () => {
+  const fixture = createFixture();
+  try {
+    const { repository } = fixture;
+    const profile = repository.ensureProfile({ uuid: 'd9428888-122b-4a8b-8a4b-0d2b0f4f3552' });
+    for (const { url } of require('../../lib/profile-avatars.json')) {
+      assert.ok(fs.existsSync(path.join(__dirname, '../../../public', url)));
+      assert.equal(repository.updateProfile(profile.uuid, { ...profile, avatarUrl: url }).avatarUrl, url);
+    }
+    for (const url of ['/profile-art/avatars/unknown.svg', '/uploads/profile/abc.svg', 'https://example.com/x.svg']) {
+      assert.throws(() => repository.normalizeAvatar(url), { code: 'PROFILE_MEDIA_INVALID' });
+    }
+    assert.equal(repository.normalizeAvatar(''), '');
+  } finally {
+    await cleanupFixture(fixture);
+  }
+});
