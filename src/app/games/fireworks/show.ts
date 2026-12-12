@@ -36,7 +36,9 @@ export function score(show: Show): Shell[] {
         color: show.color,
         formation
       };
-    const framing = (show.text.trim() && time >= 10 && time < 15) || (show.outline.length && time >= 5 && time < 10);
+    // Move the preceding burst aside too. Its falling trails outlive the
+    // next launch and would cross the first line of text on small screens.
+    const framing = (show.text.trim() && time >= 8.8 && time < 15) || (show.outline.length && time >= 4 && time < 10);
     const x = framing ? (i % 2 ? 0.87 : 0.13) : [0.31, 0.68, 0.47, 0.2, 0.75, 0.41, 0.57][i % 7];
     if (time >= 15.4)
       return {
@@ -52,7 +54,7 @@ export function score(show: Show): Shell[] {
       seed: (i + 1) * 0.043,
       color: i % 4 === 3 ? palette[5] : show.color,
       x,
-      y: framing ? 0.52 : [0.36, 0.42, 0.29, 0.45, 0.32][i % 5],
+      y: framing ? 0.57 : [0.36, 0.42, 0.29, 0.45, 0.32][i % 5],
       size: framing ? 0.39 : i % 3 === 2 ? 1.16 : 0.81
     };
   });
