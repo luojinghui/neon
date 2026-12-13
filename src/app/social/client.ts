@@ -8,6 +8,7 @@ export type Contact = { publicKey: string; userId: string; name: string; avatarU
 export type Conversation = {
   id: string;
   kind: 'direct' | 'planet';
+  self?: boolean;
   name: string;
   peer: Contact | null;
   code: string;
@@ -108,7 +109,8 @@ export function connectSocial(): () => void {
 }
 
 export function countUnread(state: SocialData) {
-  return state.applications.filter((item) => item.unread).length + state.notifications.filter((item) => item.unread).length;
+  const directs = state.conversations.reduce((sum, c) => sum + (c.kind === 'direct' && !c.muted ? c.unreadCount : 0), 0);
+  return directs + state.applications.filter((item) => item.unread).length + state.notifications.filter((item) => item.unread).length;
 }
 
 export type Bottle = {

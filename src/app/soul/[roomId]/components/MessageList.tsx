@@ -17,6 +17,7 @@ type MessageListProps = {
 
 export function MessageList({ className = '' }: MessageListProps) {
   const messages = useSoulStore((s) => s.messages);
+  const self = useSoulStore((s) => s.room?.self);
   const direct = useSoulStore((s) => s.room?.kind === 'direct');
   const hasNewMessage = useSoulStore((s) => s.hasNewMessage);
   const shareSelecting = useSoulStore((state) => state.shareSelecting);
@@ -167,8 +168,8 @@ export function MessageList({ className = '' }: MessageListProps) {
           )}
           {messages.length === 0 && connectionState === 'connected' && (
             <div className="flex flex-1 flex-col items-center justify-center pb-20 text-center">
-              <div className="text-sm font-medium text-foreground">这里还很安静</div>
-              <div className="mt-1 text-xs text-foreground-muted">{direct ? '发送第一条消息，和对方打个招呼。' : '发送第一条消息，和群友打个招呼。'}</div>
+              <div className="text-sm font-medium text-foreground">{self ? '给未来的自己留句话' : '这里还很安静'}</div>
+              <div className="mt-1 text-xs text-foreground-muted">{self ? '记录灵感，也可以保存图片和文件。' : direct ? '发送第一条消息，和对方打个招呼。' : '发送第一条消息，和群友打个招呼。'}</div>
             </div>
           )}
           {messages.map((msg) => (

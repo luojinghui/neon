@@ -167,7 +167,7 @@ export class SoulChat {
   public async markRead(): Promise<void> {
     const store = useSoulStore.getState();
     const last = store.messages.at(-1);
-    if (!store.room || store.accessState !== 'granted' || !last || document.visibilityState !== 'visible') return;
+    if (!store.room || store.room.self || store.accessState !== 'granted' || !last || document.visibilityState !== 'visible') return;
     if (last.id === this.lastRead || last.roomId !== this.roomId) return;
     this.lastRead = last.id;
     try {
@@ -352,10 +352,10 @@ export class SoulChat {
     return (await this.transport.rotateRoomInvite(this.roomId)).inviteToken;
   }
 
-  public async sendTextMessage(text: string): Promise<boolean> {
+  public async sendTextMessage(text: string, clientMessageId?: string): Promise<boolean> {
     const content = text.trim();
     if (!content || !this.roomId) return false;
-    const sent = await this.sendMessage({ type: 'text', content });
+    const sent = await this.sendMessage({ type: 'text', content, clientMessageId });
     if (sent && useSoulStore.getState().inputText === text) useSoulStore.getState().setInputText('');
     return sent;
   }

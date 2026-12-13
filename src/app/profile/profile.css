@@ -14,7 +14,7 @@
 .profile-official { flex-shrink: 0; border-radius: var(--radius-sm); padding: 3px 7px; background: hsl(var(--primary-soft)); color: hsl(var(--primary)); font-size: 10px; }
 .profile-handle { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: hsl(var(--foreground-muted)); font-size: 12px; letter-spacing: .03em; }
 .profile-handle > span { overflow-wrap: anywhere; }
-.profile-primary-action { flex-shrink: 0; margin-top: 25px; }
+.profile-primary-action { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-top: 25px; }
 .profile-primary-action:empty { display: none; }
 .profile-compose { display: inline-flex; align-items: center; }
 .profile-edit-trigger { display: inline-flex; align-items: center; justify-content: center; }
@@ -86,7 +86,7 @@
   }
 }
 @media (hover: none), (pointer: coarse) {
-  .profile-toggle-edits { display: inline-flex; margin-right: 6px; }
+  .profile-toggle-edits { display: inline-flex; }
   .profile-header[data-show-edits="false"] :is(.profile-cover-edit, .profile-avatar-edit, .profile-edit-trigger) {
     display: none;
   }

@@ -1,5 +1,6 @@
 'use client';
 
+import { getProfileAvatar } from '@/app/profile/types';
 import { ConversationActions } from '../../components/ConversationActions';
 import { CreateRoomModal } from '../../components/CreateRoomModal';
 import { ContactActions } from '@/app/social/ContactActions';
@@ -170,19 +171,19 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
       <div className="flex items-center gap-3">
         <Link className="flex min-w-0 flex-1 items-center gap-3" aria-label={'查看' + peer.name + '的个人主页'}
           href={createProfileHref(peer.userId, { publicKey: peer.publicKey, returnTo: '/soul/' + room.id })}>
-          <ContactAvatar name={peer.name} src={peer.avatarUrl} size={48} />
+          <ContactAvatar name={peer.name} src={getProfileAvatar(peer)} size={48} />
           <span className="grid min-w-0 gap-0.5">
             <span className="truncate text-title font-semibold">{peer.name}</span>
             <span className="truncate text-caption font-normal text-foreground-muted">@{peer.userId}</span>
           </span>
           <Icon name="right" size="sm" className="text-foreground-muted" />
         </Link>
-        <ContactActions contact={peer} showMessage={false} compact />
+        {!room.self && <ContactActions contact={peer} showMessage={false} compact />}
       </div>
     );
     return (
       <Modal open={open} title={profile} centered width={480} footer={null} onCancel={onClose}>
-        <ConversationActions id={room.id} name={room.name} direct owner={false} active close={onClose} />
+        <ConversationActions id={room.id} name={room.name} self={room.self} direct owner={false} active close={onClose} />
       </Modal>
     );
   }

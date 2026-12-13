@@ -103,7 +103,7 @@ test('private conversations reuse chat while excluding third parties, invitation
   const a = await f.connect(0), b = await f.connect(1), outsider = await f.connect(2), admin = await f.connect(3, true);
   const { roomId } = await accepted(a, 'direct:open', { publicKey: f.profiles[1].publicKey, participantKeys: f.profiles.map((p) => p.publicKey) });
   assert.equal((await accepted(b, 'direct:open', { publicKey: f.profiles[0].publicKey })).roomId, roomId);
-  await rejected(a, 'direct:open', { publicKey: f.profiles[0].publicKey });
+  await rejected(a, 'favorite:set', { publicKey: f.profiles[0].publicKey, favorite: true });
   await rejected(a, 'direct:open', { publicKey: 'missing' });
   for (const socket of [a, b, outsider, admin]) {
     assert.ok(!(await accepted(socket, 'rooms:list')).some((room) => room.id === roomId));
@@ -503,4 +503,47 @@ test('only the bottle owner can dismiss a reply and the original stays in histor
   assert.equal(letter.reply, '回信');
   assert.equal(letter.unread, false);
   await accepted(owner, 'bottle:action', { action: 'accept', id });
+});
+
+test('self chat is unique, private, persistent and never unread or a removable relationship', async (t) => {
+  const f = await fixture(t);
+  const a = await f.connect(0), tab = await f.connect(0), b = await f.connect(1), admin = await f.connect(2, true);
+  const [me, other] = f.profiles;
+  const target = { publicKey: me.publicKey };
+  const { roomId } = await accepted(a, 'direct:open', { ...target, participantKeys: [other.publicKey] });
+  assert.equal((await accepted(tab, 'direct:open', target)).roomId, roomId);
+  assert.deepEqual(f.repository.getRoom(roomId).participantKeys, [me.publicKey]);
+  const pair = await accepted(a, 'direct:open', { publicKey: other.publicKey });
+  assert.notEqual(pair.roomId, roomId);
+  assert.equal((await accepted(b, 'direct:open', target)).roomId, pair.roomId);
+  assert.equal((await accepted(a, 'social:list')).conversations.length, 0);
+  const { room } = await accepted(a, 'room:join', { roomId });
+  assert.equal(room.self, true);
+  assert.equal(room.peer.publicKey, me.publicKey);
+  assert.equal(room.name, '给自己');
+  const payload = { roomId, content: '明天带相机', clientMessageId: 'same-attempt' };
+  const first = await accepted(a, 'chat:send', payload);
+  assert.equal((await accepted(a, 'chat:send', payload)).id, first.id);
+  assert.equal(f.repository.getHistory(roomId).messages.length, 1);
+  await rejected(a, 'conversation:contact', { roomId, remove: true });
+  await rejected(a, 'favorite:set', { ...target, favorite: true });
+  const { conversations, relationships } = await accepted(tab, 'social:list');
+  assert.equal(relationships.length, 0);
+  assert.equal(conversations.length, 1);
+  assert.equal(conversations[0].preview, '明天带相机');
+  assert.equal(conversations[0].self, true);
+  assert.equal(conversations[0].unreadCount, 0);
+  for (const socket of [b, admin]) {
+    assert.equal((await accepted(socket, 'social:list')).conversations.length, 0);
+    assert.equal(await accepted(socket, 'rooms:search', { query: roomId }), null);
+    for (const event of ['room:join', 'chat:history', 'conversation:search', 'chat:send', 'direct:read']) {
+      await rejected(socket, event, { roomId, content: '第三方' });
+    }
+  }
+  await f.repository.writeQueue;
+  const reload = new RoomRepository({ dataFile: f.repository.dataFile, resolveProfile: f.repository.resolveProfile });
+  assert.equal(reload.openDirect(me, me.publicKey).id, roomId);
+  assert.equal(reload.getHistory(roomId).messages[0].content, '明天带相机');
+  assert.equal(reload.openDirect(me, other.publicKey).id, pair.roomId);
+  await reload.writeQueue;
 });

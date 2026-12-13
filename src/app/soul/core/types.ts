@@ -70,6 +70,7 @@ export interface MomentShareResult {
 
 export interface ChatRoom {
   kind?: 'planet' | 'direct';
+  self?: boolean;
   readOnly?: boolean;
   memberCount?: number;
   peer?: { publicKey: string; userId: string; name: string; avatarUrl: string };
@@ -273,6 +274,7 @@ export interface ChatAttachment {
 }
 
 export interface OutgoingMessage {
+  clientMessageId?: string;
   type: Extract<MessageType, 'text' | 'image' | 'gif' | 'file'>;
   content: string;
   attachment?: ChatAttachment;

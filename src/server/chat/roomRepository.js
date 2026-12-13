@@ -144,7 +144,8 @@ class RoomRepository {
           migrated = true;
         }
         if (room.kind === 'direct') {
-          if (!Array.isArray(room.participantKeys) || room.participantKeys.length !== 2 || new Set(room.participantKeys).size !== 2 ||
+          const count = room.scope === 'self' ? 1 : 2;
+          if (!Array.isArray(room.participantKeys) || room.participantKeys.length !== count || new Set(room.participantKeys).size !== count ||
               (this.resolveProfile && room.participantKeys.some((publicKey) => !this.resolveProfile({ publicKey })))) {
             migrated = true;
             continue;
@@ -260,7 +261,7 @@ class RoomRepository {
   }
 
   requirePlanetRoom(room) {
-    if (room.kind === 'direct') throw new RoomRepositoryError('单聊仅限固定两人，不支持成员、邀请或星球管理', 'DIRECT_MANAGEMENT_FORBIDDEN');
+    if (room.kind === 'direct') throw new RoomRepositoryError('单聊仅限固定参与者，不支持成员、邀请或星球管理', 'DIRECT_MANAGEMENT_FORBIDDEN');
     return room;
   }
 
@@ -277,22 +278,23 @@ class RoomRepository {
     return profile ? { publicKey: profile.publicKey, userId: profile.userId, name: profile.name, avatarUrl: profile.avatarUrl || '' } : null;
   }
 
-  requireContact(user, publicKey) {
+  requireContact(user, publicKey, { allowSelf = false } = {}) {
     const profile = typeof publicKey === 'string' ? this.resolveProfile?.({ publicKey }) : null;
     if (!profile || profile.isSystem) throw new RoomRepositoryError('该用户无法接收单聊或收藏', 'CONTACT_NOT_FOUND');
-    if (profile.publicKey === user.publicKey) throw new RoomRepositoryError('不能给自己发送单聊或收藏自己', 'CONTACT_SELF');
+    if (!allowSelf && profile.publicKey === user.publicKey) throw new RoomRepositoryError('不能将自己添加到联系人', 'CONTACT_SELF');
     return profile;
   }
 
   openDirect(user, publicKey, { persist = true } = {}) {
-    const target = this.requireContact(user, publicKey);
-    const keys = [user.publicKey, target.publicKey].sort();
-    const existing = [...this.rooms.values()].find((room) => room.kind === 'direct' && room.participantKeys.every((key, index) => key === keys[index]));
+    const target = this.requireContact(user, publicKey, { allowSelf: true });
+    const self = target.publicKey === user.publicKey;
+    const keys = self ? [user.publicKey] : [user.publicKey, target.publicKey].sort();
+    const existing = this.relationship(user.publicKey, target.publicKey);
     if (existing?.removed?.length) throw new Error('当前无法向对方发送消息');
     if (existing) return existing;
     const room = {
       id: `dm-${randomUUID()}`, code: this.generateRoomCode(), kind: 'direct',
-      name: '单聊', description: '', tags: [], isPrivate: true, isFixed: false,
+      name: self ? '给自己' : '单聊', ...(self ? { scope: 'self' } : {}), description: '', tags: [], isPrivate: true, isFixed: false,
       ownerId: user.id, participantKeys: keys, readCursors: {},
       createdAt: new Date().toISOString(), lastMessageAt: null
     };
@@ -300,6 +302,11 @@ class RoomRepository {
     this.messages.set(room.id, []);
     if (persist) this.persist();
     return room;
+  }
+
+  directPeer(room, user) {
+    const key = room.scope === 'self' ? room.participantKeys[0] : room.participantKeys.find(k => k !== user?.publicKey);
+    return this.publicPerson(key);
   }
 
   listDirects(user, { isAdmin = false } = {}) {
@@ -310,7 +317,7 @@ class RoomRepository {
         return {
           id: room.id, createdAt: room.createdAt, lastMessageAt: room.lastMessageAt,
           participants: room.participantKeys.map((key) => this.publicPerson(key)).filter(Boolean),
-          peer: this.publicPerson(room.participantKeys.find((key) => key !== user?.publicKey)),
+          peer: this.directPeer(room, user), self: room.scope === 'self',
           messageCount: messages.length, fromBottle: messages.some(message => message.bottle),
           lastMessage: last ? this.toPublicMessage(last) : null,
           unreadCount: isAdmin ? 0 : messages.filter((message) => message.senderKey !== user.publicKey && message.timestamp > (room.readCursors?.[user.publicKey] || 0)).length
@@ -325,7 +332,7 @@ class RoomRepository {
   }
 
   relationship(a, b) {
-    return [...this.rooms.values()].find(r => r.kind === 'direct' && r.participantKeys.includes(a) && r.participantKeys.includes(b));
+    return [...this.rooms.values()].find(r => r.kind === 'direct' && (r.scope === 'self') === (a === b) && r.participantKeys.includes(a) && r.participantKeys.includes(b));
   }
 
   blocked(a, b) {
@@ -335,6 +342,7 @@ class RoomRepository {
   changeContact(user, roomId, remove) {
     const room = this.requireDirectParticipant(roomId, user);
     const key = user.publicKey;
+    if (room.scope === 'self') throw new RoomRepositoryError('不能删除或恢复自己', 'CONTACT_SELF');
     const peer = room.participantKeys.find(k => k !== key);
     const removed = new Set(room.removed);
     if (remove) {
@@ -366,7 +374,8 @@ class RoomRepository {
       if (!this.isMember(room, user)) continue;
       const key = user.publicKey;
       const direct = room.kind === 'direct';
-      const peer = direct ? this.publicPerson(room.participantKeys.find(k => k !== key)) : null;
+      const self = direct && room.scope === 'self';
+      const peer = direct ? this.directPeer(room, user) : null;
       const messages = this.messages.get(room.id) || [];
       const last = messages.at(-1);
       if (direct && room.removed?.length && peer) {
@@ -375,15 +384,15 @@ class RoomRepository {
       if (direct ? !peer || room.removed?.includes(key) || !last : !this.canPostToRoom(room, user)) continue;
       const cursor = room.readCursors?.[key] || 0;
       let unreadCount = 0;
-      for (let i = messages.length - 1; i >= 0 && messages[i].timestamp > cursor; i--) {
+      for (let i = messages.length - 1; !self && i >= 0 && messages[i].timestamp > cursor; i--) {
         if (messages[i].senderKey !== key) unreadCount++;
       }
       conversations.push({
-        id: room.id, kind: direct ? 'direct' : 'planet', name: peer?.name || room.name, peer,
+        id: room.id, kind: direct ? 'direct' : 'planet', name: self ? '给自己' : peer?.name || room.name, peer, self,
         code: direct ? '' : room.code, owner: !direct && room.ownerId === user.id,
         time: Math.max(room.joinedAt?.[key] || 0, last?.timestamp || Date.parse(room.createdAt)),
         preview: last ? (direct ? '' : last.senderName + '：') +
-          (last.type === 'text' ? (last.content || '').slice(0, 120) : ({image:'[图片]',gif:'[表情]',game:'[游戏]',file:'[文件]',poll:'[投票]'})[last.type] || '[消息]') : '',
+          (last.type === 'text' ? (last.content || '').slice(0, 120) : ({image:'[图片]',gif:'[表情]',game:'[游戏]',file:('[文件] ' + (last.attachment?.name || '')).trim(),poll:'[投票]'})[last.type] || '[消息]') : '',
         unreadCount, ...room.preferences?.[key]
       });
     }
@@ -856,6 +865,8 @@ class RoomRepository {
     const content = type === 'text' ? this.requireText(input?.content, '消息', 4000) : this.optionalText(input?.content, 4000);
     const attachment = type === 'text' ? undefined : this.normalizeAttachment(input?.attachment, type);
     const replyTo = this.resolveReplyTo(roomId, sender, input?.replyToId);
+    const clientMessageId = input?.clientMessageId;
+    const trackRetry = this.rooms.get(roomId).kind === 'direct' && typeof clientMessageId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(clientMessageId);
     const message = {
       id: `msg-${randomUUID()}`,
       roomId,
@@ -867,6 +878,7 @@ class RoomRepository {
       content,
       ...(attachment ? { attachment } : {}),
       ...(replyTo ? { replyTo } : {}),
+      ...(trackRetry ? { clientMessageId } : {}),
       timestamp: Date.now()
     };
     return this.storeMessage(message);

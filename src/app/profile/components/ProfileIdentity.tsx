@@ -18,11 +18,12 @@ type EditableField = 'name' | 'userId' | 'bio';
 type Props = {
   profile: PublicProfile;
   isOwner: boolean;
+  section: string;
   onSaved: (profile: PublicProfile) => void;
   onCompose: () => void;
 };
 
-export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props) {
+export function ProfileIdentity({ profile, isOwner, section, onSaved, onCompose }: Props) {
   const [editing, setEditing] = useState<EditableField | null>(null);
   const [showEdits, setShowEdits] = useState(false);
   const [draft, setDraft] = useState('');
@@ -174,8 +175,8 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
             onClick={() => setShowEdits(!showEdits)}>
             {showEdits ? <CheckOutlined /> : <EditOutlined />}
           </Button>}
+          {!profile.isSystem && <ContactActions key={profile.publicKey} contact={profile} profileSection={section} self={isOwner} />}
           {canEdit && <Button variant="primary" type="button" className="profile-compose" onClick={onCompose}><PlusOutlined aria-hidden="true" />星语</Button>}
-          {!isOwner && !profile.isSystem && <ContactActions key={profile.publicKey} contact={profile} />}
         </div>
       </div>
 

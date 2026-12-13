@@ -13,12 +13,13 @@ import { ReloadOutlined, SearchOutlined, UserAddOutlined } from '@ant-design/ico
 import { useRef, useState } from 'react';
 import { createProfileHref } from '../profile/navigation';
 import { getProfileAvatar } from '../profile/types';
+import { ContactAvatar } from './ContactAvatar';
 import { ContactActions } from './ContactActions';
 import { bottleAction, refreshSocial, useSocialStore, socialAction } from './client';
 
 export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
   const router = useRouter();
-  const { applications, relationships, notifications, favorites, error, ready } = useSocialStore();
+  const { conversations, applications, relationships, notifications, favorites, error, ready } = useSocialStore();
   const [dialog, setDialog] = useState<string>();
   const [queries, setQueries] = useState({ messages: '', friends: '' });
   const [userId, setUserId] = useState('');
@@ -49,15 +50,27 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
     }
   };
   const status = { pending: '待审核', approved: '已通过', rejected: '未通过' };
-  const empty = !applications.length && !notifications.length && !query;
+  const directs = conversations.filter(c => c.kind === 'direct' && c.peer);
+  const empty = !directs.length && !applications.length && !notifications.length && !query;
   const history = (
     <Button variant="ghost" size="sm" icon={<Icon name="history" />} aria-haspopup="dialog" onClick={() => setDialog('')}>
       漂流记录
     </Button>
   );
   const items = [
+    ...directs.map((chat) => ({
+      id: chat.id,
+      chat,
+      application: null,
+      unread: chat.unreadCount > 0,
+      time: chat.time,
+      title: chat.name,
+      preview: chat.preview,
+      label: ''
+    })),
     ...applications.map((a) => ({
       id: a.id,
+      chat: null,
       application: a,
       unread: a.unread,
       time: a.time,
@@ -67,6 +80,7 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
     })),
     ...notifications.map((n) => ({
       id: n.id,
+      chat: null,
       application: null,
       unread: n.unread,
       time: n.time,
@@ -75,7 +89,7 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
       label: ''
     }))
   ]
-    .filter((item) => `${item.title} ${item.label} ${item.preview}`.toLowerCase().includes(search))
+    .filter((item) => `${item.title} ${item.label} ${item.preview} ${item.chat?.peer?.userId || ''}`.toLowerCase().includes(search))
     .sort((a, b) => b.time - a.time);
   const friends = (deleted ? relationships.filter((r) => r.removedByMe).map((r) => r.peer) : favorites).filter((item) =>
     `${item.name} ${item.userId}`.toLowerCase().includes(search)
@@ -241,6 +255,28 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
           {items.map((item) => {
             const date = new Date(item.time);
             const timestamp = date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+            if (item.chat?.peer) {
+              const { chat } = item;
+              return (
+                <Link key={chat.id} href={'/soul/' + chat.id + '?via=messages'} prefetch={false}
+                  className="flex min-w-0 items-center gap-3 py-3 focus-visible:outline-ring sm:py-4">
+                  <ContactAvatar name={chat.name} src={getProfileAvatar(item.chat.peer)} size={48} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-body font-medium">{chat.name}</span>
+                      {chat.self && <Icon name="lock" size="sm" label="仅自己可见" />}
+                      <time className="ml-auto shrink-0 text-caption text-foreground-muted" dateTime={date.toISOString()}>{timestamp}</time>
+                    </span>
+                    <span className="mt-1 flex items-center gap-2">
+                      <span className="flex-1 truncate text-caption text-foreground-secondary">{chat.preview}</span>
+                      {item.unread && <span className={'rounded-full px-2 text-caption ' + (chat.muted ? 'bg-surface-active text-foreground-secondary' : 'bg-primary text-primary-foreground')}>
+                        {chat.unreadCount > 99 ? '99+' : chat.unreadCount}
+                      </span>}
+                    </span>
+                  </span>
+                </Link>
+              );
+            }
             const app = item.application;
             const notice = app && { roomId: app.roomId, id: app.id, time: app.time, status: app.status };
             return (

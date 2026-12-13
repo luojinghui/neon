@@ -22,6 +22,7 @@ export function ChatToolbar() {
   const connected = useSoulStore((state) => state.connectionState === 'connected');
   const canAccess = useSoulStore((state) => state.accessState === 'granted');
   const isSending = useSoulStore((state) => state.isSending);
+  const self = useSoulStore((state) => state.room?.self);
   const direct = useSoulStore((state) => state.room?.kind === 'direct');
 
   const handleFile = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -43,11 +44,13 @@ export function ChatToolbar() {
           <PaperClipOutlined className="text-base" />
         </Button>
 
-        {direct && <TogetherButton />}
-        <span className="w-1" aria-hidden />
-        <Button size="sm" variant="ghost" type="button" onClick={() => setPollOpen(true)} disabled={!connected || !canAccess || isSending} aria-label="发起投票" title="发起投票" className="inline-flex h-8 items-center justify-center gap-1.5 px-2 text-xs"><BarChartOutlined className="text-base" /><span className="hidden sm:inline">投票</span></Button>
-        <GameLauncher />
-        <RoomCallButtons />
+        {direct && !self && <TogetherButton />}
+        {!self && <>
+          <span className="w-1" aria-hidden />
+          {!direct && <Button size="sm" variant="ghost" type="button" onClick={() => setPollOpen(true)} disabled={!connected || !canAccess || isSending} aria-label="发起投票" title="发起投票" className="inline-flex h-8 items-center justify-center gap-1.5 px-2 text-xs"><BarChartOutlined className="text-base" /><span className="hidden sm:inline">投票</span></Button>}
+          <GameLauncher />
+          <RoomCallButtons />
+        </>}
 
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleFile} className="hidden" />
         <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />

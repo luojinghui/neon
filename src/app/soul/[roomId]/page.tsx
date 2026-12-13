@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { Badge } from '@/components/ui/display';
 
-import { useSearchParams } from 'next/navigation';
-import { useParams, useRouter } from 'next/navigation';
+import { createProfileHref } from '@/app/profile/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { TopBar, TopBarBack } from '@/components/topbar';
 import { Card } from '@/components/ui/card';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
@@ -44,6 +44,10 @@ function ChatRoomPage() {
   const atmosphere = useAtmosphere();
   const direct = room?.kind === 'direct';
   const searchParams = useSearchParams();
+  const via = searchParams.get('via');
+  const profileHref = direct && via === 'profile' && room.peer
+    ? createProfileHref(room.peer.userId, { publicKey: room.peer.publicKey, section: searchParams.get('section') || '' })
+    : direct && via === 'messages' ? '/profile?section=messages' : null;
   useEffect(() => {
     if (searchParams.get('details')) {
       setRoomInfoOpen(true);
@@ -67,7 +71,7 @@ function ChatRoomPage() {
   if (activeId !== params.roomId) return null;
 
   return (
-    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.readOnly && connected && accessState === 'granted'}>
+    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.self && !room?.readOnly && connected && accessState === 'granted'}>
     <div
       className="soul-page soul-room-page flex h-full min-w-0 flex-1 select-none flex-col"
       data-period={atmosphere.period}
@@ -85,7 +89,12 @@ function ChatRoomPage() {
               className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 px-2 py-1 text-base font-medium"
               aria-label={`查看${roomName || '聊天'}信息`}
             >
-              <span className="truncate">{roomName || '加载中...'}</span>
+              {direct && room.peer ? (
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span className="truncate text-body font-medium">{roomName}</span>
+                  <span className="truncate text-caption font-normal text-foreground-muted">{room.self ? '仅自己可见' : '@' + room.peer.userId}</span>
+                </span>
+              ) : <span className="truncate">{roomName || '加载中...'}</span>}
               <Badge dot={Boolean(room?.pendingRequestCount)} offset={[2, -2]}>
                 <InfoCircleOutlined className="block shrink-0 text-sm text-foreground-muted" aria-hidden />
               </Badge>
@@ -99,15 +108,15 @@ function ChatRoomPage() {
         }
         leading={
           <TopBarBack
-            href="/soul"
-            label="聊天列表"
-            className="lg:hidden"
+            href={profileHref || '/soul'}
+            label={profileHref ? '个人主页' : '聊天列表'}
+            className={profileHref ? undefined : 'lg:hidden'}
           />
         }
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.readOnly && connected && accessState === 'granted'}>
+        <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.self && !room?.readOnly && connected && accessState === 'granted'}>
           {accessState === 'granted' && <RoomNoticeBars />}
           {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : preview ? (
             <>
@@ -121,11 +130,11 @@ function ChatRoomPage() {
           {accessState === 'granted' && (
             <div className="app-content-width shrink-0 pb-3 pt-2">
               {room?.readOnly ? <p className="py-3 text-center text-foreground-muted">当前无法向对方发送消息</p> : <>
-              <RoomCallNotice />
-              <RoomGameHost roomId={params.roomId} />
+              {!room?.self && <RoomCallNotice />}
+              {!room?.self && <RoomGameHost roomId={params.roomId} />}
               {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}
               <Card as="div" padding="sm" bodyWrap={false}>
-                <ChatInput />
+                <ChatInput key={params.roomId} />
                 <ChatToolbar />
               </Card></>}
             </div>

@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BellOutlined, PushpinOutlined, TeamOutlined } from '@ant-design/icons';
 import { TopBarActions, TopBarBack } from '@/components/topbar';
+import { message } from '@/components/ui/message';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
@@ -17,6 +18,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { Dropdown } from '@/components/ui/dropdown';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
+import { useCurrentProfile } from '@/app/profile/useCurrentProfile';
 import { getProfileAvatar } from '@/app/profile/types';
 import { createProfileHref } from '@/app/profile/navigation';
 import { refreshSocial, useSocialStore, socialAction, openDirect } from '@/app/social/client';
@@ -27,8 +29,8 @@ type Group = { id: string; name: string; description: string; joined: boolean; i
 type Panel = 'create' | 'groups' | 'people';
 const filters = [
   { key: 'all', label: '全部' },
-  { key: 'direct', label: '单聊' },
-  { key: 'planet', label: '群组' }
+  { key: 'direct', label: '私信' },
+  { key: 'planet', label: '群聊' }
 ];
 
 function timestamp(time: number) {
@@ -40,6 +42,7 @@ function timestamp(time: number) {
 
 export function RoomSidebar({ activeId, className }: { activeId: string; className?: string }) {
   const router = useRouter();
+  const profile = useCurrentProfile();
   const { conversations, favorites, error, ready } = useSocialStore();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -170,12 +173,13 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
               {c.peer ? (
                 <ContactAvatar name={c.name} src={getProfileAvatar(c.peer)} size={48} />
               ) : (
-                <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary-soft text-title font-semibold text-primary">{Array.from(c.name)[0]}</span>
+                <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-primary-soft text-title font-semibold text-primary">{Array.from(c.name)[0]}</span>
               )}
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   {!c.peer && <TeamOutlined aria-label="群组" />}
                   <span className="truncate font-semibold">{c.name}</span>
+                  {c.self && <Icon name="lock" size="sm" label="仅自己可见" />}
                   {c.pinned && <PushpinOutlined aria-label="已置顶" />}
                   {c.muted && (
                     <span className="text-caption text-foreground-muted">
@@ -189,7 +193,7 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
                   <span className="flex-1 truncate text-body text-foreground-secondary">{c.preview || '开始聊天吧'}</span>
                   {c.unreadCount > 0 && (
                     <span className={'rounded-full px-2 text-caption ' + (c.muted ? 'bg-surface-active text-foreground-secondary' : 'bg-primary text-primary-foreground')}>
-                      {c.unreadCount}
+                      {c.unreadCount > 99 ? '99+' : c.unreadCount}
                     </span>
                   )}
                 </span>
@@ -204,15 +208,20 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
             <Button size="sm" onClick={() => open('people')}>
               找人聊天
             </Button>
-            <Button size="sm" onClick={() => open('groups')}>
-              加入群组
-            </Button>
+            {filter === 'direct' && profile && !key && !unread ? (
+              <Button size="sm" loading={loading} onClick={async () => {
+                setLoading(true);
+                try { router.push(await openDirect(profile.publicKey)); }
+                catch (e) { message.error((e as Error).message); }
+                finally { setLoading(false); }
+              }}>给自己发消息</Button>
+            ) : <Button size="sm" onClick={() => open('groups')}>加入群组</Button>}
           </div>
         )}
       </nav>
       {item && (
         <Modal open title={item.name} footer={null} onCancel={() => select('')}>
-          <ConversationActions id={item.id} name={item.name} owner={item.owner} direct={!!item.peer} active={activeId === item.id} close={() => select('')} menu />
+          <ConversationActions id={item.id} name={item.name} owner={item.owner} direct={!!item.peer} self={item.self} active={activeId === item.id} close={() => select('')} menu />
         </Modal>
       )}
       <CreateRoomModal open={panel === 'create'} onClose={() => setPanel(undefined)} onSaved={(room) => enter(room.id)} />

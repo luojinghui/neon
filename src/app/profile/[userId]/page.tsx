@@ -184,6 +184,7 @@ export default function ProfilePage() {
                 key={profile.publicKey}
                 profile={profile}
                 isOwner={isOwner}
+                section={activeSection}
                 onCompose={() => setComposerOpen(true)}
                 onSaved={(updated) => {
                   if (updated.publicKey !== activeProfileKey.current) return;

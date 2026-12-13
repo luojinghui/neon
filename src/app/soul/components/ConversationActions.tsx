@@ -14,9 +14,9 @@ import { socialAction, useSocialStore } from '@/app/social/client';
 import { soulChat } from '../core';
 import type { ServerChatMessage } from '../core/types';
 
-type Props = { id: string; name: string; direct: boolean; owner: boolean; active: boolean; close: () => void; menu?: boolean; children?: ReactNode };
+type Props = { id: string; name: string; direct: boolean; self?: boolean; owner: boolean; active: boolean; close: () => void; menu?: boolean; children?: ReactNode };
 
-export function ConversationActions({ id, name, direct, owner, active, close, menu, children }: Props) {
+export function ConversationActions({ id, name, direct, self, owner, active, close, menu, children }: Props) {
   const router = useRouter();
   const confirm = useConfirm();
   const item = useSocialStore((s) => s.conversations.find((c) => c.id === id));
@@ -101,7 +101,7 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
           {([
             { key: 'pinned', label: '置顶聊天', icon: <PushpinOutlined /> },
             { key: 'muted', label: '消息静音', icon: <Icon name="bell" /> }
-          ] as const).map(({ key, label, icon }) => (
+          ] as const).filter(({ key }) => !self || key !== 'muted').map(({ key, label, icon }) => (
             <div key={key} className="flex items-center gap-3">
               <label htmlFor={prefix + key} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5">
                 <span className="flex text-body-lg text-foreground-secondary" aria-hidden>{icon}</span>
@@ -115,13 +115,13 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
         </section>
       )}
       {children}
-      <div className="pt-1">
+      {!self && <div className="pt-1">
         <Button block variant="ghost" size="lg" onClick={remove}>
           <span className="inline-flex items-center gap-2 text-danger">
             <Icon name={direct ? 'user-delete' : owner ? 'trash' : 'logout'} />{action}
           </span>
         </Button>
-      </div>
+      </div>}
       <Modal open={files !== undefined} title={files ? '图片与文件' : '搜索聊天记录'} footer={null} onCancel={() => setFiles(undefined)}>
         <form
           className="flex gap-2"

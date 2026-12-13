@@ -113,8 +113,9 @@ function presentRoom(room, user, admin = false) {
   const people = listOnlinePeople(room.id);
   const presence = { onlineCount: people.length, onlineUsers: people.slice(0, 5) };
   if (room.kind === 'direct') {
-    const peer = repository.publicPerson(room.participantKeys.find((key) => key !== user?.publicKey));
-    return { ...repository.toPublicRoom(room), name: peer?.name || '单聊', peer, readOnly: !!room.removed?.length,
+    const peer = repository.directPeer(room, user);
+    const self = room.scope === 'self';
+    return { ...repository.toPublicRoom(room), name: self ? '给自己' : peer?.name || '单聊', peer, self, readOnly: !!room.removed?.length,
       ...presence, status: 'online', isOwner: false,
       isCreator: false, membership: 'approved', owner: peer, pendingRequestCount: 0 };
   }
@@ -705,7 +706,13 @@ const onSocket = (socket, io) => {
   socket.on('chat:send', (payload, ack) => {
     respond(ack, () => {
       const user = requireJoinedRoom(socket, payload?.roomId);
-      const message = repository.addMessage(socket.data.roomId, user, payload);
+      const roomId = socket.data.roomId;
+      const clientMessageId = payload?.clientMessageId;
+      if (clientMessageId && repository.getRoom(roomId)?.kind === 'direct') {
+        const prior = repository.messages.get(roomId)?.findLast(m => m.senderKey === user.publicKey && m.clientMessageId === clientMessageId);
+        if (prior) return repository.toPublicMessage(prior, user);
+      }
+      const message = repository.addMessage(roomId, user, payload);
       io.to(socket.data.roomId).emit('chat:message', message);
       notifyDirectChanged(io, socket.data.roomId);
       broadcastRoomsChanged(io, repository.getRoom(socket.data.roomId));

@@ -4,7 +4,7 @@ import { Textarea } from '@/components/ui/textarea';
 
 import { Button } from '@/components/ui/button';
 import { useRef, useCallback, useEffect, useState } from 'react';
-import { PaperClipOutlined, SendOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
 import { useSoulStore } from '../../store';
 import { soulChat } from '../../core';
 import { clipboardImages } from '@/lib/clipboardImages';
@@ -37,6 +37,9 @@ export function ChatInput() {
     const generation = ++draftGeneration.current;
     return () => { draftGeneration.current = generation + 1; };
   }, [roomId]);
+  const [retry, setRetry] = useState<{ text: string; id: string }>();
+  const direct = useSoulStore(s => s.room?.kind === 'direct');
+  const self = useSoulStore(s => s.room?.self);
   const peer = useSoulStore(s => s.room?.peer);
   const { placeholder } = useAtmosphere();
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -79,19 +82,26 @@ export function ChatInput() {
         if (generation !== draftGeneration.current) return;
         setImages(current => current.filter(item => item !== file));
       }
-      if (generation === draftGeneration.current && inputText.trim()) await soulChat.sendTextMessage(inputText);
+      if (generation === draftGeneration.current && inputText.trim()) {
+        const attempt = direct && crypto.randomUUID
+          ? retry?.text === inputText ? retry : { text: inputText, id: crypto.randomUUID() }
+          : undefined;
+        const sent = await soulChat.sendTextMessage(inputText, attempt?.id);
+        if (generation === draftGeneration.current) setRetry(sent ? undefined : attempt);
+      }
     } finally { if (generation === draftGeneration.current) { sendingRef.current = false; setSendingImages(false); } }
-  }, [inputText, images, busy, connectionState]);
+  }, [inputText, images, busy, connectionState, direct, retry]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) {
+        if (direct && window.matchMedia('(pointer: coarse)').matches) return;
         e.preventDefault();
         void handleSend();
       }
     },
-    [handleSend]
+    [handleSend, direct]
   );
 
   return (
@@ -118,7 +128,7 @@ export function ChatInput() {
           rows={1}
           autoSize={{ minRows: 1, maxRows: 5 }}
           className="w-full"
-          placeholder={peer ? '发给' + peer.name : placeholder}
+          placeholder={self ? '给自己发消息…' : peer ? '发给' + peer.name : placeholder}
           onPaste={event => {
             const pasted = clipboardImages(event.clipboardData);
             if (!pasted.length) return;
@@ -141,9 +151,10 @@ export function ChatInput() {
         onClick={handleSend}
         disabled={!hasContent || busy || connectionState !== 'connected'}
         className="shrink-0 w-10 h-10 flex items-center justify-center"
-        aria-label="发送"
+        loading={isSending}
+        aria-label={retry?.text === inputText ? '重试发送' : '发送'}
       >
-        <SendOutlined className="text-base" />
+        {retry?.text === inputText ? <ReloadOutlined /> : <SendOutlined className="text-base" />}
       </Button>
     </div>
     </div>
