@@ -39,6 +39,26 @@ const files = [
     await bar.getByTitle(files[i].name).waitFor();
   };
   try {
+    await p.goto(origin + '/profile');
+    const notesTab = p.getByRole('tab', { name: '云记' });
+    await notesTab.waitFor();
+    // Hold lazy chunks so even a fast local server exercises the first-click loading state.
+    const chunks = '**/_next/static/chunks/**';
+    const gate = Promise.withResolvers();
+    await p.route(chunks, async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    try {
+      await notesTab.click();
+      await p.getByRole('tabpanel', { name: '云记' }).waitFor();
+      assert.ok(await notesTab.isVisible());
+    } finally {
+      gate.resolve();
+      await p.unrouteAll({ behavior: 'wait' });
+    }
+    await btn('上传').waitFor();
+
     await p.goto(origin + '/profile?section=notes');
     await btn('上传').waitFor();
     await p.locator('.notes input[type=file]').setInputFiles(files);

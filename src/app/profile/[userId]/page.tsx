@@ -29,7 +29,13 @@ import { ProfileShortcut } from '../components/ProfileShortcut';
 import dynamic from 'next/dynamic';
 import '../profile.css';
 
-const Library = dynamic(() => import('@/components/documents/Library'));
+const Library = dynamic(() => import('@/components/documents/Library'), {
+  loading: () => (
+    <div role="status" className="min-h-72 pt-28 text-center">
+      <Icon name="loading" label="正在加载云记" />
+    </div>
+  )
+});
 
 function formatJoinedDate(value: string): string {
   const date = new Date(value);
