@@ -9,7 +9,8 @@ export const SKINS = [
   { name: 'blue', label: '晴蓝' },
   { name: 'violet', label: '鸢紫' },
   { name: 'green', label: '松青' },
-  { name: 'rose', label: '蔷薇' }
+  { name: 'rose', label: '蔷薇' },
+  { name: 'obsidian', label: '曜黑' }
 ] as const;
 export type SkinName = (typeof SKINS)[number]['name'];
 const listeners = new Set<() => void>();

@@ -231,8 +231,8 @@ export default function Home() {
   const stageStyle = {
     '--lean-x': focused ? String(focused.leanX) : '0',
     '--lean-y': focused ? String(focused.leanY) : '0',
-    '--active-tone': focused ? `var(--${focused.tone})` : 'var(--primary)',
-    '--active-soft': focused ? `var(--${focused.tone}-soft)` : 'var(--primary-soft)'
+    '--home-tone': focused ? `var(--${focused.tone})` : 'var(--primary)',
+    '--home-soft': focused ? `var(--${focused.tone}-soft)` : 'var(--primary-soft)'
   } as CSSProperties;
 
   const centerKey = focused?.id ?? 'idle';
@@ -241,10 +241,10 @@ export default function Home() {
   const cue = focused ? cues[focused.id] : null;
 
   return (
-    <div className="app-screen app-scroll-main flex w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground">
+    <div className={`${styles.home} app-screen app-scroll-main flex w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground`}>
       <TopBar
         middle=""
-        leading={<h1 className="whitespace-nowrap text-body-lg font-semibold tracking-tight">Soul 星球</h1>}
+        leading={<h1 className={`${styles.brand} whitespace-nowrap text-body-lg font-semibold tracking-tight`}>Soul 星球</h1>}
         right={
           <div className="flex items-center gap-2">
             <ProfileShortcut returnTo="/" />
@@ -338,7 +338,7 @@ export default function Home() {
               aria-hidden="true"
             >
               {focused && tether ? (
-                <g key={focused.id} style={{ '--tether-tone': `var(--${focused.tone})` } as CSSProperties}>
+                <g key={focused.id} style={{ '--tether-tone': 'var(--active-tone)' } as CSSProperties}>
                   <defs>
                     <linearGradient
                       id="tether-fade"
@@ -374,7 +374,7 @@ export default function Home() {
                 aria-label="和星球打个招呼"
               >
                 <span key={pokeCount} className={pokeCount > 0 ? styles.planetPop : undefined}>
-                  <PlanetIllustration size="lg" />
+                  <PlanetIllustration size="lg" className={styles.planet} />
                 </span>
               </Button>
               {whisper.href ? (
@@ -424,8 +424,8 @@ export default function Home() {
             {ORBIT_NODES.map((node) => {
               const isSelected = focused?.id === node.id;
               const nodeStyle = {
-                '--node-color': `var(--${node.tone})`,
-                '--node-soft': `var(--${node.tone}-soft)`
+                '--item-color': `var(--${node.tone})`,
+                '--item-soft': `var(--${node.tone}-soft)`
               } as CSSProperties;
 
               return (

@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    --tone-obsidian-ink: 225 16% 9%;
+    --tone-obsidian-silver: 210 27% 92%;
     --app-viewport-height: 100vh;
     --app-safe-top: env(safe-area-inset-top, 0px);
     --app-safe-right: env(safe-area-inset-right, 0px);
@@ -80,10 +82,37 @@
     --skin-accent-saturation: 62%;
   }
 
+  [data-skin='obsidian'] {
+    --skin-primary-hue: 225;
+    --skin-primary-saturation: 16%;
+    --skin-accent-hue: 192;
+    --skin-accent-saturation: 100%;
+  }
+
   /* 2. Mode-owned semantics. These values never depend on the selected skin.
      .light also establishes an explicit light scope inside a dark document. */
   :root, .light {
     color-scheme: light;
+    /* Obsidian needs inverted solid controls and a separate neutral ramp. */
+    --tone-obsidian-background: 222 19% 96%;
+    --tone-obsidian-surface: 0 0% 100%;
+    --tone-obsidian-surface-inset: 216 15% 92%;
+    --tone-obsidian-surface-hover: 216 18% 95%;
+    --tone-obsidian-surface-active: 216 16% 89%;
+    --tone-obsidian-foreground: 220 16% 8%;
+    --tone-obsidian-foreground-secondary: 220 9% 35%;
+    --tone-obsidian-foreground-muted: 220 10% 40%;
+    --tone-obsidian-border: 215 16% 86%;
+    --tone-obsidian-border-hover: 215 16% 70%;
+    --tone-obsidian-primary: var(--tone-obsidian-ink);
+    --tone-obsidian-primary-hover: 220 14% 21%;
+    --tone-obsidian-primary-foreground: 0 0% 100%;
+    --tone-obsidian-primary-soft: 216 12% 91%;
+    --tone-obsidian-accent: 198 88% 29%;
+    --tone-obsidian-accent-soft: 193 48% 91%;
+    --tone-obsidian-sidebar-active: 210 27% 89%;
+    --tone-obsidian-chat-bubble-self: 213 26% 90%;
+
     /* Preserve the original warm-orange palette, including its subtle role differences. */
     --tone-solid: 60%;
     --tone-hover: 53%;
@@ -141,6 +170,26 @@
 
   .dark {
     color-scheme: dark;
+    /* Obsidian needs inverted solid controls and a separate neutral ramp. */
+    --tone-obsidian-background: 225 20% 4%;
+    --tone-obsidian-surface: 223 16% 9%;
+    --tone-obsidian-surface-inset: 221 14% 14%;
+    --tone-obsidian-surface-hover: 220 15% 13%;
+    --tone-obsidian-surface-active: 220 14% 18%;
+    --tone-obsidian-foreground: 220 20% 96%;
+    --tone-obsidian-foreground-secondary: 218 10% 69%;
+    --tone-obsidian-foreground-muted: 217 10% 61%;
+    --tone-obsidian-border: 220 12% 18%;
+    --tone-obsidian-border-hover: 220 12% 30%;
+    --tone-obsidian-primary: var(--tone-obsidian-silver);
+    --tone-obsidian-primary-hover: 210 25% 82%;
+    --tone-obsidian-primary-foreground: var(--tone-obsidian-ink);
+    --tone-obsidian-primary-soft: 214 22% 14%;
+    --tone-obsidian-accent: 192 100% 75%;
+    --tone-obsidian-accent-soft: 197 38% 13%;
+    --tone-obsidian-sidebar-active: 215 28% 15%;
+    --tone-obsidian-chat-bubble-self: 215 26% 23%;
+
     /* Soft graphite: near-neutral greys, lifted off black, with gently muted color roles. */
     --tone-solid: 62%;
     --tone-hover: 69%;
@@ -238,6 +287,30 @@
   /* Stop pull-to-refresh at the viewport without cancelling gestures in nested scroll areas. */
   html, body {
     overscroll-behavior-y: none;
+  }
+
+  /* Bind only at this skin boundary. Nested standard swatches and local skins
+     re-enter the shared derivation above, with no changes to their mode tones. */
+  [data-skin='obsidian'] {
+    --background: var(--tone-obsidian-background);
+    --surface: var(--tone-obsidian-surface);
+    --surface-inset: var(--tone-obsidian-surface-inset);
+    --surface-hover: var(--tone-obsidian-surface-hover);
+    --surface-active: var(--tone-obsidian-surface-active);
+    --foreground: var(--tone-obsidian-foreground);
+    --foreground-secondary: var(--tone-obsidian-foreground-secondary);
+    --foreground-muted: var(--tone-obsidian-foreground-muted);
+    --border: var(--tone-obsidian-border);
+    --border-hover: var(--tone-obsidian-border-hover);
+    --primary: var(--tone-obsidian-primary);
+    --primary-hover: var(--tone-obsidian-primary-hover);
+    --primary-foreground: var(--tone-obsidian-primary-foreground);
+    --primary-soft: var(--tone-obsidian-primary-soft);
+    --accent: var(--tone-obsidian-accent);
+    --accent-soft: var(--tone-obsidian-accent-soft);
+    --sidebar-active: var(--tone-obsidian-sidebar-active);
+    --chat-bubble-self: var(--tone-obsidian-chat-bubble-self);
+    --ring: var(--accent);
   }
 
   html {

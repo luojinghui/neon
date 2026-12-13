@@ -1,6 +1,6 @@
 # UI 组件
 
-组件预览入口：`/uikit`，按操作按钮、表单输入、导航切换、内容展示、状态反馈、浮层与弹窗、图标、文字分类。顶部可切换暖橘、晴蓝、鸢紫、松青、蔷薇五种主题色，深浅模式由顶栏切换；文字区仅展示六级字号示例，末尾“主题色”展示所有语义颜色，以及局部深浅背景与浮层示例，随当前皮肤和模式更新。预览沿用 `src/styles/index.css` 的主题变量，不维护第二套色值。
+组件预览入口：`/uikit`，按操作按钮、表单输入、导航切换、内容展示、状态反馈、浮层与弹窗、图标、文字分类。顶部可切换暖橘、晴蓝、鸢紫、松青、蔷薇、曜黑六种主题色，深浅模式由顶栏切换；文字区仅展示六级字号示例，末尾“主题色”展示所有语义颜色，以及局部深浅背景与浮层示例，随当前皮肤和模式更新。预览沿用 `src/styles/index.css` 的主题变量，不维护第二套色值。
 
 全站操作按钮使用 `Button`，只提供三种外观：
 
@@ -168,7 +168,7 @@ Alert 为行内提醒，支持 type="info" | "success" | "warning" | "error"、m
 
 页面背景通过 `--tone-background-hue-offset/saturation/lightness` 派生，默认暖橘保持浅色 `34 33% 97.5%`、深色 `28 8% 16%`。浏览器顶栏的 `theme-color` 在换肤和切换模式时读取实际页面底色；Portal 继续同步现有 `--background`，不新增颜色 API。
 
-当前皮肤为 `orange`（默认）、`blue`、`violet`、`green`、`rose`。全局在 `html` 上设置 `data-skin`，深浅模式继续由 `next-themes` 的 `.light` / `.dark` 管理：
+当前皮肤为 `orange`（默认）、`blue`、`violet`、`green`、`rose`、`obsidian`（曜黑）。曜黑使用独立的深浅对比度配置（`--tone-obsidian-*`），浅色用黑底白字，深色用银底黑字，冰蓝用于强调和焦点。普通皮肤的中性色保持不变。全局在 `html` 上设置 `data-skin`，深浅模式继续由 `next-themes` 的 `.light` / `.dark` 管理：
 
 ```ts
 document.documentElement.dataset.skin = 'blue';

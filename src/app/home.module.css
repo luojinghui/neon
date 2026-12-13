@@ -7,8 +7,8 @@
 .stage {
   --lean-x: 0;
   --lean-y: 0;
-  --active-tone: var(--primary);
-  --active-soft: var(--primary-soft);
+  --active-tone: var(--home-tone);
+  --active-soft: var(--home-soft);
   position: relative;
   display: grid;
   place-items: center;
@@ -233,6 +233,8 @@ a.centerBubble:focus-visible {
 }
 
 .slot {
+  --node-color: var(--item-color);
+  --node-soft: var(--item-soft);
   position: absolute;
   width: 16.5rem;
   pointer-events: auto;
@@ -486,4 +488,73 @@ a.centerBubble:focus-visible {
   .nodeArrow {
     transition: none;
   }
+}
+
+/* Obsidian's star field is decorative and does not travel with the cards. */
+:global(html[data-skin='obsidian']) .home {
+  background-image:
+    radial-gradient(circle at 16% 23%, hsl(var(--primary) / .36) .7px, transparent 1px),
+    radial-gradient(circle at 80% 54%, hsl(var(--primary) / .22) .8px, transparent 1.2px),
+    radial-gradient(circle at 51% 81%, hsl(var(--primary) / .32) .5px, transparent .9px);
+  background-size: 163px 213px, 117px 139px, 89px 107px;
+}
+
+:global(html[data-skin='obsidian']) .brand {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+:global(html[data-skin='obsidian']) .brand::before {
+  content: '';
+  width: 2.25rem;
+  height: 2rem;
+  background: url('/obsidian-planet.svg') center / contain no-repeat;
+}
+
+:global(html[data-skin='obsidian']) .stage {
+  --active-tone: var(--accent);
+  --active-soft: var(--accent-soft);
+}
+
+:global(html[data-skin='obsidian']) .glow {
+  background-color: hsl(var(--accent) / .09);
+  filter: blur(82px);
+  transform: translateY(-20%);
+}
+
+:global(html[data-skin='obsidian']) .planet {
+  width: 13.375rem;
+  height: 9.25rem;
+  background: url('/obsidian-planet.svg') center / contain no-repeat;
+}
+
+:global(html[data-skin='obsidian']) .planet > span {
+  display: none;
+}
+
+:global(html[data-skin='obsidian']) .coordTag {
+  background: transparent;
+  letter-spacing: .14em;
+}
+
+:global(html[data-skin='obsidian']) .slot {
+  --node-color: var(--primary);
+  --node-soft: var(--primary-soft);
+}
+
+:global(html[data-skin='obsidian']) .slot:is([data-weight='lead'], [data-focused]) {
+  --node-color: var(--accent);
+  --node-soft: var(--accent-soft);
+}
+
+@media (min-width: 1024px) {
+  :global(html[data-skin='obsidian']) .center { width: 24rem; }
+  :global(html[data-skin='obsidian']) .slot[data-weight='quiet'] { width: 16.5rem; }
+  :global(html[data-skin='obsidian']) .nodeTitle { font-size: var(--font-size-body-lg); }
+  :global(html[data-skin='obsidian']) .satellite { padding-block: 1.125rem; }
+}
+
+@media (max-width: 1023px) {
+  :global(html[data-skin='obsidian']) .planet { width: 9.375rem; height: 6.75rem; }
 }

@@ -8,7 +8,7 @@ const playwright = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const origin = process.env.APPEARANCE_QA_URL || 'http://127.0.0.1:3000';
 const output = path.resolve('.cache/appearance-qa');
 fs.mkdirSync(output, { recursive: true });
-const skins = [['orange', '暖橘'], ['blue', '晴蓝'], ['violet', '鸢紫'], ['green', '松青'], ['rose', '蔷薇']];
+const skins = [['orange', '暖橘'], ['blue', '晴蓝'], ['violet', '鸢紫'], ['green', '松青'], ['rose', '蔷薇'], ['obsidian', '曜黑']];
 
 async function geometry(tabs) {
   return tabs.evaluate(track => {
@@ -93,13 +93,16 @@ async function check(browser, engine, width) {
         }), ['50%', '50%', 'solid'], 'theme selection and keyboard focus stay circular');
         const colors = await syncBackground(page);
         assert.equal(colors.root, colors.body, 'page and body share their skin background');
-        if (surface) assert.equal(colors.surface, surface, 'card surface stays neutral');
+        if (skin === 'obsidian') assert.notEqual(colors.surface, surface);
+        else if (surface) assert.equal(colors.surface, surface, 'card surface stays neutral');
         surface = colors.surface;
         backgrounds.add(colors.root);
         await aligned(tabs);
-        if (skin === 'green') await page.screenshot({ path: path.join(output, `${engine}-${width}-${mode}.png`) });
+        if (skin === 'obsidian') await page.screenshot({ path: path.join(output, `${engine}-${width}-${mode}.png`) });
       }
-      assert.equal(backgrounds.size, skins.length, 'each skin has its own page tint');
+      assert.equal(backgrounds.size, mode === 'dark' ? 2 : skins.length);
+      const rows = await popup.getByRole('radio').evaluateAll(items => new Set(items.map(item => item.offsetTop)).size);
+      assert.equal(rows, 1, 'all six swatches fit on one row');
     }
     // Keyboard changes mode and leaves the focus ring visible inside the tab.
     await tabs.getByRole('tab', { name: '深色', exact: true }).focus();
@@ -114,7 +117,7 @@ async function check(browser, engine, width) {
     await page.keyboard.press('Escape');
 
     // Local opposite modes and skin boundaries must also reach the portal.
-    await page.getByRole('group', { name: '主题色切换', exact: true }).getByRole('button', { name: '晴蓝', exact: true }).click();
+    await page.getByRole('group', { name: '主题色切换', exact: true }).getByRole('button', { name: '曜黑', exact: true }).click();
     for (const [mode, label] of [['light', '浅色'], ['dark', '深色']]) {
       const localTrigger = page.getByRole('button', { name: `${label}范围浮层`, exact: true });
       await localTrigger.click();
@@ -153,7 +156,7 @@ async function check(browser, engine, width) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal page overflow');
 
     await page.goto(`${origin}/cloud`, { waitUntil: 'domcontentloaded' });
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.skin), 'rose', 'skin persists across pages');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.skin), 'obsidian', 'skin persists across pages');
     // Reproduce a late Next metadata replacement after navigation/hydration.
     await page.evaluate(() => {
       const meta = document.querySelector('meta[name="theme-color"]');
@@ -167,7 +170,7 @@ async function check(browser, engine, width) {
     await aligned(page.getByRole('tablist', { name: '外观模式', exact: true }));
     await page.screenshot({ path: path.join(output, `${engine}-${width}-cloud.png`) });
     assert.deepEqual(errors, []);
-    console.log(`PASS ${engine} ${width}px: appearance geometry, 5 skins × 2 modes, browser chrome, local portals, keyboard, disabled/loading, persistence`);
+    console.log(`PASS ${engine} ${width}px: appearance geometry, 6 skins × 2 modes, browser chrome, local portals, keyboard, disabled/loading, persistence`);
   } finally { await context.close(); }
 }
 (async () => {

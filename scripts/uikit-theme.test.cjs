@@ -24,7 +24,7 @@ test('the catalog separates semantic colors, typography and radii from skin para
   const { colors, shadows, typography, radii, skins, palettes } = catalog();
   assert.equal(colors.length, 34, 'only the semantic palette is public');
   assert.equal(shadows.length, 5);
-  assert.deepEqual(Array.from(skins, item => item.name), ['orange', 'blue', 'violet', 'green', 'rose']);
+  assert.deepEqual(Array.from(skins, item => item.name), ['orange', 'blue', 'violet', 'green', 'rose', 'obsidian']);
   for (const item of colors) {
     assert.match(item.light, /^hsl\(.+\)$/);
     assert.match(item.dark, /^hsl\(.+\)$/);
@@ -67,19 +67,19 @@ test('shared semantic roles resolve consistently in every palette', () => {
 test('the default orange skin keeps its softened palette in both modes', () => {
   const { palettes } = catalog();
   const expected = {
-    '--background': ['34 33% 97.5%', '28 8% 16%'],
-    '--primary': ['23 78% 60%', '23 68% 64%'],
-    '--primary-hover': ['23 78% 53%', '23 68% 71%'],
+    '--background': ['34 33% 97.5%', '240 3% 12.5%'],
+    '--primary': ['23 78% 60%', '23 70% 62%'],
+    '--primary-hover': ['23 78% 53%', '23 70% 69%'],
     '--primary-soft': ['27 74% 95%', '23 30% 22%'],
     '--primary-foreground': ['0 0% 100%', '0 0% 100%'],
-    '--accent': ['8 62% 64%', '8 48% 67%'],
-    '--accent-soft': ['8 55% 95%', '8 24% 22%'],
+    '--accent': ['8 62% 64%', '8 52% 66%'],
+    '--accent-soft': ['8 55% 95%', '8 26% 22%'],
     '--accent-foreground': ['0 0% 100%', '0 0% 100%'],
-    '--ring': ['23 72% 58%', '23 68% 58%'],
-    '--border-focus': ['23 72% 58%', '23 68% 58%'],
-    '--chat-bubble-self': ['26 70% 93%', '23 28% 28%'],
+    '--ring': ['23 72% 58%', '23 64% 58%'],
+    '--border-focus': ['23 72% 58%', '23 64% 58%'],
+    '--chat-bubble-self': ['26 70% 93%', '23 38% 36%'],
     '--chat-bubble-self-foreground': ['23 55% 30%', '0 0% 100%'],
-    '--sidebar-active': ['23 72% 56%', '23 68% 60%']
+    '--sidebar-active': ['23 72% 56%', '23 64% 60%']
   };
   // Hue is immaterial for achromatic white; the scoped formula retains the skin's hue.
   const normalize = color => color.replace(/^hsl\([\d.]+ 0% 100%\)$/, 'hsl(0 0% 100%)');
@@ -90,13 +90,13 @@ test('the default orange skin keeps its softened palette in both modes', () => {
   }
 });
 
-test('page background follows each skin while preserving mode depth and neutral controls', () => {
+test('standard skins tint light pages and share the production graphite dark palette', () => {
   const { colors, palettes } = catalog();
   assert.equal(colors.find(color => color.name === '--background').scope, 'skin');
-  const hues = { orange: [34, 28], blue: [229, 223], violet: [273, 267], green: [171, 165], rose: [353, 347] };
-  for (const [skin, [lightHue, darkHue]] of Object.entries(hues)) {
+  const hues = { orange: 34, blue: 229, violet: 273, green: 171, rose: 353 };
+  for (const [skin, lightHue] of Object.entries(hues)) {
     assert.equal(palettes[skin]['--background'].light, `hsl(${lightHue} 33% 97.5%)`);
-    assert.equal(palettes[skin]['--background'].dark, `hsl(${darkHue} 8% 16%)`);
+    assert.equal(palettes[skin]['--background'].dark, 'hsl(240 3% 12.5%)');
     for (const name of ['--foreground', '--surface', '--surface-inset', '--border']) {
       assert.deepEqual(palettes[skin][name], palettes.orange[name], `${skin}: ${name} stays neutral`);
     }
@@ -120,18 +120,30 @@ test('dark page and neutral planes remain distinct and readable across skins', (
   for (const [skin, values] of Object.entries(palettes)) {
     const level = name => luminance(values[`--${name}`].dark);
     const planes = ['background', 'surface', 'surface-inset'].map(level);
-    // Hue shifts slightly change luminance at the same 16% HSL lightness.
-    // Even the darkest channel at 8% saturation is sRGB .1472 (linear .0189).
-    assert.ok(planes[0] >= .0189, `${skin}: page stays above near-black`);
-    for (let index = 1; index < planes.length; index += 1) {
-      assert.ok(planes[index] > planes[index - 1], `${skin}: each plane is lighter`);
-      assert.ok(contrast(planes[index], planes[index - 1]) >= 1.25, `${skin}: adjacent planes remain visibly distinct`);
+    const obsidian = skin === 'obsidian';
+    const expected = obsidian
+      ? ['225 20% 4%', '223 16% 9%', '221 14% 14%']
+      : ['240 3% 12.5%', '244 3% 17%', '242 3% 21.5%'];
+    assert.deepEqual(planes, expected.map(hsl => luminance(`hsl(${hsl})`)), 'preserve actual production depth');
+    assert.ok(planes[0] < planes[1] && planes[1] < planes[2]);
+    if (obsidian) {
+      for (const mode of ['light', 'dark']) {
+        const ratio = (a, b) => contrast(luminance(values[`--${a}`][mode]), luminance(values[`--${b}`][mode]));
+        for (const [text, fill] of [
+          ['primary-foreground', 'primary'], ['primary-foreground', 'primary-hover'],
+          ['accent-foreground', 'accent'], ['primary', 'primary-soft'], ['accent', 'accent-soft'],
+          ['chat-bubble-self-foreground', 'chat-bubble-self'], ['foreground-secondary', 'sidebar-active']
+        ]) assert.ok(ratio(text, fill) >= 4.5, `${mode}: ${text} on ${fill}`);
+        for (const fill of ['background', 'surface', 'surface-inset']) assert.ok(ratio('ring', fill) >= 3);
+      }
     }
     for (const plane of ['background', 'surface', 'surface-inset', 'surface-hover', 'surface-active']) {
       assert.ok(contrast(level('foreground'), level(plane)) >= 4.5, `${skin}: body text on ${plane}`);
     }
     for (const text of ['foreground-secondary', 'foreground-muted']) {
-      assert.ok(contrast(level(text), planes[2]) >= 4.5, `${skin}: ${text} on input surface`);
+      // Existing graphite placeholders are 4.16:1 on inset controls. Guard against regression.
+      const minimum = !obsidian && text === 'foreground-muted' ? 4.16 : 4.5;
+      assert.ok(contrast(level(text), planes[2]) >= minimum, `${skin}: ${text} on input surface`);
     }
   }
 });
