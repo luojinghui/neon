@@ -16,7 +16,9 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(function Switch(
   const [current, setCurrent] = useFormValue(checked, defaultChecked);
   return <label className={formClass(styles.switch, className)} style={style} data-ui-switch="" data-size={formSize(size)} data-disabled={String(!!disabled || !!loading)}>
     <input {...props} ref={ref} className={styles.choiceInput} type="checkbox" role="switch" checked={current} disabled={disabled || loading} aria-checked={current} aria-busy={loading || undefined} onChange={event => { setCurrent(event.target.checked); onChange?.(event.target.checked, event); }} />
-    <span className={styles.switchTrack} aria-hidden="true">{current ? checkedChildren : unCheckedChildren}</span>
-    {loading && <span className={styles.spinner} aria-hidden="true"><Icon name="loading" size={12} /></span>}
+    <span className={styles.switchTrack} aria-hidden="true">
+      <span className={styles.switchThumb}>{loading && <Icon name="loading" size={12} />}</span>
+      {current ? checkedChildren : unCheckedChildren}
+    </span>
   </label>;
 });

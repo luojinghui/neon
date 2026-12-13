@@ -28,6 +28,24 @@ async function aligned(tabs) {
   assert.ok(result.offset <= 1 && result.width <= 1, `thumb must match selected tab: ${JSON.stringify(result)}`);
   assert.equal(result.background, 'rgba(0, 0, 0, 0)', 'a transparent tab must not cover the glass indicator');
 }
+async function checkLoadingSwitches(page) {
+  const switches = await page.locator('[data-ui-switch] input[aria-busy="true"]').evaluateAll(inputs => inputs.map(input => {
+    const track = input.nextElementSibling.getBoundingClientRect();
+    const icon = input.closest('[data-ui-switch]').querySelector('[data-ui-icon="loading"]').getBoundingClientRect();
+    const centerX = input.checked ? track.right - track.height / 2 : track.left + track.height / 2;
+    return {
+      disabled: input.disabled,
+      dx: icon.left + icon.width / 2 - centerX,
+      dy: icon.top + icon.height / 2 - (track.top + track.height / 2)
+    };
+  }));
+  assert.equal(switches.length, 6, 'both loading states for each switch size');
+  for (const { disabled, dx, dy } of switches) {
+    assert.ok(disabled, 'loading switches cannot be toggled');
+    assert.ok(Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5, `loading icon offset from thumb: ${dx}, ${dy}`);
+  }
+}
+
 async function syncBackground(page) {
   await page.waitForFunction(() => {
     const background = getComputedStyle(document.documentElement).backgroundColor;
@@ -62,6 +80,7 @@ async function check(browser, engine, width) {
 
     for (const [mode, label] of [['light', '浅色'], ['dark', '深色']]) {
       await tabs.getByRole('tab', { name: label, exact: true }).click();
+      await checkLoadingSwitches(page);
       const backgrounds = new Set();
       let surface;
       for (const [skin, name] of skins) {

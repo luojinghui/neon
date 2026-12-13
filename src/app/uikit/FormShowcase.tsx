@@ -68,7 +68,13 @@ export function FormShowcase() {
       <div className={styles.exampleHeading}><h3>开关</h3><code>Switch</code></div>
       <div className={styles.row}><Switch aria-label="开启通知" checked={enabled} onChange={setEnabled} /><span>{enabled ? '通知已开启' : '通知已关闭'}</span></div>
       <div className={styles.row}><Switch aria-label="禁用开关" disabled /><Switch aria-label="已开启的禁用开关" disabled checked /><span className={styles.note}>禁用</span></div>
-      <div className={styles.row}><Switch aria-label="加载中的开关" loading checked /><span className={styles.note}>加载中</span></div>
+      {(['sm', 'md', 'lg'] as const).map(size => (
+        <div key={size} className={styles.row}>
+          <Switch size={size} aria-label={`加载中的关闭开关 ${size}`} loading />
+          <Switch size={size} aria-label={`加载中的开启开关 ${size}`} loading checked />
+          <span className={styles.note}>加载中 · {size}</span>
+        </div>
+      ))}
     </Card>
 
     <Card className={styles.fullWidth} bodyClassName={styles.example}>

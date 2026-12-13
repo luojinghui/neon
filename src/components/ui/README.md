@@ -77,7 +77,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 | Input | 原生 input 属性/ref、prefix/suffix、allowClear、showCount、status、onPressEnter、focusDecoration |
 | Textarea / Input.TextArea | 原生 textarea 属性/ref、rows、autoSize（minRows/maxRows）、allowClear、showCount、status、focusDecoration |
 | Input.Password / Input.Search | 密码可见切换；onSearch 支持 Enter 和清空同步搜索 |
-| Switch | checked/defaultChecked、onChange(checked, event)、disabled/loading、checkedChildren/unCheckedChildren |
+| Switch | checked/defaultChecked、onChange(checked, event)、disabled/loading（加载时禁止切换，图标在滑块内居中）、checkedChildren/unCheckedChildren |
 | Checkbox / Checkbox.Group | checked/defaultChecked、indeterminate、原生 onChange；Group value/options/onChange(values) |
 | Radio / Radio.Group | 原生 onChange；Group value/options/name/onChange(event)、appearance="card"，原生方向键互斥选择 |
 | Select | options、value/defaultValue、onChange(value, option)、mode="multiple"、showSearch、allowClear、disabled/loading、required、name |
