@@ -66,11 +66,10 @@ export function RoomCallProvider({ roomId, roomName, ready, children }: { roomId
     setView(active.getSnapshot());
     const unsubscribe = active.subscribe(() => setView(active.getSnapshot()));
     void active.connect();
-    const pagehide = () => active.hangup();
-    window.addEventListener('pagehide', pagehide);
+    const observe = soulChat.onRecovery(online => active.setOnline(online));
     return () => {
       unsubscribe(); active.dispose();
-      window.removeEventListener('pagehide', pagehide);
+      observe();
       setSession(null); setView(null); setPermission(null);
     };
   }, [roomId, ready]);
@@ -299,7 +298,7 @@ function CallOverlay({ view, session, roomName, mini, onMini, onCamera, mobile }
       <header><h3>参会者 · {members.length} 人</h3><Button variant="ghost" iconOnly type="button" aria-label="关闭参会者列表" onClick={closePanel}><CloseOutlined /></Button></header>
       <ul>{members.map(member => {
         const local = member.peerId === view.selfId;
-        const state = local ? 'connected' : view.peers[member.peerId]?.connectionState;
+        const state = member.recovering ? 'disconnected' : local ? 'connected' : view.peers[member.peerId]?.connectionState;
         const microphone = local ? view.microphoneEnabled : member.microphoneEnabled;
         const camera = local ? view.cameraEnabled : member.cameraEnabled;
         const abnormal = state === 'failed' || state === 'disconnected';

@@ -225,6 +225,11 @@ module.exports = async function together(a, joinMobile, output, wait) {
   await shot(b, 'mobile-dark');
   await click(b, '关闭弹窗');
   await start(files);
+  const sockets = await b.evaluate(() => { window.__im.at(-1).close(); return window.__im.length; });
+  await wait(() => b.evaluate(n => window.__im.length > n && window.__im.at(-1).readyState === 1, sockets), 'activity socket recovered');
+  await wait(() => b.getByText('已恢复', {exact: true}).count(), 'activity recovered');
+  assert.equal(await b.evaluate(() => window.__peers.length), 1);
+  console.log('PASS activity survives mobile signaling loss with the same data channel');
   await fullScreen(a);
   await fullScreen(b);
   await click(b, '专注模式');

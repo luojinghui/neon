@@ -33,7 +33,7 @@ async function waitFor(check, label, timeout = 30000) {
       MOMENT_DATA_FILE: path.join(directory, 'moments.json'), DOODLE_REVIEW_UPLOAD_DIRECTORY: path.join(directory, 'review-media'),
       DOODLE_UPLOAD_DIRECTORY: path.join(directory, 'doodles'), MOMENT_UPLOAD_DIRECTORY: path.join(directory, 'moments'),
       WEBRTC_STUN_URLS: ' ', WEBRTC_TURN_URLS: '', WEBRTC_TURN_SECRET: '', WEBRTC_RELAY_ONLY: 'false',
-      ...(process.env.TOGETHER_LOCAL_RELAY ? {WEBRTC_TURN_URLS: 'turn:127.0.0.1:34790', WEBRTC_TURN_SECRET: process.env.TOGETHER_LOCAL_RELAY, WEBRTC_RELAY_ONLY: 'true'} : {}) }
+      ...(process.env.TOGETHER_LOCAL_RELAY ? {WEBRTC_TURN_URLS: 'turn:127.0.0.1:34790?transport=tcp,turn:127.0.0.1:34790', WEBRTC_TURN_SECRET: process.env.TOGETHER_LOCAL_RELAY, WEBRTC_RELAY_ONLY: 'true'} : {}) }
   });
   let logs = ''; server.stdout.on('data', (data) => { logs += data; }); server.stderr.on('data', (data) => { logs += data; });
   let browser;
@@ -41,7 +41,7 @@ async function waitFor(check, label, timeout = 30000) {
   const errors = [];
   try {
     await waitFor(async () => (await fetch(`${url}/healthz`)).ok, 'test server');
-    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}), args: [...(process.env.WEBRTC_TOGETHER_ONLY ? ['--allow-loopback-in-peer-connection'] : []), '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}), args: ['--allow-loopback-in-peer-connection', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
     async function participant(mobile = false, permissions = true) {
       const context = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1' } : { viewport: { width: 1280, height: 900 } });
       if (permissions) await context.grantPermissions(['microphone', 'camera'], { origin: url });
@@ -51,6 +51,13 @@ async function waitFor(check, label, timeout = 30000) {
       await page.addInitScript(({ portrait, permissions }) => {
         window.__captures = []; window.__tracks = []; window.__peers = []; window.__canvasTracks = []; window.__microphones = [];
         window.__screenTracks = [];
+        window.__im = [];
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) {
+            super(...args);
+            if (new URL(this.url).pathname === '/im/') window.__im.push(this);
+          }
+        };
         if (!permissions) {
           const query = navigator.permissions.query.bind(navigator.permissions);
           navigator.permissions.query = descriptor => ['microphone', 'camera'].includes(descriptor.name) ? Promise.resolve({ state: 'prompt' }) : query(descriptor);
@@ -107,7 +114,7 @@ async function waitFor(check, label, timeout = 30000) {
       for (const page of [desktop, mobile]) assert.equal(await page.getByRole('button',{name:'一起',exact:true}).count(),0);
       const userId = await mobile.evaluate(() => JSON.parse(localStorage.getItem('neon:browser-identity:v1')).userId);
       await desktop.goto(url + '/profile/' + userId);
-      await desktop.getByText('发消息',{exact:true}).click();
+      await desktop.locator('button[aria-label$="发私信"]').click();
       await desktop.getByRole('button',{name:'一起',exact:true}).waitFor();
       await require('./together-browser.cjs')(desktop, async () => {
         await mobile.goto(desktop.url());
@@ -141,9 +148,26 @@ async function waitFor(check, label, timeout = 30000) {
       }), 'incoming audio packets');
     }
     console.log('PASS two-party audio with no camera acquisition');
+    await host.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    assert.equal(await host.evaluate(() => window.__peers[0].connectionState), 'connected');
+    const sockets = await host.evaluate(() => { window.__im.at(-1).close(); return window.__im.length; });
+    await waitFor(() => host.evaluate(n => window.__im.length > n && window.__im.at(-1).readyState === 1, sockets), 'new signaling connection');
+    for (const p of [host, guest]) {
+      await waitFor(() => p.evaluate(() => window.__peers.length === 1 && window.__peers[0].getSenders().some(sender => sender.track?.kind === 'audio')), 'same peer resumed audio');
+      assert.equal(await p.evaluate(() => window.__captures.length), 1);
+    }
+    console.log('PASS pagehide and dropped signaling preserve both peers and existing microphone tracks');
     await host.getByRole('button', { name: '参会者列表', exact: true }).click();
     assert.equal(await host.locator('.soul-call-participants li').count(), 2);
-    assert.equal(await host.locator('.soul-call-participants').getByText('已连接', { exact: true }).count(), 2);
+    assert.equal(await host.locator('.soul-call-participants .is-warn').count(), 0);
+    for (const p of [host, guest]) {
+      const incoming = () => p.evaluate(async () => {
+        const stats = await window.__peers[0].getStats();
+        return [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'audio')?.bytesReceived || 0;
+      });
+      const before = await incoming();
+      await waitFor(async () => (await incoming()) > before, 'audio packets continue after recovery');
+    }
     await host.screenshot({ path: path.join(output, 'participants-light.png') });
     await host.getByRole('button', { name: '关闭参会者列表', exact: true }).click();
     await host.evaluate(() => { window.__microphones[0].gain.gain.value = .16; });
@@ -168,14 +192,14 @@ async function waitFor(check, label, timeout = 30000) {
     assert.equal(await host.evaluate(() => window.__peers.length), 1, 'swapping tiles preserves the peer connection');
     assert.equal(await host.evaluate(() => window.__captures.length), 2, 'swapping tiles never reacquires devices');
     await host.getByRole('button', { name: '画面设置', exact: true }).click();
-    assert.deepEqual(await host.getByRole('tab').allTextContents(), ['美颜', '背景', '贴纸', '头像']);
-    await host.getByRole('switch', { name: '美颜', exact: true }).click();
-    await host.getByRole('slider', { name: '增量', exact: true }).fill('40');
+    assert.deepEqual(await host.locator('.soul-call-effects').getByRole('tab').allTextContents(), ['美颜', '背景', '贴纸']);
+    await host.getByRole('switch', { name: '美颜', exact: true }).press('Space');
+    await host.getByRole('slider', { name: '亮度', exact: true }).fill('40');
     await waitFor(() => host.evaluate(() => window.__peers[0].getSenders().some(sender => sender.track?.kind === 'video' && !window.__tracks.includes(sender.track))), 'beauty output sent to peers');
     assert.equal(await host.evaluate(() => window.__captures.length), 2, 'beauty never opens another camera');
     await host.screenshot({ path: path.join(output, 'beauty-settings-desktop.png') });
     await guest.screenshot({ path: path.join(output, 'beauty-received.png') });
-    await host.getByRole('button', { name: '重置', exact: true }).click();
+    await host.locator('.beauty-panel-reset').click();
     await waitFor(() => host.evaluate(() => window.__peers[0].getSenders().some(sender => sender.track?.kind === 'video' && window.__tracks.includes(sender.track))), 'original camera track restored');
     await host.getByRole('button', { name: '关闭画面设置', exact: true }).click();
     console.log('PASS beauty outgoing track, raw reset and no removed effects UI');
@@ -200,13 +224,14 @@ async function waitFor(check, label, timeout = 30000) {
     const mobile = await participant(true, false);
     await mobile.getByRole('button', { name: '加入', exact: true }).click();
     await mobile.getByText('允许通话权限', { exact: true }).waitFor();
-    await waitFor(() => mobile.locator('.ant-modal').evaluate((element) => {
+    await waitFor(() => mobile.locator('.ui-modal[aria-modal=true]:visible').evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return getComputedStyle(element).opacity === '1' && rect.top >= 0 && rect.bottom <= window.innerHeight;
     }), 'mobile permission dialog inside viewport');
     assert.equal(await mobile.evaluate(() => window.__captures.length), 0, 'mobile reminder precedes capture');
     await mobile.screenshot({ path: path.join(output, 'mobile-permission.png'), animations: 'disabled' });
     await mobile.getByRole('button', { name: '取消', exact: true }).click();
+    await mobile.getByText('允许通话权限', { exact: true }).waitFor({ state: 'detached' });
     assert.equal(await mobile.evaluate(() => window.__captures.length), 0, 'declining reminder never captures');
     await mobile.getByRole('button', { name: '加入', exact: true }).click();
     assert.equal(await mobile.getByText('允许通话权限', { exact: true }).count(), 0, 'permission reminder appears only once per day');
@@ -214,7 +239,7 @@ async function waitFor(check, label, timeout = 30000) {
     await mobile.screenshot({ path: path.join(output, 'mobile-group.png') });
     const beforeSettings = await mobile.evaluate(() => window.__captures.length);
     await mobile.getByRole('button', { name: '画面设置', exact: true }).click();
-    await mobile.getByRole('switch', { name: '美颜', exact: true }).click();
+    await mobile.getByRole('switch', { name: '美颜', exact: true }).press('Space');
     assert.equal(await mobile.evaluate(() => window.__captures.length), beforeSettings, 'choosing effects with camera off never acquires it');
     assert.equal(await mobile.getByRole('progressbar').count(), 0, 'no rendering initialization with camera off');
     await mobile.screenshot({ path: path.join(output, 'mobile-settings.png') });
@@ -240,7 +265,7 @@ async function waitFor(check, label, timeout = 30000) {
     assert.equal(await mobile.locator('.soul-call-effects').count(), 0, 'participants and beauty never stack');
     await mobile.getByRole('button', { name: '关闭参会者列表', exact: true }).click();
     await mobile.getByRole('button', { name: '画面设置', exact: true }).click();
-    await mobile.getByRole('button', { name: '重置', exact: true }).click();
+    await mobile.locator('.beauty-panel-reset').click();
     await mobile.getByRole('button', { name: '关闭画面设置', exact: true }).click();
     await mobile.getByRole('button', { name: '开启摄像头', exact: true }).click();
     await waitFor(() => mobile.evaluate(() => window.__tracks.some((track) => track.kind === 'video' && track.readyState === 'live')), 'mobile camera enabled');
@@ -258,6 +283,15 @@ async function waitFor(check, label, timeout = 30000) {
       assert.equal(await page.evaluate(() => window.__peers.every((peer) => peer.connectionState === 'closed')), true, 'hangup closes all peers');
       assert.equal(await page.evaluate(() => window.__canvasTracks.every(track => track.readyState === 'ended')), true, 'hangup stops every processed track');
     }
+    if (process.env.WEBRTC_RECOVERY_ONLY) {
+      const [download] = await Promise.all([host.waitForEvent('download'), host.evaluate(() => window.exportSoulLog())]);
+      const logs = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+      assert.ok(logs.length <= 200 && logs.some(e => e.event === 'call_resumed'));
+      assert.ok(!/credential|candidate:|inviteToken|password|sdp|resumeToken/i.test(JSON.stringify(logs)));
+      assert.deepEqual(errors, []);
+      console.log('PASS three-way call, hangup releases devices, diagnostic export');
+      return;
+    }
     await require('./experience-fixes-browser.cjs')(host, guest, url, output, waitFor);
     await host.getByRole('button', { name: '视频通话', exact: true }).click();
     await host.getByRole('button', { name: '挂断通话', exact: true }).waitFor();
@@ -274,7 +308,8 @@ async function waitFor(check, label, timeout = 30000) {
     await host.getByRole('button', { name: '开启摄像头', exact: true }).click();
     console.log('PASS microphone and camera preferences persist across calls and reload');
     await host.getByRole('button', { name: '缩小到聊天室', exact: true }).click();
-    await host.getByRole('link', { name: '返回星球', exact: true }).click();
+    await host.setViewportSize({ width: 820, height: 780 });
+    await host.getByRole('link', { name: '返回聊天列表', exact: true }).click();
     await host.waitForURL(`${url}/soul`);
     assert.equal(await host.evaluate(() => window.__tracks.every((track) => track.readyState === 'ended')), true, 'leaving the room releases devices');
     await require('./clipboard-browser.cjs')(host, url, output);

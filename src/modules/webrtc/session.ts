@@ -19,6 +19,9 @@ export class CallSession {
   private operation = 0;
   private attemptId = '';
   private disposed = false;
+  private offline = false;
+  private expiry?: ReturnType<typeof setTimeout>;
+  private recoveryId = 0;
   private earlySignals: CallSignal[] = [];
   private facingMode: 'user' | 'environment' = 'user';
   private departedCall: { id: string; peerId: string } | null = null;
@@ -44,6 +47,44 @@ export class CallSession {
   async connect(): Promise<void> {
     this.unsubscribers.push(this.transport.onState(this.receiveState), this.transport.onSignal(this.receiveSignal), this.transport.onSharing(this.receiveSharing));
     await this.refresh();
+  }
+
+  setOnline(online: boolean): void {
+    if (this.disposed) return;
+    this.transport.record?.(online ? 'call_refresh' : 'call_suspended', this.view.phase);
+    const id = ++this.recoveryId;
+    if (!online) {
+      this.offline = true;
+      this.revision = -1;
+      if (this.view.phase === 'joining') this.hangup();
+      if (this.view.phase !== 'active') return;
+      this.shareOperation++;
+      this.upload?.abort();
+      if (this.display) this.releaseScreen();
+      this.syncPeers();
+      this.update({ error: '连接暂时中断，正在恢复通话…', shareBusy: false });
+      this.expiry ??= setTimeout(() => this.hangup(), 30000);
+      return;
+    }
+    void this.transport.request<CallSnapshot>('call:state', { roomId: this.roomId }).then(snapshot => {
+      if (this.disposed || id !== this.recoveryId) return;
+      this.receiveState(snapshot);
+      this.offline = false;
+      clearTimeout(this.expiry);
+      this.expiry = undefined;
+      if (this.view.phase !== 'active') return;
+      this.syncPeers();
+      this.publishMedia();
+      this.transport.record?.('call_resumed');
+      this.update({ error: '' });
+      void this.requestShare<ShareSnapshot>('share:state').then(this.receiveSharing).catch(() => undefined);
+    }).catch(() => {
+      if (!this.disposed && id === this.recoveryId) {
+        this.offline = false;
+        this.hangup();
+        this.update({ error: '无法恢复通话，请重新加入' });
+      }
+    });
   }
 
   async refresh(): Promise<void> {
@@ -78,7 +119,7 @@ export class CallSession {
   };
 
   async join(mode: CallMode): Promise<void> {
-    if (this.disposed || this.view.phase !== 'idle') return;
+    if (this.disposed || this.offline || this.view.phase !== 'idle') return;
     this.departedCall = null;
     const operation = ++this.operation;
     const expectedCallId = this.view.call?.id;
@@ -90,6 +131,7 @@ export class CallSession {
       const media = this.media = new LocalMedia();
       media.onEffectsStatus = effectsStatus => { if (operation === this.operation) this.update({ effectsStatus }); };
       media.onVideoEnded = () => {
+        this.transport.record?.('ended', 'video');
         if (operation !== this.operation || this.view.phase !== 'active') return;
         this.publishMedia();
         this.update({ error: '摄像头已停止' });
@@ -141,10 +183,16 @@ export class CallSession {
       }
     }
     for (const member of members) {
-      if (this.peers.has(member.peerId)) continue;
+      const existing = this.peers.get(member.peerId);
+      const paused = this.offline || !!member.recovering;
+      if (existing) {
+        existing.setPaused(paused, this.media.stream, this.display);
+        continue;
+      }
+      if (paused) continue;
       const operation = this.operation;
       const peer = new CallPeer({
-        configuration: this.configuration, localStream: this.media.stream, screenStream: this.display, polite: this.view.selfId > member.peerId,
+        record: this.transport.record, configuration: this.configuration, localStream: this.media.stream, screenStream: this.display, polite: this.view.selfId > member.peerId,
         send: (signal) => this.transport.request('call:signal', { roomId: this.roomId, callId, to: member.peerId, ...signal }),
         onChange: (view) => { if (operation === this.operation) this.update({ peers: { ...this.view.peers, [member.peerId]: view } }); },
         onError: (error) => { if (operation === this.operation) this.update({ error: mediaError(error) }); }
@@ -154,8 +202,13 @@ export class CallSession {
   }
 
   private watchTracks(): void {
+    this.media?.stream.getTracks().forEach(track => {
+      track.onmute = () => this.transport.record?.('mute', track.kind);
+      track.onunmute = () => this.transport.record?.('unmute', track.kind);
+    });
     this.media?.stream.getAudioTracks().forEach((track) => {
       track.onended = () => {
+        this.transport.record?.('ended', track.kind);
         if (this.view.phase !== 'active') return;
         this.media?.stream.removeTrack(track);
         this.publishMedia();
@@ -208,7 +261,7 @@ export class CallSession {
         else await Promise.all([...this.peers.values()].map((peer) => peer.replace(kind, null)));
       }
       if (operation !== this.operation || this.disposed) return;
-      if (!enabled || switchCamera) {
+      if ((!enabled || switchCamera) && !this.offline) {
         if (switchCamera) this.facingMode = this.facingMode === 'user' ? 'environment' : 'user';
         await media.enable(kind, this.facingMode);
         if (operation !== this.operation || this.disposed) return;
@@ -276,6 +329,7 @@ export class CallSession {
   }
 
   async startScreen(): Promise<void> {
+    if (this.offline) return;
     if (this.view.phase !== 'active' || this.view.shareBusy || (this.view.presentation && this.view.presentation.ownerId !== this.view.selfId)) return;
     let operation = 0;
     let shareId = '';
@@ -286,7 +340,7 @@ export class CallSession {
       // Must be called directly from the click, before any network await.
       pendingDisplay = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       const track = pendingDisplay.getVideoTracks()[0];
-      if (!track || track.readyState === 'ended') throw new Error('没有可共享的画面');
+      if (this.offline || !track || track.readyState === 'ended') throw new Error('没有可共享的画面');
       if (this.view.phase !== 'active') return;
       if (this.view.presentation) {
         await this.stopSharing();
@@ -387,6 +441,7 @@ export class CallSession {
   }
 
   hangup = (): void => {
+    this.transport.record?.('hangup', this.view.phase);
     // Do not briefly advertise our own departed call above the chat composer
     // while waiting for the server's leave acknowledgement.
     const participants = this.view.call?.participants.filter(member => member.peerId !== this.view.selfId) || [];
@@ -398,6 +453,8 @@ export class CallSession {
   };
 
   private release(): void {
+    clearTimeout(this.expiry);
+    this.expiry = undefined;
     this.operation += 1;
     this.shareOperation++;
     this.upload?.abort(); this.upload = null;

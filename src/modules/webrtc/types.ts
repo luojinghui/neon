@@ -1,5 +1,6 @@
 export type CallMode = 'audio' | 'video';
 export interface CallParticipant {
+  recovering?: boolean;
   peerId: string;
   userId: string;
   name: string;
@@ -38,6 +39,7 @@ export interface CallSignal {
 }
 // No React, Socket.IO or chat-store dependency in the WebRTC engine.
 export interface CallTransport {
+  record?(event: string, reason?: string): void;
   request<T>(event: string, payload: unknown): Promise<T>;
   onState(listener: (snapshot: CallSnapshot) => void): () => void;
   onSignal(listener: (signal: CallSignal) => void): () => void;

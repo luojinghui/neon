@@ -8,6 +8,7 @@ interface PeerOptions {
   polite: boolean;
   send: (signal: Pick<CallSignal, 'description' | 'candidate' | 'screenStreamId'>) => Promise<void>;
   onChange: (view: PeerView) => void;
+  record?: (event: string, reason?: string) => void;
   onError: (error: unknown) => void;
 }
 
@@ -27,6 +28,7 @@ export class CallPeer {
   private signals: Promise<void> = Promise.resolve();
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private retries = 0;
+  private paused = false;
   private videoSize = { width: 1280, height: 720 };
 
   constructor(private readonly options: PeerOptions) {
@@ -54,7 +56,9 @@ export class CallPeer {
       } catch (error) { this.report(error); }
       finally { this.makingOffer = false; }
     };
+    pc.oniceconnectionstatechange = () => options.record?.('ice', pc.iceConnectionState);
     pc.onconnectionstatechange = () => {
+      options.record?.('peer', pc.connectionState);
       this.publish();
       if (pc.connectionState === 'connected') { clearTimeout(this.watchdog); this.retries = 0; }
       else if (pc.connectionState === 'failed') this.recover();
@@ -76,7 +80,7 @@ export class CallPeer {
   }
 
   private recover(): void {
-    if (this.closed || this.connection.connectionState === 'connected') return;
+    if (this.closed || this.paused || this.connection.connectionState === 'connected') return;
     if (this.retries++ === 0) {
       this.connection.restartIce();
       this.armWatchdog(20000);
@@ -125,8 +129,26 @@ export class CallPeer {
     await this.connection.addIceCandidate(candidate);
   }
 
+  setPaused(paused: boolean, stream: MediaStream, screen: MediaStream | null): void {
+    if (this.closed || paused === this.paused) return;
+    this.paused = paused;
+    clearTimeout(this.watchdog);
+    const tracks = { audio: stream.getAudioTracks()[0], video: stream.getVideoTracks()[0], screen: screen?.getVideoTracks()[0] };
+    for (const kind of ['audio', 'video', 'screen'] as const) {
+      const track = tracks[kind];
+      void this.replace(kind, track?.readyState === 'live' ? track : null).catch(error => {
+        if (paused) this.close();
+        this.report(error);
+      });
+    }
+    if (!paused && this.connection.connectionState !== 'connected') {
+      this.retries = 0;
+      this.armWatchdog(1000);
+    }
+  }
+
   async replace(kind: 'audio' | 'video' | 'screen', track: MediaStreamTrack | null): Promise<void> {
-    if (!this.closed) await this.senders[kind].replaceTrack(track);
+    if (!this.closed) await this.senders[kind].replaceTrack(this.paused ? null : track);
   }
 
   /** 按当前画面尺寸刷新同一 sender 上 180/360/720 三层的缩放，不新增发送器。 */
@@ -169,6 +191,7 @@ export class CallPeer {
   close(): void {
     this.closed = true;
     clearTimeout(this.watchdog);
+    this.connection.oniceconnectionstatechange = null;
     this.connection.onicecandidate = null;
     this.connection.ontrack = null;
     this.connection.onnegotiationneeded = null;

@@ -46,6 +46,23 @@ export class SoulChat {
   private pokeTimer = 0;
   private liveList = false;
   private joinRequest = 0;
+  private awaitingHandshake = false;
+  private recovering = false;
+  private readonly observers = new Set<(online: boolean, activity?: string) => void>();
+
+  public record(event: string, reason?: string) {
+    this.transport.record(event, reason);
+  }
+
+  public onRecovery(listener: (online: boolean, activity?: string) => void) {
+    this.observers.add(listener);
+    return () => { this.observers.delete(listener); };
+  }
+
+  private recovery(online: boolean, activity?: string) {
+    this.recovering = !online;
+    for (const listener of this.observers) listener(online, activity);
+  }
   private refreshTimer?: ReturnType<typeof setTimeout>;
 
   private async hydrateRoomsFromCache(owner: string, session: number): Promise<void> {
@@ -101,20 +118,24 @@ export class SoulChat {
       if (session !== this.sessionId) return;
       if (user.uuid !== owner) throw new Error('身份已变更，请刷新页面');
       this.user = user;
-      await this.transport.connect(user);
-      if (session !== this.sessionId) return;
+      this.awaitingHandshake = true;
+      const pending = this.transport.connect(user);
       this.bindCommonEvents();
+      if (mode === 'room') this.bindRoomEvents();
+      await pending;
+      if (session !== this.sessionId) return;
+      this.awaitingHandshake = false;
       store.setConnectionState('connected');
       if (mode === 'list') {
         await this.loadRooms();
       } else {
-        this.bindRoomEvents();
         const joining = this.joinRoom(roomId);
         if (!this.liveList) void this.loadRooms(true);
         await joining;
       }
     } catch (error) {
       if (session !== this.sessionId) return;
+      this.awaitingHandshake = false;
       if (!this.transport.connected) store.setConnectionState('error');
       if (mode === 'room') this.handleJoinError(error);
       else store.setRoomsState(useSoulStore.getState().roomsState === 'ready' ? 'ready' : 'error', this.getErrorMessage(error));
@@ -137,6 +158,8 @@ export class SoulChat {
     this.joinRequest++;
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
     if (this.mode === 'room' && this.transport.connected) void this.transport.leaveRoom().catch(() => undefined);
+    this.transport.forgetRoom();
+    this.awaitingHandshake = this.recovering = false;
     this.mode = null;
     this.roomId = '';
     this.roomPassword = '';
@@ -505,14 +528,15 @@ export class SoulChat {
 
   public async loadMoreHistory(): Promise<void> {
     const store = useSoulStore.getState();
-    if (!this.roomId || store.accessState !== 'granted' || !store.hasMoreHistory || store.isLoadingHistory) return;
+    if (!this.roomId || store.connectionState !== 'connected' || store.accessState !== 'granted' || !store.hasMoreHistory || store.isLoadingHistory) return;
     const roomId = this.roomId;
     const sessionId = this.sessionId;
     store.setIsLoadingHistory(true);
 
     try {
+      const request = this.joinRequest;
       const page = await this.transport.getHistory(roomId, store.historyBefore);
-      if (sessionId !== this.sessionId || roomId !== this.roomId || useSoulStore.getState().accessState !== 'granted') return;
+      if (request !== this.joinRequest || sessionId !== this.sessionId || roomId !== this.roomId || useSoulStore.getState().accessState !== 'granted') return;
       const messages = this.toClientMessages(page.messages);
       store.mergeMessages(messages);
       store.setHistoryState(page.before, page.hasMore);
@@ -591,15 +615,23 @@ export class SoulChat {
 
   private bindCommonEvents(): void {
     this.unsubscribers.push(
-      this.transport.onConnectionChange((connected) => {
-        useSoulStore.getState().setConnectionState(connected ? 'connected' : 'disconnected');
+      this.transport.onConnectionChange((connected, reason) => {
+        if (this.awaitingHandshake && connected) return;
+        const store = useSoulStore.getState();
+        store.setConnectionState(connected ? (this.mode === 'room' ? 'connecting' : 'connected') : 'disconnected');
         if (!connected) {
           this.liveList = false;
           this.roomsRequest++;
           this.joinRequest++;
-          const store = useSoulStore.getState();
-          if (store.accessState === 'granted') store.setAccessState('joining');
-          store.setMessages([]);
+          if (reason === 'io server disconnect' || reason === 'io client disconnect') {
+            this.recovering = false;
+            this.transport.forgetRoom();
+            store.setMessages([]);
+            if (reason === 'io server disconnect') {
+              store.setAccessState('error', '身份已失效，请刷新页面');
+              store.setConnectionState('error');
+            } else if (store.accessState === 'granted') store.setAccessState('joining');
+          } else if (store.accessState === 'granted') this.recovery(false);
           return;
         }
         if (this.mode) void this.loadRooms(true);
@@ -688,21 +720,46 @@ export class SoulChat {
   private async joinRoom(roomId: string, confirm = false): Promise<void> {
     if (!this.user) return;
     const request = ++this.joinRequest;
-    const result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken, confirm).catch(error => {
-      if (request === this.joinRequest) throw error;
-    });
+    let result;
+    for (let attempt = 0; request === this.joinRequest; attempt++) {
+      try {
+        result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken, confirm);
+        break;
+      } catch (error) {
+        if (request !== this.joinRequest) return;
+        if (!(error instanceof SocketChatError) || error.code !== 'ACK_TIMEOUT' || attempt >= 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt + Math.random() * 250));
+      }
+    }
     if (!result || request !== this.joinRequest || this.mode !== 'room' || this.roomId !== roomId) return;
     this.roomPassword = '';
     const store = useSoulStore.getState();
+    const oldest = this.recovering ? store.historyBefore : null;
+    this.transport.confirmRoom(result);
+    store.setConnectionState('connected');
     store.setRoom(result.room);
     store.setMessages(this.toClientMessages(result.messages));
     store.setHistoryState(result.before, result.hasMore);
     store.setAccessState('granted');
+    if (this.recovering) this.recovery(true, result.activity);
+    if (oldest && result.hasMore && result.before && result.before > oldest) {
+      void this.restoreHistory(request, oldest);
+    }
     if (this.inviteToken) {
       this.inviteToken = '';
       window.history.replaceState(window.history.state, '', `/soul/${encodeURIComponent(roomId)}`);
     }
     this.cacheMessages();
+  }
+
+  private async restoreHistory(request: number, oldest: number) {
+    // Re-fetch the displayed range so deleted messages cannot reappear.
+    while (request === this.joinRequest) {
+      const { historyBefore, hasMoreHistory } = useSoulStore.getState();
+      if (!historyBefore || historyBefore <= oldest || !hasMoreHistory) break;
+      await this.loadMoreHistory();
+      if (historyBefore === useSoulStore.getState().historyBefore) break;
+    }
   }
 
   private async rejoinRoom(): Promise<void> {
@@ -796,6 +853,9 @@ export class SoulChat {
 
   private handleJoinError(error: unknown): void {
     const store = useSoulStore.getState();
+    if (this.transport.connected) store.setConnectionState('connected');
+    this.recovering = false;
+    this.transport.forgetRoom();
     store.setMessages([]);
     if (error instanceof SocketChatError) this.removeRoomCache(this.roomId);
     const message = this.getErrorMessage(error);

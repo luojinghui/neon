@@ -7,6 +7,7 @@ const digest = async (buffer: ArrayBuffer) =>
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 interface Events {
+  record: (state: string) => void;
   signal: (s: Signal) => void;
   progress: (n: number) => void;
   received: (files: File[]) => void;
@@ -38,6 +39,7 @@ export class TogetherPeer {
       if (e.track.kind === 'audio') events.voice(new MediaStream([e.track]));
     };
     pc.onconnectionstatechange = () => {
+      events.record(pc.connectionState);
       if (pc.connectionState === 'failed') this.fail(new Error('连接失败，请检查网络和中继配置'));
       if (pc.connectionState === 'connected') {
         clearTimeout(this.timeout);
@@ -49,6 +51,7 @@ export class TogetherPeer {
     if (session.host) {
       const ch = (this.channel = pc.createDataChannel('together', { ordered: true }));
       ch.onopen = () => {
+        events.record('channel_open');
         if (session.files.length) void this.send(ch, files).catch((e) => this.fail(e));
       };
       ch.onclose = () => this.channelClosed();
@@ -103,6 +106,17 @@ export class TogetherPeer {
       })
       .catch((e) => this.fail(e));
   }
+  get needsRepair() {
+    return this.closed || this.pc.connectionState === 'failed' || this.channel?.readyState !== 'open';
+  }
+  private paused = false;
+  private continueTransfer?: () => void;
+  private cancelAck?: () => void;
+  suspend(paused: boolean) {
+    this.paused = paused;
+    if (!paused) this.continueTransfer?.();
+    if (this.mic) this.mic.enabled = !paused;
+  }
   async microphone(on: boolean) {
     const sender = this.pc.getTransceivers()[0]?.sender;
     if (!on) {
@@ -120,6 +134,7 @@ export class TogetherPeer {
     try {
       await sender.replaceTrack(track);
       this.mic = track;
+      track.enabled = !this.paused;
     } catch (e) {
       track.stop();
       throw e;
@@ -132,11 +147,15 @@ export class TogetherPeer {
       for (let start = 0; start < file.size; start += block) {
         const buffer = await file.slice(start, start + block).arrayBuffer();
         const checksum = await digest(buffer);
+        if (this.paused && !this.closed) await new Promise<void>(resolve => { this.continueTransfer = resolve; });
+        this.continueTransfer = undefined;
         if (this.closed) return;
         for (let n = 0; n < buffer.byteLength; n += chunk) ch.send(buffer.slice(n, n + chunk));
         await new Promise<void>((resolve, reject) => {
           const timeout = setTimeout(() => reject(new Error('接收确认超时，请重新邀请')), 90000);
+          this.cancelAck = () => { clearTimeout(timeout); reject(new Error('传输已取消')); };
           ch.onmessage = (e) => {
+            this.cancelAck = undefined;
             clearTimeout(timeout);
             ch.onmessage = null;
             if (e.data === checksum) resolve();
@@ -200,6 +219,7 @@ export class TogetherPeer {
     };
   }
   private channelClosed() {
+    this.events.record('channel_closed');
     if (!this.closed) this.fail(new Error('连接已关闭，可重新邀请'));
   }
   private fail(e: unknown) {
@@ -212,6 +232,8 @@ export class TogetherPeer {
     this.closed = true;
     clearTimeout(this.timeout);
     clearInterval(this.routeTimer);
+    this.cancelAck?.();
+    this.continueTransfer?.();
     this.mic?.stop();
     this.channel?.close();
     this.pc.close();

@@ -55,6 +55,46 @@ class TogetherSessions {
     this.bySocket = new Map();
     this.busy = new Set();
   }
+  suspend(socket) {
+    const s = this.bySocket.get(socket.id);
+    if (!s?.started || this.env.SOUL_TOGETHER_RECOVERY === 'off' || !s.peers.every(p => p.data.token)) {
+      this.leave(socket);
+      return false;
+    }
+    s.offline.add(socket.id);
+    if (s.playing) {
+      s.position += Math.max(0, Date.now() - s.anchor) / 1000;
+      s.playing = false;
+      s.resumePlaying = true;
+    }
+    for (const peer of s.peers) if (!s.offline.has(peer.id)) {
+      peer.emit('together:event', { kind: 'waiting', roomId: s.roomId, id: s.id });
+    }
+    return true;
+  }
+
+  resume(old, socket) {
+    const s = this.bySocket.get(old.id);
+    if (!s?.offline.delete(old.id)) return;
+    this.bySocket.delete(old.id);
+    s.peers[s.peers.indexOf(old)] = socket;
+    this.bySocket.set(socket.id, s);
+    if (s.ready.delete(old.id)) s.ready.add(socket.id);
+    if (s.offline.size) {
+      socket.emit('together:event', { kind: 'waiting', roomId: s.roomId, id: s.id });
+      return;
+    }
+    s.playing = !!s.resumePlaying;
+    s.resumePlaying = false;
+    const now = Date.now();
+    s.anchor = now + 350;
+    for (const peer of s.peers) peer.emit('together:event', {
+      kind: 'resumed', roomId: s.roomId, id: s.id, now, queue: s.queue, index: s.index,
+      epoch: s.epoch, ready: s.ready.size, marks: s.markList, strokes: s.lines,
+      playback: { playing: s.playing, time: s.anchor, at: s.position }
+    });
+  }
+
   leave(socket, reason = '对方已退出') {
     const session = this.bySocket.get(socket.id);
     if (!session) return;
@@ -134,7 +174,7 @@ class TogetherSessions {
       ready: new Set(),
       playing: false,
       strokes: 0,
-      marks: 0
+      marks: 0, offline: new Set(), position: 0, anchor: 0, lines: [], markList: []
     };
     session.timer = setTimeout(() => this.leave(guest, '邀请已过期'), 120000);
     session.timer.unref();
@@ -159,6 +199,7 @@ class TogetherSessions {
     const host = socket === s.peers[0],
       peer = s.peers[host ? 1 : 0];
     if (p.op === 'leave') return this.leave(socket, s.started ? '对方结束了活动' : '邀请已取消或被婉拒');
+    check(!s.offline.size, '等待对方重新连接');
     this.joined(peer, p.roomId);
     const emit = (kind, body = {}, targets = s.peers) => {
       for (const to of targets) to.emit('together:event', { kind, id: s.id, roomId: s.roomId, ...body });
@@ -184,6 +225,11 @@ class TogetherSessions {
     switch (p.op) {
       case 'clock':
         return;
+      case 'repair': {
+        if (s.lastRepair && Date.now() - s.lastRepair < 5000) return;
+        s.lastRepair = Date.now();
+        return emit('repair', { config: getIceConfiguration(this.env) });
+      }
       case 'signal':
         return emit('signal', { signal: validSignal(p.signal, host) }, [peer]);
       case 'ready':
@@ -193,7 +239,8 @@ class TogetherSessions {
         if (s.ready.size === 2 && s.autoplay) {
           s.autoplay = false;
           s.playing = true;
-          emit('playback', { at: 0, playing: true, time: Date.now() + 350 });
+          s.position = 0; s.anchor = Date.now() + 350;
+          emit('playback', { at: 0, playing: true, time: s.anchor });
         }
         return;
       case 'enqueue': {
@@ -208,6 +255,7 @@ class TogetherSessions {
         check(p.epoch === s.epoch && (s.ready.size === 2 || s.mode === 'online'));
         const position = p.at === undefined ? 0 : at();
         s.index = index();
+        s.position = position;
         s.playing = false;
         s.autoplay = s.mode === 'online' && p.autoplay === true;
         if (s.mode === 'online') s.ready.clear();
@@ -223,13 +271,16 @@ class TogetherSessions {
         check(s.mode !== 'album' && typeof p.playing === 'boolean');
         const time = at();
         s.playing = p.playing;
-        return emit('playback', { at: time, playing: s.playing, time: Date.now() + (s.playing ? 350 : 0) });
+        s.position = time;
+        s.anchor = Date.now() + (s.playing ? 350 : 0);
+        return emit('playback', { at: time, playing: s.playing, time: s.anchor });
       }
       case 'mark': {
         const time = at();
         check(s.marks < 100, '本次标记已满');
         s.marks++;
-        return emit('mark', { index: s.index, at: time, author: host ? 0 : 1 });
+        s.markList.push({ index: s.index, at: time, author: host ? 0 : 1 });
+        return emit('mark', s.markList.at(-1));
       }
       case 'stroke': {
         check((s.mode === 'album' || s.mode === 'video') && !s.playing, '暂停后可以画线');
@@ -243,11 +294,17 @@ class TogetherSessions {
         );
         check(s.strokes < 300, '本次画线已满');
         s.strokes++;
-        return emit('stroke', { points: p.points, index: s.index, at: time, author: host ? 0 : 1 });
+        s.lines.push({ points: p.points, index: s.index, at: time, author: host ? 0 : 1 });
+        return emit('stroke', s.lines.at(-1));
       }
       case 'undo':
-      case 'clear':
-        return emit(p.op, { index: s.index, at: at(), author: host ? 0 : 1 });
+      case 'clear': {
+        const action = { index: s.index, at: at(), author: host ? 0 : 1 };
+        const matches = s.lines.filter(line => line.index === s.index && Math.abs(line.at - action.at) < 0.5);
+        const removed = p.op === 'clear' ? matches : matches.filter(line => line.author === action.author).slice(-1);
+        s.lines = s.lines.filter(line => !removed.includes(line));
+        return emit(p.op, action);
+      }
       default:
         throw new Error('不支持的操作');
     }

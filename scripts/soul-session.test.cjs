@@ -221,3 +221,32 @@ test('a public room becoming private hides the preview before the join response'
   assert.equal(store.getState().accessState, 'application-required');
   core.destroy();
 });
+
+test('late success after connect_error joins once, an interrupted chat retains its draft and history', async () => {
+  const { core, socket, lists, joins } = session('retry');
+  socket.connect = () => {};
+  const init = core.initRoom('r');
+  await tick();
+  socket.emit('connect_error', new Error('offline'));
+  await init;
+  socket.connected = true;
+  socket.emit('connect');
+  assert.equal(joins.length, 1);
+  lists.shift()({ ok: true, data: [room('r')] });
+  joins.shift().resolve('first');
+  await tick();
+  store.getState().setInputText('keep draft');
+  socket.disconnect();
+  assert.equal(store.getState().accessState, 'granted');
+  assert.equal(store.getState().messages[0].id, 'first');
+  assert.equal(store.getState().connectionState, 'disconnected');
+  socket.connected = true;
+  socket.emit('connect');
+  assert.equal(joins.length, 1);
+  lists.shift()({ ok: true, data: [room('r')] });
+  joins.shift().resolve('updated');
+  await tick();
+  assert.equal(store.getState().inputText, 'keep draft');
+  assert.equal(store.getState().messages[0].id, 'updated');
+  core.destroy();
+});

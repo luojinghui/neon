@@ -52,6 +52,7 @@ async function fixture(t, waitingTimeout) {
         getByUserId: (userId) => profiles.find((profile) => profile.userId === userId),
         getByPublicKey: (key) => profiles.find((profile) => profile.publicKey === key)
       } };
+      if (name === '../chat/roomRecovery') return require('../chat/roomRecovery');
       if (name === '../together/sessions') return require('../together/sessions');
       if (name === '../webrtc/callSignaling') return { CallSignaling: class extends CallSignaling { constructor(options) { super({ ...options, waitingTimeout, env: {} }); } } };
       throw new Error(`Unexpected dependency ${name}`);
@@ -218,4 +219,41 @@ test('TURN credentials are temporary, signed server-side and fail closed on inva
   assert.throws(() => getIceConfiguration({ WEBRTC_TURN_URLS: 'turn:relay.example:3478' }), /尚未配置/);
   assert.throws(() => getIceConfiguration({ WEBRTC_RELAY_ONLY: 'true' }), /尚未配置/);
   assert.throws(() => getIceConfiguration({ WEBRTC_STUN_URLS: 'https://invalid' }), /配置无效/);
+});
+
+test('recovery expires once, never restores a revoked seat and ignores old timers', t => {
+  const { RoomRecovery } = require('../chat/roomRecovery');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const ended = [], resumed = [];
+  const calls = {
+    suspend: () => true, leave: s => ended.push(s.id),
+    resume: (_, s) => resumed.push(s.id)
+  };
+  const activities = { bySocket: new Map(), suspend: () => false, leave() {}, resume() {} };
+  const recovery = new RoomRecovery(calls, activities);
+  const member = id => ({ id, data: { roomId, user: { id: 'a' }, token: id, peerId: id } });
+  const reconnect = (id, resume, options) => {
+    const s = member(id);
+    delete s.data.peerId;
+    recovery.open(s, { recovery: true, resume, ...options }, true);
+    return s;
+  };
+  assert.equal(recovery.suspend(member('logout'), {}, 'client namespace disconnect'), false);
+  recovery.suspend(member('expired'), {}, 'ping timeout');
+  t.mock.timers.tick(29999);
+  assert.deepEqual(ended, []);
+  t.mock.timers.tick(1);
+  reconnect('late', 'expired');
+  recovery.suspend(member('revoked'), {}, 'transport error');
+  recovery.evict(roomId);
+  reconnect('forbidden', 'revoked');
+  recovery.suspend(member('left'), {}, 'transport close');
+  reconnect('cancelled', 'left', { dropCall: true });
+  recovery.suspend(member('first'), {}, 'transport close');
+  const next = reconnect('back', 'first');
+  t.mock.timers.tick(30000);
+  assert.equal(next.data.peerId, 'first');
+  assert.deepEqual(ended, ['expired', 'revoked', 'left']);
+  assert.deepEqual(resumed, ['back']);
+  assert.equal(recovery.pending.size, 0);
 });

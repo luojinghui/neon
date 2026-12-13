@@ -40,6 +40,96 @@ export class SocketChatTransport {
   private socket: Socket | null = null;
   private unsubscribeAdminSession: Unsubscribe | null = null;
 
+  private credential?: string;
+  private activeRoom?: string;
+  private blocked = false;
+  private trace?: string;
+  private dropCall = false;
+  private dropActivity = false;
+  private cleanupDiagnostics?: Unsubscribe;
+  private readonly events: object[] = [];
+  private generation = 0;
+
+  public record(event: string, reason?: string | number) {
+    this.events.push({ time: Date.now(), trace: this.trace, generation: this.generation, event, reason });
+    if (this.events.length > 200) this.events.shift();
+  }
+
+  private monitor(socket: Socket) {
+    if (typeof document === 'undefined') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const diagnostics = Object.assign(window, { exportSoulLog: () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(this.events)], { type: 'application/json' }));
+      link.download = 'soul-connection.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } });
+    const attempt = (n: number) => this.record('reconnect_attempt', n);
+    const failed = () => this.record('reconnect_error');
+    const done = (n: number) => this.record('reconnect', n);
+    const error = () => this.record('connect_error');
+    const connect = () => { this.generation++; this.record('connect'); };
+    const disconnect = (reason: string) => {
+      this.record('disconnect', reason);
+      if (reason === 'io server disconnect') {
+        this.blocked = true;
+        this.forgetRoom();
+      }
+    };
+    socket.on('connect', connect).on('connect_error', error).on('disconnect', disconnect);
+    socket.io.on('reconnect_attempt', attempt).on('reconnect_error', failed).on('reconnect', done);
+    let probing = false;
+    let last = 0;
+    const check = async (event: Event) => {
+      this.record(event.type, event.type === 'pageshow' ? Number((event as PageTransitionEvent).persisted) : document.visibilityState);
+      if (document.hidden || event.type === 'offline' || event.type === 'freeze' ||
+          !socket.connected || probing || Date.now() - last < 1500) return;
+      const epoch = this.generation;
+      probing = true;
+      last = Date.now();
+      try {
+        for (let i = 0; i < 2; i++) {
+          try {
+            const room = this.activeRoom;
+            const actual = await this.emitWithAck<string | null>('room:probe');
+            if (!room || room !== this.activeRoom || actual === room || epoch !== this.generation) return;
+            this.record('room_mismatch');
+          }
+          catch {
+            if (signal.aborted || !socket.connected || document.hidden || epoch !== this.generation) return;
+            this.record('probe_timeout', i + 1);
+          }
+        }
+        // Closing only Engine.IO preserves Socket.IO's built-in retry/backoff.
+        socket.io.engine.close();
+      } finally { probing = false; }
+    };
+    for (const name of ['visibilitychange', 'freeze', 'resume']) document.addEventListener(name, check, { signal });
+    for (const name of ['online', 'offline', 'pageshow']) window.addEventListener(name, check, { signal });
+    this.cleanupDiagnostics = () => {
+      controller.abort();
+      socket.off('connect', connect).off('connect_error', error).off('disconnect', disconnect);
+      socket.io.off('reconnect_attempt', attempt).off('reconnect_error', failed).off('reconnect', done);
+      Reflect.deleteProperty(diagnostics, 'exportSoulLog');
+    };
+  }
+
+  public forgetRoom() {
+    this.credential = this.activeRoom = undefined;
+    this.dropCall = this.dropActivity = false;
+  }
+
+  public confirmRoom(result: JoinRoomResult) {
+    this.activeRoom = result.room.id;
+    this.credential = result.resume;
+    this.trace = result.trace;
+    if (result.resume) this.socket?.emit('room:confirmed', result.resume);
+    this.dropCall = this.dropActivity = false;
+    this.record('room_ready');
+  }
+
   private connecting: Promise<void> | null = null;
 
   public get connected(): boolean {
@@ -50,6 +140,7 @@ export class SocketChatTransport {
     if (this.socket && (this.socket.auth as { user: ChatUser }).user.uuid !== user.uuid) {
       return Promise.reject(new Error('身份已变更，请刷新页面'));
     }
+    if (this.blocked) return Promise.reject(new Error('身份已失效，请刷新页面'));
     if (this.connected) return Promise.resolve();
     if (this.connecting) return this.connecting;
     const pending = this.open(user).finally(() => {
@@ -62,8 +153,12 @@ export class SocketChatTransport {
   private open(user: ChatUser): Promise<void> {
     if (!this.socket) {
       this.socket = io({ path: '/im', autoConnect: false, transports: ['websocket', 'polling'], auth: { user } });
+      this.monitor(this.socket);
       this.unsubscribeAdminSession = subscribeAdminSessionChanges(() => {
         // A new handshake reads the latest HttpOnly admin cookie after login/logout.
+        this.blocked = false;
+        this.forgetRoom();
+        this.record('identity_refresh');
         this.socket?.disconnect().connect();
       });
     } else {
@@ -92,15 +187,18 @@ export class SocketChatTransport {
 
       socket.once('connect', handleConnect);
       socket.once('connect_error', handleError);
-      socket.connect();
+      if (!socket.active) socket.connect();
     });
   }
 
   public disconnect(): void {
     this.connecting = null;
+    this.blocked = false;
     this.unsubscribeAdminSession?.();
     this.unsubscribeAdminSession = null;
     this.socket?.disconnect();
+    this.cleanupDiagnostics?.();
+    this.forgetRoom();
     this.socket = null;
   }
 
@@ -119,6 +217,7 @@ export class SocketChatTransport {
       return () => { socket.off(event, listener); };
     };
     return {
+      record: (event, reason) => this.record(event, reason),
       request: async <T>(event: string, payload: unknown) => this.emitWithAck<T>(event, payload),
       onState: (listener) => listen('call:state', listener),
       onSignal: (listener) => listen('call:signal', listener),
@@ -155,7 +254,10 @@ export class SocketChatTransport {
   }
 
   public joinRoom(roomId: string, password = '', inviteToken = '', confirm = false): Promise<JoinRoomResult> {
-    return this.emitWithAck<JoinRoomResult>(confirm ? 'room:join' : 'room:open', { roomId, password, inviteToken });
+    return this.emitWithAck<JoinRoomResult>(confirm ? 'room:join' : 'room:open', {
+      roomId, password, inviteToken, recovery: true, resume: this.credential,
+      dropCall: this.dropCall, dropActivity: this.dropActivity
+    });
   }
 
   public requestRoomAccess(roomId: string, note = ''): Promise<{ access: RoomAccessSummary }> {
@@ -312,10 +414,10 @@ export class SocketChatTransport {
     return () => socket.off('room:access:requested', listener);
   }
 
-  public onConnectionChange(listener: (connected: boolean) => void): Unsubscribe {
+  public onConnectionChange(listener: (connected: boolean, reason?: string) => void): Unsubscribe {
     const socket = this.requireSocket();
     const onConnect = () => listener(true);
-    const onDisconnect = () => listener(false);
+    const onDisconnect = (reason: string) => listener(false, reason);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     return () => {
@@ -332,10 +434,16 @@ export class SocketChatTransport {
 
   public async emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
     const socket = this.requireSocket();
+    const op = (payload as { op?: string } | undefined)?.op;
+    if (event === 'call:leave' || (event === 'together' && op === 'leave') || event === 'room:leave') {
+      this.record(event, op);
+      if (!socket.connected && event === 'call:leave') this.dropCall = true;
+      if (!socket.connected && event === 'together') this.dropActivity = true;
+    }
     if (!socket.connected) throw new Error('聊天服务未连接');
 
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error('请求超时，请重试')), 8000);
+      const timer = window.setTimeout(() => reject(new SocketChatError('请求超时，请重试', 'ACK_TIMEOUT')), 8000);
       const ack = (response: Ack<T>) => {
         window.clearTimeout(timer);
         if (response?.ok) resolve(response.data);

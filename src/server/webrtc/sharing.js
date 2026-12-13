@@ -85,7 +85,7 @@ class CallSharing {
   emit(io, call, action) {
     call.shareRevision = (call.shareRevision || 0) + 1;
     const state = action ? { roomId: call.roomId, callId: call.id, revision: call.shareRevision, shareId: call.presentation.id, action } : this.snapshot(call);
-    for (const peerId of call.members.keys()) io.to(peerId).emit('call:sharing', state);
+    for (const member of call.members.values()) if (member.socketId) io.to(member.socketId).emit('call:sharing', state);
     return this.snapshot(call);
   }
   clearResource(call) {
@@ -104,7 +104,7 @@ class CallSharing {
     if (!call.presentation || call.presentation.id !== payload.shareId) invalid('共享已结束，请重新打开');
     return call;
   }
-  owner(socket, call) { if (call.presentation.ownerId !== socket.id) invalid('只有共享者可以操作演示'); }
+  owner(socket, call) { if (call.presentation.ownerId !== this.calls.peerId(socket)) invalid('只有共享者可以操作演示'); }
 
   bind(socket, io) {
     const listen = (event, action) => socket.on(event, (payload, ack) => {
@@ -123,7 +123,7 @@ class CallSharing {
       if (call.presentation) invalid('请先结束当前共享');
       const file = payload.kind === 'resource' ? fileInfo(payload.file) : undefined;
       if (file && ['ppt', 'pptx'].includes(file.extension) && !this.office) invalid('服务器尚未启用 PPT 转换，请先导出为 PDF 后共享');
-      call.presentation = { id: randomUUID(), kind: payload.kind, ownerId: socket.id, ...(file ? { file, ready: false } : {}), page: 1, scroll: 0, epoch: 0, items: [] };
+      call.presentation = { id: randomUUID(), kind: payload.kind, ownerId: this.calls.peerId(socket), ...(file ? { file, ready: false } : {}), page: 1, scroll: 0, epoch: 0, items: [] };
       return this.emit(io, call);
     });
     listen('share:stop', payload => {
@@ -145,16 +145,16 @@ class CallSharing {
       let action;
       if (payload.action === 'clear') { board.items = []; board.epoch++; action = { type: 'clear', epoch: board.epoch }; }
       else if (payload.action === 'undo') {
-        const item = [...board.items].reverse().find(item => item.authorId === socket.id);
+        const item = [...board.items].reverse().find(item => item.authorId === this.calls.peerId(socket));
         if (!item) return null;
         board.items = board.items.filter(entry => entry.id !== item.id); action = { type: 'remove', id: item.id };
       } else if (payload.action === 'put') {
         const value = payload.item;
         if (!value || !idValid(value.id) || !/^#[\da-f]{6}$/i.test(value.color || '')) invalid('无效的画笔');
         const index = board.items.findIndex(item => item.id === value.id);
-        if (index >= 0 && board.items[index].authorId !== socket.id) invalid('不能修改其他人的笔迹');
+        if (index >= 0 && board.items[index].authorId !== this.calls.peerId(socket)) invalid('不能修改其他人的笔迹');
         if (index < 0 && board.items.length >= 400) invalid('画板已满，请撤销或清空后继续');
-        let item = { id: value.id, authorId: socket.id, color: value.color, kind: value.kind };
+        let item = { id: value.id, authorId: this.calls.peerId(socket), color: value.color, kind: value.kind };
         if (value.kind === 'stroke') {
           if (!finite(value.width, 1, 16) || !Array.isArray(value.points) || value.points.length < 1 || value.points.length > 512 || value.points.some(p => !Array.isArray(p) || p.length !== 2 || !boardCoordinate(p[0]) || !boardCoordinate(p[1]))) invalid('无效的笔迹');
           const points = board.items.reduce((sum, item) => sum + (item.id !== value.id ? item.points?.length || 0 : 0), 0);
@@ -182,7 +182,7 @@ class CallSharing {
         if (!token || !/^[a-f0-9]{64}$/.test(token)) invalid('请重新加入通话');
         const call = [...this.calls.calls.values()].find(entry => entry.id === req.params.callId);
         const peerId = call && [...call.members].find(([, member]) => member.shareToken === token)?.[0];
-        const socket = peerId && io.sockets.sockets.get(peerId);
+        const socket = peerId && io.sockets.sockets.get(call.members.get(peerId)?.socketId);
         if (!socket) invalid('通话已结束');
         this.calls.member(socket, { roomId: call.roomId, callId: call.id });
         if (call.presentation?.id !== req.params.shareId) invalid('共享已结束');

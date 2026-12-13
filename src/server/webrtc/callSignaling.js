@@ -37,6 +37,10 @@ class CallSignaling {
     this.sharing = new CallSharing(this, env);
   }
 
+  peerId(socket) {
+    return socket.data.peerId || socket.id;
+  }
+
   snapshot(roomId, reason) {
     const call = this.calls.get(roomId);
     return {
@@ -67,12 +71,35 @@ class CallSignaling {
     call.timer.unref?.();
   }
 
+  suspend(socket, io) {
+    const call = this.calls.get(socket.data.roomId);
+    const member = call?.members.get(socket.data.peerId);
+    if (!member || member.socketId !== socket.id || this.env.SOUL_CALL_RECOVERY === 'off') {
+      this.leave(socket, io);
+      return false;
+    }
+    member.socketId = null;
+    member.participant.recovering = true;
+    if (call.presentation?.kind === 'screen' || (call.presentation?.kind === 'resource' && !call.presentation.ready)) this.sharing.leave(io, call, socket.data.peerId);
+    this.broadcast(io, call.roomId);
+    return true;
+  }
+
+  resume(old, socket, io) {
+    const call = this.calls.get(old.data.roomId);
+    const member = call?.members.get(old.data.peerId);
+    if (!member?.participant.recovering || member.userId !== socket.data.user.id) return;
+    member.socketId = socket.id;
+    delete member.participant.recovering;
+    this.broadcast(io, call.roomId);
+  }
+
   leave(socket, io, reason = 'left') {
     const call = this.calls.get(socket.data.roomId);
-    const member = call?.members.get(socket.id);
+    const member = call?.members.get(this.peerId(socket));
     if (!member) return;
-    call.members.delete(socket.id);
-    this.sharing.leave(io, call, socket.id);
+    call.members.delete(this.peerId(socket));
+    this.sharing.leave(io, call, this.peerId(socket));
     this.users.delete(member.userId);
     clearTimeout(call.timer);
     // A removed member also receives the state before its room membership is removed.
@@ -84,7 +111,7 @@ class CallSignaling {
   member(socket, payload) {
     this.requireJoinedRoom(socket, payload?.roomId);
     const call = this.calls.get(payload.roomId);
-    if (!call || call.id !== payload.callId || !call.members.has(socket.id)) fail('通话已结束，请重新加入', 'CALL_ENDED');
+    if (!call || call.id !== payload.callId || call.members.get(this.peerId(socket))?.socketId !== socket.id) fail('通话已结束，请重新加入', 'CALL_ENDED');
     return call;
   }
 
@@ -114,7 +141,7 @@ class CallSignaling {
       if (typeof payload.cameraEnabled !== 'boolean' || typeof payload.microphoneEnabled !== 'boolean') fail('设备状态无效');
       let call = this.calls.get(payload.roomId);
       if (payload.callId && call?.id !== payload.callId) fail('通话已结束，请重新发起', 'CALL_ENDED');
-      const existing = call?.members.get(socket.id);
+      const existing = call?.members.get(this.peerId(socket));
       if (existing && existing.attemptId !== payload.attemptId) fail('请先结束当前通话', 'CALL_BUSY');
       if (this.users.has(user.id) && !existing) fail('你已在另一窗口通话，请先挂断', 'CALL_BUSY');
       if (!existing && call?.members.size >= MAX_PARTICIPANTS) fail('通话已满，最多支持 4 人', 'CALL_FULL');
@@ -124,21 +151,21 @@ class CallSignaling {
         this.calls.set(call.roomId, call);
       }
       if (!existing) {
-        call.members.set(socket.id, {
-          userId: user.id, attemptId: payload.attemptId, shareToken: this.sharing.token(),
-          participant: { peerId: socket.id, userId: user.userId, name: user.name, avatarUrl: user.avatarUrl || '', microphoneEnabled: payload.microphoneEnabled, cameraEnabled: payload.cameraEnabled }
+        call.members.set(this.peerId(socket), {
+          socketId: socket.id, userId: user.id, attemptId: payload.attemptId, shareToken: this.sharing.token(),
+          participant: { peerId: this.peerId(socket), userId: user.userId, name: user.name, avatarUrl: user.avatarUrl || '', microphoneEnabled: payload.microphoneEnabled, cameraEnabled: payload.cameraEnabled }
         });
-        this.users.set(user.id, socket.id);
+        this.users.set(user.id, this.peerId(socket));
         this.scheduleWaiting(io, call);
         this.broadcast(io, call.roomId);
       }
-      return { ...this.snapshot(call.roomId), selfId: socket.id, configuration, shareToken: call.members.get(socket.id).shareToken, sharing: this.sharing.snapshot(call), shareCapabilities: this.sharing.capabilities() };
+      return { ...this.snapshot(call.roomId), selfId: this.peerId(socket), configuration, shareToken: call.members.get(this.peerId(socket)).shareToken, sharing: this.sharing.snapshot(call), shareCapabilities: this.sharing.capabilities() };
     });
 
     listen('call:leave', (payload) => {
       this.requireJoinedRoom(socket, payload?.roomId);
       const call = this.calls.get(payload.roomId);
-      const member = call?.members.get(socket.id);
+      const member = call?.members.get(this.peerId(socket));
       // An acknowledgement may arrive after cancellation or a later call started.
       if (member && member.attemptId === payload.attemptId) this.leave(socket, io);
       return null;
@@ -147,17 +174,17 @@ class CallSignaling {
     listen('call:media', (payload) => {
       const call = this.member(socket, payload);
       if (typeof payload.cameraEnabled !== 'boolean' || typeof payload.microphoneEnabled !== 'boolean') fail('设备状态无效');
-      Object.assign(call.members.get(socket.id).participant, { cameraEnabled: payload.cameraEnabled, microphoneEnabled: payload.microphoneEnabled });
+      Object.assign(call.members.get(this.peerId(socket)).participant, { cameraEnabled: payload.cameraEnabled, microphoneEnabled: payload.microphoneEnabled });
       this.broadcast(io, call.roomId);
       return null;
     });
 
     listen('call:signal', (payload) => {
       const call = this.member(socket, payload);
-      const target = io.sockets.sockets.get(payload.to);
-      if (payload.to === socket.id || !target || !call.members.has(payload.to)) fail('对方已离开通话', 'CALL_PEER_LEFT');
+      const target = io.sockets.sockets.get(call.members.get(payload.to)?.socketId);
+      if (payload.to === this.peerId(socket) || !target || !call.members.has(payload.to)) fail('对方已离开通话', 'CALL_PEER_LEFT');
       this.requireJoinedRoom(target, call.roomId);
-      const signal = { roomId: call.roomId, callId: call.id, from: socket.id };
+      const signal = { roomId: call.roomId, callId: call.id, from: this.peerId(socket) };
       if (payload.description && !payload.candidate) {
         const { type, sdp } = payload.description;
         if (!['offer', 'answer'].includes(type) || typeof sdp !== 'string' || sdp.length > 65536) fail('无效的通话描述');

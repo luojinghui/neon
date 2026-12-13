@@ -103,6 +103,7 @@ async function fixture(t, options = {}) {
     module: controllerModule,
     exports: controllerModule.exports,
     require(name) {
+      if (name === '../chat/roomRecovery') return require('../chat/roomRecovery');
       if (name === '../together/sessions') return require('../together/sessions');
       if (name === '../webrtc/callSignaling') return require('../webrtc/callSignaling');
       if (name === '../chat/roomRepository') {

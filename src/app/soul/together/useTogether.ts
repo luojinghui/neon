@@ -7,6 +7,7 @@ import { message, type Invitation, type Playback, type Mark, type Stroke, type T
 
 export type Command = (op: string, data?: Record<string, unknown>) => void;
 export type State = Invitation & {
+  waiting?: boolean;
   started: number;
   progress: number;
   index: number;
@@ -40,18 +41,27 @@ export function useTogether(roomId: string, connected: boolean) {
   const send = useCallback<Command>(
     (op, data = {}) => {
       const s = ref.current;
-      if (!s) return;
+      if (!s || (s.waiting && op !== 'leave')) return;
+      if (op === 'leave' && s.waiting) {
+        peer.current?.close();
+        peer.current = null;
+        update(null);
+      }
       void soulChat.together({ roomId, id: s.id, op, epoch: s.epoch, ...data }).catch((e) => {
         if (ref.current?.id === s.id) setError(message(e));
       });
     },
-    [roomId]
+    [roomId, update]
   );
   useEffect(() => {
     if (!connected) return;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const accept = (event: TogetherEvent) => {
       if (event.roomId !== roomId) return;
+      if (['invite', 'start', 'waiting', 'resumed', 'end', 'repair'].includes(event.kind)) soulChat.record('together', event.kind);
       if (event.kind === 'invite') {
+        clearTimeout(expiry);
+        expiry = undefined;
         const blobs = event.host ? pending.current : [];
         pending.current = [];
         setError('');
@@ -83,9 +93,32 @@ export function useTogether(roomId: string, connected: boolean) {
         if (current && current.id === event.id) update({ ...current, ...data });
       }
       switch (event.kind) {
+        case 'waiting':
+          expiry ??= setTimeout(() => {
+            if (ref.current?.id === s.id && ref.current.waiting) {
+              send('leave');
+              toast.info('重连超时，活动已结束');
+            }
+          }, 30000);
+          peer.current?.suspend(true);
+          patch({ waiting: true, route: '正在重连…', playback: { ...s.playback, playing: false } });
+          return;
+        case 'resumed': {
+          clearTimeout(expiry);
+          expiry = undefined;
+          peer.current?.suspend(false);
+          const { queue, index, epoch, ready, marks, strokes, playback } = event;
+          patch({ waiting: false, route: '已恢复', offset: event.now - Date.now(), queue, index, epoch, ready, marks, strokes, playback });
+          setError('');
+          if (!peer.current || peer.current.needsRepair) send('repair');
+          return;
+        }
+        case 'repair':
         case 'start': {
+          peer.current?.close();
           const started = Date.now();
-          patch({ started, offset: event.time - started });
+          if (event.kind === 'start') patch({ started, offset: event.time - started });
+          else patch({ remote: undefined, mic: false, route: '重新连接中' });
           const sample = async () => {
             let best = Infinity;
             for (let n = 0; n < 3 && ref.current?.id === s.id; n++) {
@@ -112,7 +145,8 @@ export function useTogether(roomId: string, connected: boolean) {
               received: (blobs) => patch({ blobs }),
               progress: (progress) => patch({ progress }),
               error: fail,
-              route: (route) => patch({ route }),
+              route: (route) => { if (!ref.current?.waiting) patch({ route }); },
+              record: (state) => soulChat.record('together_peer', state),
               voice: (remote) => patch({ remote })
             });
           } catch (e) {
@@ -158,6 +192,8 @@ export function useTogether(roomId: string, connected: boolean) {
           return;
         }
         case 'end':
+          clearTimeout(expiry);
+          expiry = undefined;
           peer.current?.close();
           peer.current = null;
           pending.current = [];
@@ -169,7 +205,15 @@ export function useTogether(roomId: string, connected: boolean) {
       }
     };
     const unsubscribe = soulChat.subscribeTogether(accept);
+    const observe = soulChat.onRecovery((online, activity) => {
+      const s = ref.current;
+      if (!s) return;
+      if (!online) accept({ roomId, id: s.id, kind: 'waiting' });
+      else if (activity !== s.id) accept({ roomId, id: s.id, kind: 'end', reason: '活动已过期' });
+    });
     return () => {
+      clearTimeout(expiry);
+      observe();
       unsubscribe();
       const s = ref.current;
       if (s) {
@@ -184,7 +228,7 @@ export function useTogether(roomId: string, connected: boolean) {
   }, [connected, roomId, send, update]);
   const microphone = async () => {
     const s = ref.current;
-    if (!s || !peer.current) return;
+    if (!s || s.waiting || !peer.current) return;
     try {
       await peer.current.microphone(!s.mic);
       if (ref.current?.id === s.id) update({ ...ref.current, mic: !s.mic });

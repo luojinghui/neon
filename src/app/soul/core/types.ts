@@ -312,6 +312,9 @@ export interface HistoryPage {
 }
 
 export interface JoinRoomResult extends HistoryPage {
+  resume?: string;
+  activity?: string;
+  trace?: string;
   room: ChatRoom;
 }
 

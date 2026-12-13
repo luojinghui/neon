@@ -37,6 +37,9 @@ export type Playback = { time: number; at: number; playing: boolean };
 export type TogetherEvent = { id: string; roomId: string } & (
   | ({ kind: 'invite' } & Invitation)
   | { kind: 'start'; time: number; config: RTCConfiguration }
+  | { kind: 'waiting' }
+  | { kind: 'repair'; config: RTCConfiguration }
+  | { kind: 'resumed'; now: number; queue: Track[]; index: number; epoch: number; ready: number; marks: Mark[]; strokes: Stroke[]; playback: Playback }
   | { kind: 'signal'; signal: Signal }
   | { kind: 'ready'; count: number; epoch: number }
   | { kind: 'change'; index: number; epoch: number; at: number }

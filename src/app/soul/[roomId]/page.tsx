@@ -71,7 +71,7 @@ function ChatRoomPage() {
   if (activeId !== params.roomId) return null;
 
   return (
-    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.self && !room?.readOnly && connected && accessState === 'granted'}>
+    <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.self && !room?.readOnly && accessState === 'granted'}>
     <div
       className="soul-page soul-room-page flex h-full min-w-0 flex-1 select-none flex-col"
       data-period={atmosphere.period}
@@ -116,7 +116,7 @@ function ChatRoomPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.self && !room?.readOnly && connected && accessState === 'granted'}>
+        <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.self && !room?.readOnly && accessState === 'granted'}>
           {accessState === 'granted' && <RoomNoticeBars />}
           {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : preview ? (
             <>
@@ -130,6 +130,7 @@ function ChatRoomPage() {
           {accessState === 'granted' && (
             <div className="app-content-width shrink-0 pb-3 pt-2">
               {room?.readOnly ? <p className="py-3 text-center text-foreground-muted">当前无法向对方发送消息</p> : <>
+              {!connected && <p role="status" className="text-center text-caption text-foreground-muted">连接暂时中断，正在重连…</p>}
               {!room?.self && <RoomCallNotice />}
               {!room?.self && <RoomGameHost roomId={params.roomId} />}
               {pokeNotice && <p className="mb-2 text-center text-caption text-foreground-secondary" role="status">{pokeNotice}</p>}

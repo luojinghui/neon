@@ -113,7 +113,7 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                 <Button
                   variant="ghost"
                   loading={busy}
-                  disabled={s.route === '连接失败'}
+                  disabled={s.waiting || s.route === '连接失败'}
                   aria-pressed={s.mic}
                   aria-label={s.mic ? '关麦' : '开麦'}
                   title={s.mic ? '关麦' : '开麦'}

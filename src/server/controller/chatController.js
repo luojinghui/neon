@@ -18,6 +18,8 @@ const together = new TogetherSessions((socket, roomId) => {
   return user;
 }, roomMembers);
 const calls = new CallSignaling({ requireJoinedRoom });
+const { RoomRecovery, log } = require('../chat/roomRecovery');
+const recovery = new RoomRecovery(calls, together);
 const pokeTimes = new Map();
 let presenceIo = null;
 
@@ -225,6 +227,7 @@ function notifyRoomAccessChanged(io, room, requesterId, requested = false) {
 }
 
 function evictRoomUser(io, roomId, userId) {
+  recovery.evict(roomId, user => user.id === userId);
   const members = roomMembers.get(roomId);
   for (const targetSocket of io.sockets.sockets.values()) {
     if (targetSocket.data.user?.id !== userId || targetSocket.data.roomId !== roomId) continue;
@@ -238,6 +241,7 @@ function evictRoomUser(io, roomId, userId) {
 }
 
 function broadcastRoomUpdated(io, room) {
+  recovery.evict(room.id, user => !repository.canPostToRoom(room, user, false));
   const members = roomMembers.get(room.id) || new Set();
   for (const socketId of members) {
     const memberSocket = io.sockets.sockets.get(socketId);
@@ -295,6 +299,7 @@ function emitMembersChanged(io, roomId) {
 }
 
 function kickRoomUser(io, roomId, userId, mode) {
+  recovery.evict(roomId, user => user.id === userId);
   const members = roomMembers.get(roomId);
   for (const targetSocket of io.sockets.sockets.values()) {
     if (targetSocket.data.user?.id !== userId || targetSocket.data.roomId !== roomId) continue;
@@ -308,22 +313,28 @@ function kickRoomUser(io, roomId, userId, mode) {
   if (members?.size === 0) roomMembers.delete(roomId);
 }
 
-function leaveCurrentRoom(socket, io) {
+function leaveCurrentRoom(socket, io, reason) {
   const roomId = socket.data.roomId;
   if (!roomId) return;
 
-  together.leave(socket);
-  calls.leave(socket, io);
+  const suspended = reason && recovery.suspend(socket, io, reason);
+  if (!suspended) {
+    log(socket, 'leave', reason);
+    together.leave(socket);
+    calls.leave(socket, io);
+    socket.data.peerId = socket.data.token = socket.data.nextToken = socket.data.pendingSince = null;
+  }
   socket.leave(roomId);
   const members = roomMembers.get(roomId);
   members?.delete(socket.id);
   if (members?.size === 0) roomMembers.delete(roomId);
-  socket.data.roomId = null;
+  if (!suspended) socket.data.roomId = null;
   emitMembersChanged(io, roomId);
   broadcastRoomsChanged(io, repository.getRoom(roomId));
 }
 
 function removeDeletedRoomMembers(roomId, io) {
+  recovery.evict(roomId);
   const members = roomMembers.get(roomId) || new Set();
   for (const socketId of members) {
     const memberSocket = io.sockets.sockets.get(socketId);
@@ -396,6 +407,7 @@ const onSocket = (socket, io) => {
     const user = requireUser(socket);
     if (typeof input?.remove !== 'boolean') throw new Error('操作无效');
     const room = repository.changeContact(user, input.roomId, input.remove);
+    if (input.remove) recovery.evict(room.id);
     for (const id of [...(roomMembers.get(room.id) || [])]) {
       const member = io.sockets.sockets.get(id);
       if (!member) continue;
@@ -515,6 +527,16 @@ const onSocket = (socket, io) => {
     });
   });
 
+  socket.on('room:probe', ack => {
+    if (typeof ack === 'function') ack({ ok: true, data: socket.data.roomId || null });
+  });
+  socket.on('room:confirmed', token => {
+    if (token && token === socket.data.nextToken) {
+      socket.data.token = token;
+      socket.data.nextToken = socket.data.pendingSince = null;
+    }
+  });
+
   const openRoom = (payload, ack, preview) => {
     respond(ack, () => {
       const user = requireUser(socket);
@@ -542,7 +564,20 @@ const onSocket = (socket, io) => {
         notifyRoomAccessChanged(io, room, user.id);
       }
 
-      if (socket.data.roomId !== room.id) leaveCurrentRoom(socket, io);
+      if (socket.data.roomId !== room.id) {
+        leaveCurrentRoom(socket, io);
+        socket.data.peerId = socket.data.token = socket.data.nextToken = socket.data.pendingSince = null;
+      }
+      // A device switching networks may reconnect before the old TCP connection times out.
+      if (!socket.data.roomId && payload.recovery === true && typeof payload.resume === 'string' && payload.resume) {
+        for (const id of roomMembers.get(room.id) || []) {
+          const old = io.sockets.sockets.get(id);
+          if (old && old !== socket && old.data.user?.id === user.id && (old.data.token === payload.resume || old.data.nextToken === payload.resume)) {
+            leaveCurrentRoom(old, io, 'transport close');
+            break;
+          }
+        }
+      }
       socket.join(room.id);
       repository.rememberPublicJoin(room, user);
       socket.data.roomId = room.id;
@@ -554,7 +589,8 @@ const onSocket = (socket, io) => {
       emitMembersChanged(io, room.id);
       broadcastRoomsChanged(io, room);
 
-      return { room: presentRoom(room, user, admin), ...history };
+      return { room: presentRoom(room, user, admin), ...history,
+        ...recovery.open(socket, payload, repository.canPostToRoom(room, user, admin)) };
     });
   };
   socket.on('room:open', (payload, ack) => openRoom(payload, ack, true));
@@ -815,7 +851,7 @@ const onSocket = (socket, io) => {
     });
   });
 
-  socket.on('disconnect', () => leaveCurrentRoom(socket, io));
+  socket.on('disconnect', reason => leaveCurrentRoom(socket, io, reason));
 };
 
 function adminListRooms() {
