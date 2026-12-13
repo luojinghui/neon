@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
 import { TopBar } from '@/components/topbar';
 import { Button, buttonClassName } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm';
 import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { Icon } from '@/components/ui/icon';
@@ -22,8 +23,8 @@ import styles from './fireworks.module.css';
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
 type State = { members: string[]; host: string; start: number; now: number };
 const titles = {
-  edit: '制作祝福',
-  show: '分享祝福',
+  edit: '制作',
+  show: '分享',
   invite: '邀请对方',
   options: '观赏设置',
   history: '分享记录',
@@ -96,6 +97,7 @@ function Stage({ id }: { id: string }) {
   const [cursor, setCursor] = useState<[number, number]>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const { confirm } = useConfirm();
   const [records, setRecords] = useState<LinkRecord[]>([]);
   const [record, setRecord] = useState<LinkRecord>();
   const [cover, setCover] = useState(!!id);
@@ -120,6 +122,7 @@ function Stage({ id }: { id: string }) {
 
   function open(next: Panel) {
     setError('');
+    if (next === 'history') setRecords(historyItems());
     setPanel(next);
   }
   useEffect(() => {
@@ -225,17 +228,18 @@ function Stage({ id }: { id: string }) {
       setBusy(false);
     }
   }
-  async function remove(item: LinkRecord) {
-    if (!window.confirm('确定撤销这条链接？')) return;
-    setBusy(true);
-    try {
-      await revoke(item);
-      setRecords(historyItems());
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  function remove(item: LinkRecord) {
+    confirm({
+      title: '删除分享记录？',
+      content: '删除后链接立即失效，正在进行的双人观看也会结束。',
+      okText: '确认删除',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        await revoke(item);
+        setRecords(historyItems());
+      }
+    });
   }
   function reset() {
     engine.current?.stop();
@@ -372,17 +376,15 @@ function Stage({ id }: { id: string }) {
           middle="花火"
           backHref="/games?from=fireworks"
           backLabel="星游"
+          primaryAction={settings}
           right={
-            <>
-              {settings}
-              <Button
-                variant="ghost"
-                aria-label="分享记录"
-                title="分享记录"
-                icon={<Icon name="history" />}
-                onClick={() => open('history')}
-              />
-            </>
+            <Button
+              variant="ghost"
+              aria-label="分享记录"
+              title="分享记录"
+              icon={<Icon name="history" />}
+              onClick={() => open('history')}
+            />
           }
         />
       )}
@@ -430,7 +432,7 @@ function Stage({ id }: { id: string }) {
                       预览
                     </Button>
                     <Button size="lg" variant="primary" icon={<Icon name="heart" />} onClick={() => open('edit')}>
-                      制作祝福
+                      制作
                     </Button>
                   </div>
                 </div>
@@ -460,14 +462,14 @@ function Stage({ id }: { id: string }) {
                   </Button>
                   <Button
                     variant="primary"
-                    aria-label="分享祝福"
+                    aria-label="分享"
                     icon={<Icon name="share" />}
                     onClick={() => {
                       reset();
                       open('show');
                     }}
                   >
-                    分享祝福
+                    分享
                   </Button>
                 </div>
               </div>
@@ -528,7 +530,7 @@ function Stage({ id }: { id: string }) {
         }}
         className={styles.editor}
         open={panel === 'edit'}
-        title="制作祝福"
+        title={titles.edit}
         width={450}
         footer={null}
         onCancel={() => open(null)}
@@ -641,8 +643,8 @@ function Stage({ id }: { id: string }) {
                     </Link>
                     <Button
                       size="sm"
-                      aria-label="撤销"
-                      title="撤销"
+                      aria-label="删除分享记录"
+                      title="删除分享记录"
                       icon={<Icon name="delete" />}
                       disabled={busy}
                       onClick={() => remove(item)}

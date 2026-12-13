@@ -33,23 +33,21 @@ export function SoloGameShell({
         middle={title}
         backHref={`/games?from=${encodeURIComponent(pathname.split('/').pop() || '')}`}
         backLabel="星游"
-        right={
-          <div className="flex items-center gap-1.5">
-            {gameId ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
-                aria-label="全站排行"
-                title="排行"
-                onClick={() => setBoardOpen(true)}
-              >
-                <Icon name="trophy" />
-              </Button>
-            ) : null}
-            <ThemeToggle />
-          </div>
+        primaryAction={
+          gameId ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              aria-label="全站排行"
+              title="排行"
+              onClick={() => setBoardOpen(true)}
+            >
+              <Icon name="trophy" />
+            </Button>
+          ) : null
         }
+        right={<ThemeToggle />}
       />
       <main className={`app-content-width ${playfield ? styles.soloMainPlayfield : styles.soloMain}`}>
         <div

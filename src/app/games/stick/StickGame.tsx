@@ -454,23 +454,24 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
           middle="星桥"
           backHref="/games?from=stick"
           backLabel="星游"
+          primaryAction={
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              aria-label="全站排行"
+              title="排行"
+              onClick={() => setBoardOpen(true)}
+            >
+              <Icon name="trophy" />
+            </Button>
+          }
           right={
             <div className={styles.topControls}>
               <span className={styles.coinPill} aria-label={`星币 ${totalCoins}`}>
                 <Icon name="star-filled" size="sm" className={styles.coinIcon} />
                 <span>{totalCoins}</span>
               </span>
-
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
-                aria-label="全站排行"
-                title="排行"
-                onClick={() => setBoardOpen(true)}
-              >
-                <Icon name="trophy" />
-              </Button>
 
               <Button
                 size="sm"

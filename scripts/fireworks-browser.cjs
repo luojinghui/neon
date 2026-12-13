@@ -72,7 +72,19 @@ function pulseTrack() {
     await p.waitForTimeout(420);
     const bar = p.locator('header.app-topbar');
     assert.equal(await bar.getByRole('link', { name: '返回星游' }).getAttribute('href'), '/games?from=fireworks');
-    assert.equal(await bar.locator('.app-topbar-controls [aria-label="分享记录"]').count(), 1);
+    assert.equal(await bar.locator('.app-topbar-controls button').count(), 2);
+    await btn(p, '更多').waitFor();
+    const heading = bar.locator('.app-topbar-title span');
+    await heading.evaluate((el) => { el.textContent = '测试较长的页面标题是否仍然居中'; });
+    await btn(p, '观赏设置').waitFor({ state: 'hidden' });
+    assert.equal(await bar.locator('.app-topbar-controls button').count(), 1);
+    await click(p, '更多');
+    await btn(p, '观赏设置').waitFor();
+    await p.keyboard.press('Escape');
+    await btn(p, '观赏设置').waitFor({ state: 'hidden' });
+    await heading.evaluate((el) => { el.textContent = '花火'; });
+    await bar.getByRole('button', { name: '观赏设置' }).waitFor();
+    assert.equal(await p.locator('input[type=color]').count(), 0);
     assert.equal(await btn(p, '一起放').count(), 0);
     await click(p, '预览');
     await click(p, '退出预览');
@@ -83,7 +95,7 @@ function pulseTrack() {
     await p.getByRole('switch', { name: '烟花音效' }).locator('..').click();
     await p.keyboard.press('Escape');
     await p.waitForTimeout(420);
-    await click(p, '制作祝福');
+    await click(p, '制作');
     const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByLabel('想说的话') });
     assert.equal(
       await sheet.evaluate((e) => {
@@ -100,9 +112,9 @@ function pulseTrack() {
     assert.equal(await p.getByLabel('常用表情').count(), 0);
     await shot(p, 'editor');
     await p.getByLabel('想说的话').fill('花'.repeat(25));
-    assert.equal(await btn(p, '分享祝福').isDisabled(), true);
+    assert.equal(await btn(p, '分享').isDisabled(), true);
     await p.getByLabel('想说的话').fill('👨‍👩‍👧‍👦'.repeat(24));
-    assert.equal(await btn(p, '分享祝福').isEnabled(), true);
+    assert.equal(await btn(p, '分享').isEnabled(), true);
     await click(p, '纪念日');
     assert.equal(await p.getByLabel('想说的话').inputValue(), '岁岁年年，与你共度');
     await p.getByLabel('想说的话').fill('生日快乐🎂❤️');
@@ -194,7 +206,7 @@ function pulseTrack() {
     await btn(p, '再看一次').waitFor();
     await click(p, '返回编辑');
     await btn(p, '照片 3').waitFor();
-    await click(p, '分享祝福');
+    await click(p, '分享');
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     const snapshot = await (
@@ -254,8 +266,8 @@ function pulseTrack() {
     assert.equal(await q.locator('header,progress,button:visible').count(), 0);
     console.log('recipient fullscreen, auto-hide and fallback OK');
     await load(p, origin);
-    await click(p, '制作祝福');
-    await click(p, '分享祝福');
+    await click(p, '制作');
+    await click(p, '分享');
     await p.getByRole('switch', { name: '双人同步观看' }).locator('..').click();
     await click(p, '生成链接');
     const room = await p.getByLabel('邀请链接').inputValue();
@@ -277,13 +289,18 @@ function pulseTrack() {
     await btn(q, '全部静音').waitFor();
     assert.equal(await btn(q, '暂停').count(), 0);
     await load(p, origin);
+    await click(p, '更多');
     await click(p, '分享记录');
-    p.once('dialog', (d) => d.accept());
-    await btn(p, '撤销').first().click();
+    await btn(p, '删除分享记录').first().click();
+    await click(p, '取消');
+    await btn(p, '确认删除').waitFor({ state: 'hidden' });
+    assert.equal(await btn(p, '删除分享记录').count(), 2);
+    await btn(p, '删除分享记录').first().click();
+    await click(p, '确认删除');
     await q.getByText('邀请已撤销').waitFor();
     console.log('paired viewing OK');
-    p.once('dialog', (d) => d.accept());
-    await click(p, '撤销');
+    await click(p, '删除分享记录');
+    await click(p, '确认删除');
     await p.getByText('暂无有效链接').waitFor();
     await load(q, url);
     await q.getByText('链接已过期或被撤销').waitFor();

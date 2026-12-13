@@ -108,9 +108,9 @@ export default function MomentsPage() {
         middle="动态"
         backHref="/"
         backLabel="首页"
+        primaryAction={<Button variant="ghost" iconOnly type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新动态" title="刷新" />}
         right={
           <div className="flex items-center gap-2">
-            <Button variant="ghost" iconOnly type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新动态" title="刷新" />
             <ProfileShortcut returnTo="/moments" />
             <ThemeToggle />
           </div>

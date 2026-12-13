@@ -2,6 +2,7 @@ import { useRef, useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
+import { createPortraitDetector, portraitMask } from './portrait';
 import { analyse, edges, thumbnail } from './media';
 import { characters, validGreeting } from '@/lib/fireworksText';
 import { duration, palette, presets, type Show, type Point } from './show';
@@ -25,10 +26,6 @@ export function Colors({ value, change }: { value: string; change: (color: strin
           <span style={{ backgroundColor: color, color }} />
         </Button>
       ))}
-      <label className={styles.custom} style={{ color: palette.includes(value) ? undefined : value }}>
-        <Icon name="plus" size="sm" />
-        <input type="color" aria-label="自定义颜色" value={value} onChange={(e) => change(e.target.value)} />
-      </label>
     </div>
   );
 }
@@ -43,8 +40,8 @@ type Props = {
   share: () => void;
 };
 
-type Photo = { preview: string; pixels: CanvasRenderingContext2D; detail: number; points: Point[] };
-async function readPhoto(file: File): Promise<Photo> {
+type Photo = { preview: string; pixels: CanvasRenderingContext2D; mask?: Uint8Array; detail: number; points: Point[] };
+async function readPhoto(file: File, detector?: Awaited<ReturnType<typeof createPortraitDetector>>): Promise<Photo> {
   if (file.size > 5 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
     throw Error('请选择 5 MB 以内的 PNG、JPEG 或 WebP 图片');
   const img = new Image();
@@ -52,8 +49,14 @@ async function readPhoto(file: File): Promise<Photo> {
   try {
     await img.decode();
     const pixels = thumbnail(img);
-    const points = edges(pixels, 55);
-    return { pixels, points, detail: 55, preview: pixels.canvas.toDataURL() };
+    let mask: Uint8Array | undefined;
+    try {
+      if (detector) mask = portraitMask(detector, pixels.canvas);
+    } catch {
+      // Some mobile WebViews cannot run inference. Keep ordinary edge tracing available.
+    }
+    const points = edges(pixels, 55, mask);
+    return { pixels, mask, points, detail: 55, preview: pixels.canvas.toDataURL() };
   } finally {
     URL.revokeObjectURL(img.src);
   }
@@ -85,7 +88,7 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
   }
   function detail(amount: number) {
     try {
-      const points = edges(photo.pixels, amount);
+      const points = edges(photo.pixels, amount, photo.mask);
       replacePhotos(
         photos.map((p, i) => (i === index ? { ...p, detail: amount, points } : p)),
         index
@@ -99,11 +102,12 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
     if (!files.length) return;
     setBusy(true);
     const next = [...photos];
+    const detector = await createPortraitDetector().catch(() => undefined);
     let warning = files.length > 3 - photos.length ? '最多 3 张，已按选择顺序添加' : '';
     try {
       for (const file of files.slice(0, 3 - photos.length)) {
         try {
-          next.push(await readPhoto(file));
+          next.push(await readPhoto(file, detector));
         } catch (e) {
           warning = e instanceof DOMException ? '图片无法读取' : (e as Error).message;
         }
@@ -111,6 +115,7 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
       if (next.length > photos.length) replacePhotos(next, photos.length);
       setError(warning);
     } finally {
+      detector?.close();
       setBusy(false);
     }
   }
@@ -196,7 +201,7 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
               <Button
                 aria-label="选择图片"
                 title="选择图片"
-                disabled={busy}
+                loading={busy}
                 icon={<Icon name={photos.length ? 'plus' : 'picture'} />}
                 onClick={() => picture.current?.click()}
               />
@@ -301,7 +306,7 @@ export function Editor({ show, update, audio, song, setSong, preview, share }: P
         </Button>
         <Button
           block
-          aria-label="分享祝福"
+          aria-label="分享"
           variant="primary"
           disabled={disabled}
           icon={<Icon name="share" />}

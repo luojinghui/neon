@@ -94,7 +94,7 @@ export function PoolLobby({
 
   return (
     <div className={`${embedded ? styles.embeddedLobby : 'app-page'} flex flex-col bg-background text-foreground`}>
-      {!embedded ? <TopBar middle="中式八球" backHref="/games?from=pool" backLabel="星游" right={<ThemeToggle />} /> : null}
+      {!embedded ? <TopBar middle="中式八球" backHref="/games?from=pool" backLabel="星游" primaryAction={<ThemeToggle />} /> : null}
 
       <main className={`${styles.lobbyMain} ${embedded ? styles.lobbyMainEmbedded : ''}`}>
         <div className={styles.lobbyShell}>

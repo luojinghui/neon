@@ -101,20 +101,22 @@ function IslandSkyContent() {
         middle="浮岛"
         backHref="/"
         backLabel="首页"
+        primaryAction={
+          sky?.ownIsland && (
+            <Tooltip title="浮岛设置" placement="bottom">
+              <Button
+                variant="outline"
+                iconOnly
+                aria-label="浮岛设置"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Icon name="setting" />
+              </Button>
+            </Tooltip>
+          )
+        }
         right={
           <div className="flex items-center gap-2">
-            {sky?.ownIsland && (
-              <Tooltip title="浮岛设置" placement="bottom">
-                <Button
-                  variant="outline"
-                  iconOnly
-                  aria-label="浮岛设置"
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  <Icon name="setting" />
-                </Button>
-              </Tooltip>
-            )}
             <ProfileShortcut returnTo="/island" />
             <ThemeToggle />
           </div>

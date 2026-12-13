@@ -111,9 +111,9 @@ export default function BottlePage() {
         backHref="/soul"
         backLabel="星球"
         middle={<h1 className="text-title font-semibold">漂流瓶</h1>}
+        primaryAction={<Button size="sm" variant="ghost" icon={<Icon name="history" />} title="历史" aria-label="历史" aria-haspopup="dialog" disabled={locked} onClick={() => setPanel('history')} />}
         right={
           <>
-            <Button size="sm" variant="ghost" icon={<Icon name="history" />} title="历史" aria-label="历史" aria-haspopup="dialog" disabled={locked} onClick={() => setPanel('history')} />
             <Button size="sm" variant="ghost" icon={<Icon name={day ? 'moon' : 'sun'} />} title={switchLabel} aria-label={switchLabel} onClick={() => setDay(!day)} />
             <ProfileShortcut returnTo="/bottle" />
           </>

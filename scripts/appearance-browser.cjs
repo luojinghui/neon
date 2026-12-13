@@ -143,6 +143,7 @@ async function check(browser, engine, width) {
       meta.replaceWith(replacement);
     });
     await syncBackground(page);
+    if (mobile) await page.getByRole('button', { name: '更多', exact: true }).click();
     await page.getByRole('button', { name: '外观设置', exact: true }).click();
     await aligned(page.getByRole('tablist', { name: '外观模式', exact: true }));
     await page.screenshot({ path: path.join(output, `${engine}-${width}-cloud.png`) });

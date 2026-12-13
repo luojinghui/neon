@@ -57,7 +57,7 @@ export function formations(show: Show, w: number, h: number) {
       true,
       letters.colors
     ),
-    images: show.outlines.map((points) => scatter(points, outlineWidth, Math.max(4.2, outlineWidth * 0.014), false))
+    images: show.outlines.map((points) => scatter(points, outlineWidth, Math.max(2.9, outlineWidth * 0.011), false))
   };
 }
 
@@ -76,7 +76,7 @@ export function drawFormation(
 ) {
   if (t < 0 || t > (text ? 7.1 : 5.1)) return;
   const size = Math.min(1.25, Math.max(0.78, unit / 650));
-  const jitter = text ? 0.54 : 1.55;
+  const jitter = text ? 0.54 : 0.8;
   const speed = unit * (text ? 0.084 : 0.11);
   for (const s of stars) {
     const age = t - s.delay;

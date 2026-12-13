@@ -105,7 +105,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
   };
 
   return <div className={styles.page}>
-    <TopBar middle="UIKit" backHref="/" right={<ThemeToggle />} />
+    <TopBar middle="UIKit" backHref="/" primaryAction={<ThemeToggle />} />
     <div className={`${styles.layout} app-content-width`}>
       <aside className={styles.sidebar}>
         <p className={styles.navLabel}>组件分类</p>

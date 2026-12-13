@@ -78,7 +78,6 @@
 
 /* Quiet route navigation and a single column devoted to content. */
 .cloud-tabs { flex-shrink: 0; }
-.cloud-page .app-topbar-grid { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 .cloud-page .app-topbar-controls { gap: 0.5rem; }
 .plaza-page a:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .plaza-content { display: flex; flex-direction: column; gap: 2rem; }
@@ -166,8 +165,6 @@
 
 }
 
-/* Leave room for the third tab and both account controls on narrow phones. */
 @media (max-width: 420px) {
-  .cloud-page .app-topbar-grid { grid-template-columns: minmax(36px,1fr) auto minmax(78px,1fr); }
   .cloud-tabs a[data-ui-surface][data-active], .cloud-tabs a[data-ui-surface] { padding-inline: .375rem; }
 }

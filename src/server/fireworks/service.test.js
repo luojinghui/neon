@@ -154,6 +154,7 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
   const closed = once(host, 'ended');
   assert.equal((await remove(key)).status, 204);
+  assert.equal((await remove(key)).status, 204, 'retrying a completed deletion succeeds');
   await closed;
   assert.equal((await fetch(root + id)).status, 404);
 });

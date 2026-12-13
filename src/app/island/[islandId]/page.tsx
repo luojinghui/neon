@@ -970,6 +970,19 @@ export default function IslandBoardPage() {
             {!island.canEdit ? <span className={styles.readOnlyTag}>只读</span> : null}
           </div>
         }
+        primaryAction={
+          island.isOwner ? (
+            <Tooltip title="浮岛设置">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="打开浮岛设置"
+                icon={<Icon name="setting" size="sm" />}
+                onClick={() => setSettingsOpen(true)}
+              />
+            </Tooltip>
+          ) : null
+        }
         right={
           <div className="flex items-center gap-1.5">
             {visibleOnlinePeers.length > 0 ? (
@@ -1000,18 +1013,6 @@ export default function IslandBoardPage() {
                   aria-label="复制邀请链接"
                   icon={<Icon name="link" size="sm" />}
                   onClick={() => void handleCopyInvite()}
-                />
-              </Tooltip>
-            ) : null}
-
-            {island.isOwner ? (
-              <Tooltip title="浮岛设置">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="打开浮岛设置"
-                  icon={<Icon name="setting" size="sm" />}
-                  onClick={() => setSettingsOpen(true)}
                 />
               </Tooltip>
             ) : null}

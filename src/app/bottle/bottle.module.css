@@ -5,12 +5,6 @@
   color: hsl(var(--foreground));
   background: hsl(var(--surface));
 }
-@media (max-width: 26rem) {
-  .sea :global(.app-topbar-grid) {
-    grid-template-columns: 1fr auto minmax(max-content, 1fr);
-    column-gap: 0.5rem;
-  }
-}
 .scene {
   position: absolute;
   inset: 0;

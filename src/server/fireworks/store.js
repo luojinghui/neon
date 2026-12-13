@@ -64,7 +64,9 @@ function createStore(
   }
   async function revoke(id, key) {
     const entry = await read(id);
-    if (!entry || !owns(entry, key)) return false;
+    // Retrying after a lost response must also clear the creator's local record.
+    if (!entry) return idPattern.test(id);
+    if (!owns(entry, key)) return false;
     await fs.rm(file(id), { force: true });
     return true;
   }

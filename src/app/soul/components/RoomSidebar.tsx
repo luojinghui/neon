@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BellOutlined, PushpinOutlined, TeamOutlined } from '@ant-design/icons';
+import { TopBarActions, TopBarBack } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
@@ -97,15 +98,18 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
   return (
     <aside className={'min-h-0 w-full shrink-0 flex-col border-border bg-background lg:w-[22rem] lg:border-r xl:w-[24rem] ' + className} aria-label="聊天列表">
       <header className="app-header-row flex shrink-0 items-center gap-2 px-3">
-        <Link href="/" aria-label="返回首页" className="grid size-9 place-items-center">
-          <Icon name="left" />
-        </Link>
-        <h1 className="flex-1 text-title font-semibold">星球</h1>
-        <ProfileShortcut returnTo="/soul" />
-        <ThemeToggle />
-        <Dropdown items={choices} placement="bottomRight" aria-label="新建">
-          <Button variant="ghost" iconOnly aria-label="新建聊天或群组" icon={<Icon name="plus" />} />
-        </Dropdown>
+        <TopBarBack />
+        <h1 className="text-title font-semibold">星球</h1>
+        <div className="min-w-0 flex-1">
+          <TopBarActions
+            primaryAction={
+              <Dropdown items={choices} placement="bottomRight" aria-label="新建">
+                <Button variant="ghost" iconOnly aria-label="新建聊天或群组" icon={<Icon name="plus" />} />
+              </Dropdown>
+            }
+            right={<><ProfileShortcut returnTo="/soul" /><ThemeToggle /></>}
+          />
+        </div>
       </header>
       <div className="px-3 pb-2">
         <Input prefix={<Icon name="search" />} allowClear value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索聊天、用户 ID 或群号" aria-label="搜索聊天" />
