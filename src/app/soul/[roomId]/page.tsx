@@ -83,7 +83,7 @@ function ChatRoomPage() {
               className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 px-2 py-1 text-base font-medium"
               aria-label={`查看${roomName || '聊天'}信息`}
             >
-              <span className="flex min-w-0 flex-col items-center leading-tight"><span className="truncate">{roomName || '加载中...'}</span><span className="text-caption font-normal text-foreground-muted">{atmosphere.periodLabel}</span></span>
+              <span className="truncate">{roomName || '加载中...'}</span>
               <Badge dot={Boolean(room?.pendingRequestCount)} offset={[2, -2]}>
                 <InfoCircleOutlined className="block shrink-0 text-sm text-foreground-muted" aria-hidden />
               </Badge>

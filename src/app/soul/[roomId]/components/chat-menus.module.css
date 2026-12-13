@@ -57,9 +57,17 @@
 .gameScroll {
   min-height: 0;
   max-height: 62vh;
-  max-height: 62dvh;
+  max-height: calc(var(--dialog-viewport-height, 100dvh) * .62);
+  flex: 0 1 auto;
+  overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: none;
   touch-action: pan-y;
   padding: 4px;
 }
+
+/* Let a swipe starting anywhere on the decorative SVG reach the scroll area. */
+.gameScroll .gameCoverWrap { pointer-events: none; }
+.gameScroll .gameGrid { grid-auto-rows: max-content; touch-action: pan-y; }
+.gameScroll .gameTile, .gameScroll .partyTile { touch-action: pan-y; }

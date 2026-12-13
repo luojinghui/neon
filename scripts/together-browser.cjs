@@ -75,6 +75,8 @@ module.exports = async function together(a, joinMobile, output, wait) {
 
   // Real touch scrolling in a short webview must reach the last game without moving the header.
   await b.setViewportSize({ width: 360, height: 420 });
+  const rootScroll = () => b.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY);
+  assert.equal(await rootScroll(), 'none');
   await button(b, '星游').tap();
   const body = b.locator('.ui-modal-body');
   await body.waitFor();
@@ -87,6 +89,7 @@ module.exports = async function together(a, joinMobile, output, wait) {
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + 50, y: box.y + y }]
     });
+  assert(await body.evaluate(el => el.scrollHeight > el.clientHeight));
   await swipe('touchStart', box.height - 16);
   for (let y = box.height - 32; y > 8; y -= 16) await swipe('touchMove', y);
   await swipe('touchEnd', 0);
@@ -96,9 +99,16 @@ module.exports = async function together(a, joinMobile, output, wait) {
   );
   assert(await insideViewport(tab(b, '星游')));
   await shot(b, 'games-end');
+  await swipe('touchStart', 16);
+  for (let y = 32; y < box.height - 8; y += 16) await swipe('touchMove', y);
+  await swipe('touchEnd', 0);
+  await wait(() => body.evaluate(el => el.scrollTop < 2), 'game list swipe returns to top');
+  assert(await insideViewport(button(b, '中式八球')));
   await tab(b, '一起玩').tap();
   await b.getByRole('group', { name: '一起玩' }).waitFor();
   await click(b, '关闭弹窗');
+  await body.waitFor({ state: 'detached' });
+  assert.equal(await rootScroll(), 'none');
   await touch.detach();
   console.log('PASS short-screen game sheet swipe, pinned tabs and category change');
 

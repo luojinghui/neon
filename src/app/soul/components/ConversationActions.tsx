@@ -1,6 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { PushpinOutlined } from '@ant-design/icons';
+import { Icon } from '@/components/ui/icon';
+import { Switch } from '@/components/ui/switch';
+import { useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,25 +14,28 @@ import { socialAction, useSocialStore } from '@/app/social/client';
 import { soulChat } from '../core';
 import type { ServerChatMessage } from '../core/types';
 
-type Props = { id: string; name: string; direct: boolean; owner: boolean; active: boolean; close: () => void; menu?: boolean };
+type Props = { id: string; name: string; direct: boolean; owner: boolean; active: boolean; close: () => void; menu?: boolean; children?: ReactNode };
 
-export function ConversationActions({ id, name, direct, owner, active, close, menu }: Props) {
+export function ConversationActions({ id, name, direct, owner, active, close, menu, children }: Props) {
   const router = useRouter();
   const confirm = useConfirm();
   const item = useSocialStore((s) => s.conversations.find((c) => c.id === id));
+  const ready = useSocialStore((s) => s.ready);
+  const prefix = useId();
+  const [saving, setSaving] = useState<'pinned' | 'muted'>();
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<boolean>();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ServerChatMessage[]>([]);
-  const preference = async (key: 'pinned' | 'muted') => {
-    setBusy(true);
+  const preference = async (key: 'pinned' | 'muted', checked: boolean) => {
+    setSaving(key);
     try {
-      await socialAction('conversation:preferences', { roomId: id, [key]: !item?.[key] });
+      await socialAction('conversation:preferences', { roomId: id, [key]: checked });
       if (menu) close();
     } catch (e) {
       message.error((e as Error).message);
     } finally {
-      setBusy(false);
+      setSaving(undefined);
     }
   };
   const search = async (onlyFiles: boolean, text: string) => {
@@ -68,52 +74,54 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
       }
     });
   return (
-    <div className="my-3 flex flex-wrap gap-2">
-      {item && (
-        <>
-          <Button size="sm" disabled={busy} onClick={() => void preference('pinned')}>
-            {item.pinned ? '取消置顶' : '置顶聊天'}
-          </Button>
-          <Button size="sm" disabled={busy} onClick={() => void preference('muted')}>
-            {item.muted ? '取消静音' : '消息静音'}
-          </Button>
-        </>
-      )}
+    <div className="grid min-w-0 gap-4">
       {menu ? (
-        <Button
-          size="sm"
-          onClick={() => {
-            close();
-            router.push('/soul/' + id + '?details=1');
-          }}
-        >
-          聊天详情
-        </Button>
+        <Button block icon={<Icon name="message" />} onClick={() => {
+          close();
+          router.push('/soul/' + id + '?details=1');
+        }}>聊天详情</Button>
       ) : (
-        <>
-          <Button
-            size="sm"
-            onClick={() => {
-              setQuery('');
-              void search(false, '');
-            }}
-          >
-            搜索记录
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              setQuery('');
-              void search(true, '');
-            }}
-          >
-            图片与文件
-          </Button>
-        </>
+        <div className="grid grid-cols-2 gap-2">
+          {['搜索记录', '图片与文件'].map((label, index) => (
+            <Button key={label} size="lg" icon={<Icon tone="primary" name={index ? 'file-image' : 'search'} />}
+              onClick={() => {
+                setQuery('');
+                void search(index === 1, '');
+              }}>
+              {label}
+            </Button>
+          ))}
+        </div>
       )}
-      <Button size="sm" onClick={remove}>
-        {action}
-      </Button>
+      {item && (
+        <section aria-label="聊天偏好" className="divide-y divide-border rounded-lg bg-surface-inset px-4">
+          {([
+            { key: 'pinned', label: '置顶聊天', hint: '在聊天列表顶部显示', icon: <PushpinOutlined /> },
+            { key: 'muted', label: '消息静音', hint: '仍可接收消息，未读数不计入总数', icon: <Icon name="bell" /> }
+          ] as const).map(({ key, label, hint, icon }) => (
+            <div key={key} className="flex items-center gap-3">
+              <label htmlFor={prefix + key} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3">
+                <span className="flex text-body-lg text-foreground-secondary" aria-hidden>{icon}</span>
+                <span className="grid gap-0.5">
+                  <span className="text-body font-medium">{label}</span>
+                  <span id={prefix + key + '-hint'} className="text-caption text-foreground-muted">{hint}</span>
+                </span>
+              </label>
+              <Switch id={prefix + key} aria-label={label} aria-describedby={prefix + key + '-hint'}
+                checked={!!item[key]} disabled={!ready || !!saving} loading={saving === key}
+                onChange={(checked) => void preference(key, checked)} />
+            </div>
+          ))}
+        </section>
+      )}
+      {children}
+      <div className="border-t border-border pt-3">
+        <Button block variant="ghost" size="lg" onClick={remove}>
+          <span className="inline-flex items-center gap-2 text-danger">
+            <Icon name={direct ? 'user-delete' : owner ? 'trash' : 'logout'} />{action}
+          </span>
+        </Button>
+      </div>
       <Modal open={files !== undefined} title={files ? '图片与文件' : '搜索聊天记录'} footer={null} onCancel={() => setFiles(undefined)}>
         <form
           className="flex gap-2"

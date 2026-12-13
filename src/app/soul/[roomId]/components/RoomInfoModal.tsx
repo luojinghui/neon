@@ -7,14 +7,15 @@ import { ContactActions } from '@/app/social/ContactActions';
 import { Button } from '@/components/ui/button';
 import { createProfileHref } from '@/app/profile/navigation';
 import Link from 'next/link';
-import { buttonClassName } from '@/components/ui/button-styles';
+import { ContactAvatar } from '@/app/social/ContactAvatar';
+import { Icon } from '@/components/ui/icon';
+import { PlanetIllustration } from '@/components/ui/planet-illustration';
+import { message } from '@/components/ui/message';
 import {
   CheckOutlined,
   CloseOutlined,
   CopyOutlined,
-  GlobalOutlined,
   LoadingOutlined,
-  LockOutlined,
   ReloadOutlined,
   ShareAltOutlined,
   UserDeleteOutlined
@@ -135,9 +136,13 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
   };
 
   const copyRoomId = async () => {
-    if (!room || !navigator.clipboard?.writeText) return;
-    await navigator.clipboard.writeText(room.code);
-    setIdCopied(true);
+    if (!room) return;
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setIdCopied(true);
+    } catch {
+      message.error('无法复制群号，请手动复制');
+    }
   };
 
   const decide = async (record: RoomAccessRecord, decision: 'approved' | 'rejected') => {
@@ -164,11 +169,26 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
     }
   };
 
-  if (room?.kind === 'direct' && room.peer) return <Modal open={open} title={room.peer.name} footer={null} onCancel={onClose}>
-    <Link className="text-primary" href={createProfileHref(room.peer.userId, {publicKey:room.peer.publicKey, returnTo:'/soul/'+room.id})}>查看个人主页 · @{room.peer.userId}</Link>
-    <ContactActions contact={room.peer} showMessage={false}/>
-    <ConversationActions id={room.id} name={room.name} direct owner={false} active close={onClose}/>
-  </Modal>;
+  if (room?.kind === 'direct' && room.peer) {
+    const { peer } = room;
+    return (
+      <Modal open={open} title="聊天详情" centered width={480} footer={null} onCancel={onClose}>
+        <div className="mb-4 flex items-center gap-3 rounded-lg bg-surface-inset p-3">
+          <Link className="flex min-w-0 flex-1 items-center gap-3" aria-label={'查看' + peer.name + '的个人主页'}
+            href={createProfileHref(peer.userId, { publicKey: peer.publicKey, returnTo: '/soul/' + room.id })}>
+            <ContactAvatar name={peer.name} src={peer.avatarUrl} size={48} />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="truncate text-body-lg font-semibold">{peer.name}</span>
+              <span className="truncate text-caption text-foreground-muted">@{peer.userId}</span>
+            </span>
+            <Icon name="right" size="sm" className="text-foreground-muted" />
+          </Link>
+          <ContactActions contact={peer} showMessage={false} compact />
+        </div>
+        <ConversationActions id={room.id} name={room.name} direct owner={false} active close={onClose} />
+      </Modal>
+    );
+  }
   const manageable = room?.isCreator === true;
   const tabs = room ? [
     { key: 'overview', label: '概览' },
@@ -176,66 +196,77 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
     ...(manageable ? [{ key: 'manage', label: <span className="inline-flex items-center gap-1.5">管理{(management?.pendingCount ?? room.pendingRequestCount) > 0 && <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="有待处理申请" />}</span> }] : [])
   ] : [];
 
+  const title = room && (
+    <div className="flex items-center gap-3">
+      <PlanetIllustration variant={room.isPrivate ? 'satellite' : 'planet'} />
+      <div className="min-w-0 flex-1">
+        <h2 className="truncate text-title font-semibold">{room.name}</h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-caption font-normal text-foreground-muted">
+          {room.memberCount != null && <span>{room.memberCount} 人</span>}
+          <span>{room.hidden ? '仅链接或群号' : '公开可搜'}</span>
+          <span>{room.isPrivate ? '申请加入' : '直接加入'}</span>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal title={null} open={open && Boolean(room)} onCancel={onClose} footer={null} centered destroyOnHidden width={560}>
+    <Modal title={title} open={open && Boolean(room)} onCancel={onClose} footer={null} centered destroyOnHidden width={520}>
       {room && (
-        <div className="flex h-[min(620px,78vh)] flex-col">
-          <header className="flex items-center gap-3 pr-8">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">{room.isPrivate ? <LockOutlined /> : <GlobalOutlined />}</div>
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-base font-semibold text-foreground">{room.name}</h2>
-              <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} title="复制 ID" className="mt-0.5">
-                {room.code} · {room.hidden ? '仅链接或群号' : '公开可搜'} · {room.isPrivate ? '申请加入' : '直接加入'}
-                {idCopied ? <CheckOutlined /> : <CopyOutlined />}
-              </Button>
-            </div>
-          </header>
-
-          <Tabs className="mt-4" size="sm" block items={tabs} activeKey={tab} onChange={setTab} aria-label="群组信息分类" />
-
-          <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+        <>
+          <div className="sticky top-0 z-10 bg-surface pb-4">
+            <Tabs block items={tabs} activeKey={tab} onChange={setTab} aria-label="群组信息分类" />
+          </div>
+          <div key={tab} className="min-w-0 min-h-[min(540px,calc(var(--dialog-viewport-height,100dvh)-12rem))]">
             {tab === 'overview' && (
-              <>
-                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary">{room.description || '暂无简介'}</p>
-                <p className="mt-2 text-xs text-foreground-muted">创建人 {room.owner.name} · {formatCreatedAt(room.createdAt)}</p>
-                <ConversationActions id={room.id} name={room.name} direct={false} owner={room.isCreator} active close={onClose}/>
+              <ConversationActions id={room.id} name={room.name} direct={false} owner={room.isCreator} active close={onClose}>
+                <section className="grid gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-body font-semibold">群组资料</h3>
+                    <Button variant="ghost" size="sm" onClick={() => void handleShare()} icon={<ShareAltOutlined />}>
+                      {shareState === 'shared' ? '已分享' : shareState === 'copied' ? '链接已复制' : '分享群组'}
+                    </Button>
+                  </div>
+                  {shareState === 'error' && <p role="alert" className="text-caption text-danger">分享失败，请稍后重试。</p>}
+                  {room.description && <p className="whitespace-pre-wrap break-words text-body text-foreground-secondary">{room.description}</p>}
+                  <div className="flex flex-wrap items-center gap-1 text-caption text-foreground-secondary">
+                    <span data-selectable>群号 {room.code}</span>
+                    <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} aria-label={idCopied ? '已复制群号' : '复制群号'}
+                      icon={idCopied ? <CheckOutlined /> : <CopyOutlined />} />
+                  </div>
+                  <p className="break-words text-caption text-foreground-muted">{room.owner.name} 创建于 {formatCreatedAt(room.createdAt)}</p>
+                </section>
                 <RoomNoticeSection room={room} />
-              </>
+              </ConversationActions>
             )}
             {tab === 'members' && <RoomMembersSection room={room} open={open} />}
             {tab === 'manage' && manageable && (
               <>
-          <Button onClick={()=>setEditing(true)}>编辑群组</Button>
-          <CreateRoomModal open={editing} room={room} onClose={()=>setEditing(false)} onSaved={()=>setEditing(false)} />
-          {room.isPrivate && room.isCreator && (
-            <section className="mt-6 border-t border-border pt-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><h3 className="text-sm font-semibold text-foreground">访问申请与成员</h3><p className="mt-0.5 text-xs text-foreground-muted">待处理 {management?.pendingCount ?? room.pendingRequestCount} 人 · 已授权 {management?.members.length ?? 0} 人</p></div>
-                <Button size="sm" variant="outline" type="button" disabled={managementLoading} onClick={() => void loadManagement()} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs"><ReloadOutlined className={managementLoading ? 'animate-spin' : ''} />刷新</Button>
-              </div>
-              {managementLoading && !management ? <div className="py-8 text-center text-sm text-foreground-muted"><LoadingOutlined className="mr-2" />加载中...</div> : (
-                <>
-                  <div className="mt-4"><div className="mb-2 text-xs font-medium text-foreground-muted">申请记录</div><div className="grid gap-2">
-                    {management?.applications.length ? management.applications.map((record) => <Applicant key={record.id} record={record} actions={record.status === 'pending' ? <><Button size="sm" aria-label="同意" variant="ghost" iconOnly type="button" disabled={actingId === record.id} onClick={() => void decide(record, 'approved')} className="inline-flex h-8 w-8 items-center justify-center" title="同意"><CheckOutlined /></Button><Button size="sm" aria-label="拒绝" variant="ghost" iconOnly type="button" disabled={actingId === record.id} onClick={() => void decide(record, 'rejected')} className="inline-flex h-8 w-8 items-center justify-center" title="拒绝"><CloseOutlined /></Button></> : undefined} />) : <div className="rounded-md bg-surface-inset px-3 py-5 text-center text-sm text-foreground-muted">暂无申请记录</div>}
-                  </div></div>
-                  <div className="mt-4"><div className="mb-2 text-xs font-medium text-foreground-muted">已授权成员</div><div className="grid gap-2">
-                    {management?.members.length ? management.members.map((record) => <Applicant key={record.id} record={record} actions={<Popconfirm title="删除该成员的访问权限？" description="如果对方正在聊天室，将被立即移出。" okText="删除授权" cancelText="取消" onConfirm={() => void revoke(record)}><Button size="sm" aria-label="删除授权" variant="ghost" iconOnly type="button" disabled={actingId === record.id} className="inline-flex h-8 w-8 items-center justify-center" title="删除授权"><UserDeleteOutlined /></Button></Popconfirm>} />) : <div className="rounded-md bg-surface-inset px-3 py-5 text-center text-sm text-foreground-muted">暂无已授权成员</div>}
-                  </div></div>
-                </>
-              )}
-              {managementError && <p className="mt-3 text-xs text-danger">{managementError}</p>}
-            </section>
-          )}
-
+                <Button block align="start" size="lg" icon={<Icon name="edit" />} onClick={() => setEditing(true)}>编辑群组</Button>
+                <CreateRoomModal open={editing} room={room} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
+                {room.isPrivate && room.isCreator && (
+                  <section className="mt-6 border-t border-border pt-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><h3 className="text-sm font-semibold text-foreground">访问申请与成员</h3><p className="mt-0.5 text-xs text-foreground-muted">待处理 {management?.pendingCount ?? room.pendingRequestCount} 人 · 已授权 {management?.members.length ?? 0} 人</p></div>
+                      <Button size="sm" variant="outline" type="button" disabled={managementLoading} onClick={() => void loadManagement()} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs"><ReloadOutlined className={managementLoading ? 'animate-spin' : ''} />刷新</Button>
+                    </div>
+                    {managementLoading && !management ? <div className="py-8 text-center text-sm text-foreground-muted"><LoadingOutlined className="mr-2" />加载中...</div> : (
+                      <>
+                        <div className="mt-4"><div className="mb-2 text-xs font-medium text-foreground-muted">申请记录</div><div className="grid gap-2">
+                          {management?.applications.length ? management.applications.map((record) => <Applicant key={record.id} record={record} actions={record.status === 'pending' ? <><Button size="sm" aria-label="同意" variant="ghost" iconOnly type="button" disabled={actingId === record.id} onClick={() => void decide(record, 'approved')} className="inline-flex h-8 w-8 items-center justify-center" title="同意"><CheckOutlined /></Button><Button size="sm" aria-label="拒绝" variant="ghost" iconOnly type="button" disabled={actingId === record.id} onClick={() => void decide(record, 'rejected')} className="inline-flex h-8 w-8 items-center justify-center" title="拒绝"><CloseOutlined /></Button></> : undefined} />) : <div className="rounded-md bg-surface-inset px-3 py-5 text-center text-sm text-foreground-muted">暂无申请记录</div>}
+                        </div></div>
+                        <div className="mt-4"><div className="mb-2 text-xs font-medium text-foreground-muted">已授权成员</div><div className="grid gap-2">
+                          {management?.members.length ? management.members.map((record) => <Applicant key={record.id} record={record} actions={<Popconfirm title="删除该成员的访问权限？" description="如果对方正在聊天室，将被立即移出。" okText="删除授权" cancelText="取消" onConfirm={() => void revoke(record)}><Button size="sm" aria-label="删除授权" variant="ghost" iconOnly type="button" disabled={actingId === record.id} className="inline-flex h-8 w-8 items-center justify-center" title="删除授权"><UserDeleteOutlined /></Button></Popconfirm>} />) : <div className="rounded-md bg-surface-inset px-3 py-5 text-center text-sm text-foreground-muted">暂无已授权成员</div>}
+                        </div></div>
+                      </>
+                    )}
+                    {managementError && <p className="mt-3 text-xs text-danger">{managementError}</p>}
+                  </section>
+                )}
               </>
             )}
           </div>
-
-          {shareState === 'error' && <p className="mt-2 text-xs text-danger">分享失败，请稍后重试。</p>}
-          <footer className="mt-4 flex justify-end border-t border-border pt-3">
-            <Button variant="primary" type="button" onClick={() => void handleShare()} className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"><ShareAltOutlined />{shareState === 'shared' ? '已分享' : shareState === 'copied' ? '链接已复制' : '分享群组'}</Button>
-          </footer>
-        </div>
+        </>
       )}
     </Modal>
   );

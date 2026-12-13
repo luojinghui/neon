@@ -235,6 +235,11 @@
     --shadow-card: inset 0 1px 0 hsl(var(--tone-card-highlight)), 0 0 0 1px hsl(var(--border) / .55), 0 1px 2px hsl(var(--shadow-color) / var(--tone-shadow-sm)), 0 8px 24px -14px hsl(var(--shadow-color) / var(--tone-shadow-xl));
   }
 
+  /* Stop pull-to-refresh at the viewport without cancelling gestures in nested scroll areas. */
+  html, body {
+    overscroll-behavior-y: none;
+  }
+
   html {
     @apply bg-background;
     /* Match semantic font sizes on mobile; Safari must not inflate isolated text blocks. */

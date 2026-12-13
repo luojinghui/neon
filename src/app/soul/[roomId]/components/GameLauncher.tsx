@@ -266,7 +266,10 @@ export function GameLauncher() {
     </>
   );
   const toggle = (next: boolean) => {
-    if (next) setSheet(window.matchMedia('(max-width: 640px), (pointer: coarse)').matches);
+    if (next) {
+      // Some installed apps report a fine primary pointer even on touch screens.
+      setSheet(navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 640px), (any-pointer: coarse)').matches);
+    }
     setOpen(next);
     if (!next) setError('');
   };
@@ -302,7 +305,8 @@ export function GameLauncher() {
         <Modal
           open
           centered
-          title={tabs || '星游'}
+          draggable={false}
+          title={tabs}
           aria-label="星游"
           width={420}
           classNames={{ body: styles.gameScroll }}

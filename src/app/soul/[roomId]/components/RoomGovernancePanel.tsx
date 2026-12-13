@@ -38,7 +38,7 @@ function NoticeEditor({ title, hint, value, maxLength, canEdit, onSave }: { titl
   return (
     <section className="rounded-lg bg-surface-inset px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium text-foreground-muted">{title}</h3>
+        <h3 className="text-body font-medium">{title}</h3>
         {canEdit && !editing && <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)} className="px-2 py-1 text-xs">{value ? '编辑' : '添加'}</Button>}
       </div>
       {editing ? (
@@ -51,7 +51,7 @@ function NoticeEditor({ title, hint, value, maxLength, canEdit, onSave }: { titl
           {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
         </div>
       ) : (
-        <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary">{value || `暂无${title}`}</p>
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-body text-foreground-secondary">{value || `暂无${title}`}</p>
       )}
     </section>
   );
@@ -86,7 +86,7 @@ function MemberRow({ member, canKick, busy, onKick }: { member: RoomMember; canK
 export function RoomNoticeSection({ room }: { room: ChatRoom }) {
   const canManage = room.isOwner === true;
   return (
-    <div className="mt-5 grid gap-3">
+    <div className="grid gap-3">
       <NoticeEditor title="公告" hint="向所有成员发布公告（最多 500 字）" value={room.announcement?.text || ''} maxLength={500} canEdit={canManage} onSave={(text) => soulChat.updateRoomAnnouncement(text)} />
       <NoticeEditor title="群规" hint="写下这个聊天的规则（最多 2000 字）" value={room.rules?.text || ''} maxLength={2000} canEdit={canManage} onSave={(text) => soulChat.updateRoomRules(text)} />
     </div>
