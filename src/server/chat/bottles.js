@@ -89,7 +89,7 @@ class Bottles {
   notifications(key, now = Date.now()) {
     this.sweep(now);
     return this.data.items
-      .filter((b) => b.owner === key && b.state === 'waiting')
+      .filter((b) => b.owner === key && b.state === 'waiting' && !b.dismissed)
       .map((b) => ({
         type: 'bottle.reply',
         id: b.id,
@@ -159,9 +159,10 @@ class Bottles {
       if (!b || (b.owner !== key && b.reader !== key)) throw unavailable;
       if (['reply', 'accept'].includes(action) && this.repository.blocked(b.owner, b.reader)) throw unavailable;
       const owner = b.owner === key;
-      if (action === 'read' && owner && b.state === 'waiting') {
-        if (!b.readAt) {
-          b.readAt = now;
+      if ((action === 'read' || action === 'dismiss') && owner && b.state === 'waiting') {
+        if (!b.readAt || (action === 'dismiss' && !b.dismissed)) {
+          b.readAt ??= now;
+          if (action === 'dismiss') b.dismissed = true;
           result.changed.add(key);
           this.repository.persist();
         }

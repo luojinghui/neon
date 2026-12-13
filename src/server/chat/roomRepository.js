@@ -398,6 +398,7 @@ class RoomRepository {
       if (!room || record.source !== 'request' || record.status === 'revoked') continue;
       const incoming = room.ownerId === user.id;
       if (!incoming && record.requesterId !== user.id) continue;
+      if (incoming ? record.dismissedByOwner === user.id : record.applicantDismissed) continue;
       items.push({ id: record.id, roomId: room.id, name: room.name, incoming, applicant: record.requesterName,
         status: record.status, note: record.note, time: Date.parse(record.updatedAt),
         unread: incoming ? record.status === 'pending' && !record.ownerRead : record.status !== 'pending' && !record.applicantRead });
@@ -405,13 +406,21 @@ class RoomRepository {
     return items;
   }
 
-  readApplication(user, roomId, id) {
+  updateApplicationNotice(user, { roomId, id, time, status } = {}, dismiss = false) {
     const room = this.getRoomOrThrow(roomId);
     const record = this.getRoomAccessRecords(roomId).find(r => r.id === id);
-    if (!record) throw new Error('申请已更新');
-    if (room.ownerId === user.id) record.ownerRead = true;
-    else if (record.requesterId === user.id) record.applicantRead = true;
-    else throw new Error('无法查看该申请');
+    // A new attempt can reuse the same application ID.
+    if (!record || record.source !== 'request' || record.status === 'revoked' ||
+        ((dismiss || time !== undefined) && (Date.parse(record.updatedAt) !== time || record.status !== status))) {
+      throw new Error('申请已更新，请刷新后重试');
+    }
+    if (room.ownerId === user.id) {
+      record.ownerRead = true;
+      if (dismiss) record.dismissedByOwner = user.id;
+    } else if (record.requesterId === user.id) {
+      record.applicantRead = true;
+      if (dismiss) record.applicantDismissed = true;
+    } else throw new Error('无法查看该申请');
     this.persist();
   }
 
@@ -670,6 +679,7 @@ class RoomRepository {
     };
     if (decision === 'approved') this.startMembership(room, current.requesterPublicKey);
     updated.applicantRead = false;
+    updated.applicantDismissed = false;
     this.roomAccess.set(key, updated);
     this.persist();
     return { room, record: updated };
@@ -1716,6 +1726,8 @@ class RoomRepository {
         requesterName: normalized.name,
         requesterAvatarUrl: normalized.avatarUrl,
         note: input.note || '', ownerRead: !!input.ownerRead, applicantRead: !!input.applicantRead,
+        dismissedByOwner: typeof input.dismissedByOwner === 'string' ? input.dismissedByOwner : undefined,
+        applicantDismissed: !!input.applicantDismissed,
         status: input.status,
         source: input.source === 'invite' ? 'invite' : 'request',
         attemptCount: input.status === 'revoked' ? 0 : Math.max(0, Math.min(ROOM_ACCESS_MAX_ATTEMPTS, Number(input.attemptCount) || 0)),

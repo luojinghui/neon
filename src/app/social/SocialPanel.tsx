@@ -1,6 +1,6 @@
 'use client';
 
-import { Checkbox } from '@/components/ui/checkbox';
+import { Popconfirm } from '@/components/ui/popconfirm';
 import { BottleDialog } from '../bottle/BottleDialog';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -9,18 +9,16 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { MessageOutlined, ReloadOutlined, SearchOutlined, StarOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Badge, Tag } from '@/components/ui/display';
+import { ReloadOutlined, SearchOutlined, StarOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useRef, useState } from 'react';
 import { createProfileHref } from '../profile/navigation';
 import { getProfileAvatar } from '../profile/types';
 import { ContactActions } from './ContactActions';
-import { refreshSocial, useSocialStore, socialAction } from './client';
+import { bottleAction, refreshSocial, useSocialStore, socialAction } from './client';
 
 export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
   const router = useRouter();
   const { applications, relationships, notifications, favorites, error, ready } = useSocialStore();
-  const [unreadOnly, setUnreadOnly] = useState(false);
   const [dialog, setDialog] = useState<string>();
   const [queries, setQueries] = useState({ messages: '', friends: '' });
   const [userId, setUserId] = useState('');
@@ -50,28 +48,34 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
       setBusy(false);
     }
   };
-  const status = { pending: '等待审核', approved: '已通过', rejected: '未通过' };
+  const status = { pending: '待审核', approved: '已通过', rejected: '未通过' };
+  const empty = !applications.length && !notifications.length && !query;
+  const history = (
+    <Button variant="ghost" size="sm" icon={<Icon name="history" />} aria-haspopup="dialog" onClick={() => setDialog('')}>
+      漂流记录
+    </Button>
+  );
   const items = [
     ...applications.map((a) => ({
       id: a.id,
       application: a,
-      unread: Number(a.unread),
+      unread: a.unread,
       time: a.time,
-      tag: a.incoming ? '入群申请' : a.status === 'pending' ? '我的申请' : '申请结果',
-      title: a.incoming ? a.applicant + ' · ' + a.name : a.name,
-      preview: (a.incoming && a.status === 'pending' ? '去处理' : status[a.status]) + (a.note ? ' · ' + a.note : '')
+      title: a.incoming ? a.applicant : a.name,
+      preview: [a.incoming ? a.name : '', a.note].filter(Boolean).join(' · '),
+      label: a.status === 'pending' ? (a.incoming ? '入群申请' : '等待审核') : '申请' + status[a.status]
     })),
     ...notifications.map((n) => ({
       id: n.id,
       application: null,
-      unread: Number(n.unread),
+      unread: n.unread,
       time: n.time,
-      tag: '漂流瓶',
-      title: '收到回信',
-      preview: n.preview
+      title: '漂流瓶回信',
+      preview: n.preview,
+      label: ''
     }))
   ]
-    .filter((item) => (!unreadOnly || item.unread) && `${item.tag} ${item.title}  ${item.preview}`.toLowerCase().includes(search))
+    .filter((item) => `${item.title} ${item.label} ${item.preview}`.toLowerCase().includes(search))
     .sort((a, b) => b.time - a.time);
   const friends = (deleted ? relationships.filter((r) => r.removedByMe).map((r) => r.peer) : favorites).filter((item) =>
     `${item.name} ${item.userId}`.toLowerCase().includes(search)
@@ -87,7 +91,7 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
   };
 
   return (
-    <section className="pt-5" aria-label={section === 'messages' ? '我的消息列表' : '我的联系人'}>
+    <section className={isFriends ? 'pt-5' : 'pt-2'} aria-label={section === 'messages' ? '我的消息列表' : '我的联系人'}>
       {isFriends && (
         <div className="mb-3 flex gap-2">
           <Button size="sm" variant={deleted ? 'ghost' : 'outline'} onClick={() => showDeleted(false)}>
@@ -98,10 +102,10 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
           </Button>
         </div>
       )}
-      {selected && (
+      {!isFriends && selected && (
         <Modal title={selected.name} open footer={null} onCancel={() => select('')}>
           <p>
-            {selected.applicant} · {status[selected.status]}
+            {selected.incoming ? selected.applicant : '我的申请'} · {status[selected.status]}
           </p>
           <p className="my-3 break-words text-foreground-secondary">{selected.note}</p>
           {notice && <p role="alert">{notice}</p>}
@@ -123,66 +127,61 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
               ))}
             {selected.status === 'approved' && (
               <Button variant="primary" onClick={() => router.push('/soul/' + selected.roomId)}>
-                打开群聊
+                进入星球
               </Button>
             )}
-            {!selected.incoming && selected.status === 'rejected' && <Button onClick={() => router.push('/soul/' + selected.roomId)}>查看群组</Button>}
+            {!selected.incoming && selected.status === 'rejected' && <Button onClick={() => router.push('/soul/' + selected.roomId)}>查看星球</Button>}
           </div>
         </Modal>
       )}
       {!isFriends && dialog !== undefined && <BottleDialog initialId={dialog || undefined} close={() => setDialog(undefined)} />}
-      <div className="mb-2 flex items-center gap-1 min-[360px]:gap-2 sm:gap-4">
-        <div className="min-w-0 flex-1 sm:max-w-72">
-          <Input
-            prefix={isFriends ? <SearchOutlined aria-hidden="true" /> : undefined}
-            allowClear
-            type="search"
-            aria-label={isFriends ? '搜索联系人昵称或 ID' : '搜索类型、昵称、ID 或最近消息'}
-            placeholder={isFriends ? '搜索联系人' : '搜索消息'}
-            value={query}
-            onChange={(event) => setQueries((current) => ({ ...current, [section]: event.target.value }))}
-          />
+      {(isFriends || !empty || error) && (
+        <div className="mb-2 flex items-center gap-2 sm:gap-4">
+          <div className="min-w-0 flex-1 sm:max-w-72">
+            <Input
+              prefix={<SearchOutlined aria-hidden="true" />}
+              allowClear
+              type="search"
+              aria-label={isFriends ? '搜索联系人昵称或 ID' : '搜索消息'}
+              placeholder={isFriends ? '搜索联系人' : '搜索消息'}
+              value={query}
+              onChange={(event) => setQueries((current) => ({ ...current, [section]: event.target.value }))}
+            />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {!isFriends && history}
+            {isFriends && (
+              <Button
+                variant="primary"
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setUserId('');
+                  setFindUserOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <UserAddOutlined aria-hidden="true" />
+                找朋友
+              </Button>
+            )}
+            {(isFriends || error) && (
+              <Button
+                variant="ghost"
+                iconOnly
+                type="button"
+                aria-label={isFriends ? '刷新联系人' : '刷新消息'}
+                title="刷新"
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
+                className="inline-flex w-9 items-center justify-center"
+              >
+                <ReloadOutlined spin={refreshing} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         </div>
-        {!isFriends && (
-          <Checkbox size="sm" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)}>
-            只看未读
-          </Checkbox>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {!isFriends && (
-            <Button variant="ghost" size="sm" aria-label="漂流记录" title="漂流记录" aria-haspopup="dialog" icon={<Icon name="history" />} onClick={() => setDialog('')}>
-              <span className="hidden sm:inline">漂流记录</span>
-            </Button>
-          )}
-          {isFriends && (
-            <Button
-              variant="primary"
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setUserId('');
-                setFindUserOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <UserAddOutlined aria-hidden="true" />
-              找朋友
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            iconOnly
-            type="button"
-            aria-label={isFriends ? '刷新联系人' : '刷新消息'}
-            title="刷新"
-            disabled={refreshing}
-            onClick={() => void handleRefresh()}
-            className="inline-flex w-9 items-center justify-center"
-          >
-            <ReloadOutlined spin={refreshing} aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
+      )}
       {isFriends && (
         <Modal
           title="找朋友"
@@ -244,58 +243,66 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
           {items.map((item) => {
             const date = new Date(item.time);
             const timestamp = date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-            const row = (
-              <span className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left sm:gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary sm:size-11">
-                  <Icon name="inbox" size="lg" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate text-body font-medium text-foreground">{item.title}</span>
-                    <Tag className="shrink-0" color={item.application ? 'default' : 'processing'}>
-                      {item.tag}
-                    </Tag>
-                    <time className="ml-auto shrink-0 text-caption font-normal text-foreground-muted" title={timestamp}>
-                      <span className="hidden sm:inline">{timestamp}</span>
-                      <span className="sm:hidden">
-                        {date.toDateString() === today
-                          ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-                          : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
-                      </span>
-                    </time>
-                  </span>
-                  <span className="mt-1 flex items-center gap-2">
-                    <span className="flex-1 truncate text-body font-normal text-foreground-muted">{item.preview}</span>
-                    {item.unread > 0 && <Badge count={item.unread} />}
-                  </span>
-                </span>
-              </span>
-            );
+            const app = item.application;
+            const notice = app && { roomId: app.roomId, id: app.id, time: app.time, status: app.status };
             return (
-              <div key={`${item.application ? 'direct' : 'bottle'}:${item.id}`}>
-                <Button
-                  block
-                  variant="ghost"
-                  aria-haspopup="dialog"
-                  onClick={() => {
-                    if (!item.application) return setDialog(item.id);
-                    select(item.id);
-                    setNotice('');
-                    void socialAction('room:access:read', { roomId: item.application.roomId, id: item.id }).catch(() => setNotice('未能同步已读状态'));
+              <div key={`${app ? 'application' : 'bottle'}:${item.id}:${item.time}:${app?.status}`} className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 rounded-md">
+                  <Button
+                    block
+                    variant="ghost"
+                    data-ui-surface=""
+                    aria-haspopup="dialog"
+                    disabled={!ready}
+                    onClick={() => {
+                      if (!notice) return setDialog(item.id);
+                      select(item.id);
+                      setNotice('');
+                      if (item.unread) void socialAction('room:access:read', notice).catch(() => setNotice('已读状态同步失败'));
+                    }}
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left sm:py-4">
+                      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${app ? 'bg-primary-soft text-primary' : 'bg-accent-soft text-accent'}`}>
+                        <Icon name={app ? (app.incoming ? 'user-add' : 'team') : 'send'} size="lg" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="sr-only">{item.unread ? '未读' : '已读'}</span>
+                        <span className="flex items-center gap-2">
+                          <span className={`truncate text-body font-medium ${item.unread ? 'text-foreground' : 'text-foreground-muted'}`}>{item.title}</span>
+                          <time className="ml-auto shrink-0 text-caption font-normal text-foreground-muted" title={timestamp} dateTime={date.toISOString()}>
+                            {date.toDateString() === today
+                              ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+                              : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
+                          </time>
+                        </span>
+                        <span className={`mt-1 block truncate text-caption font-normal ${item.unread ? 'text-foreground' : 'text-foreground-muted'}`}>
+                          {[item.label, item.preview].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                    </span>
+                  </Button>
+                </div>
+                <Popconfirm
+                  title="删除这条消息？"
+                  description={app?.status === 'pending' ? '不会取消入群申请' : !app ? '漂流记录仍会保留' : undefined}
+                  okText="删除"
+                  onConfirm={async () => {
+                    if (notice) await socialAction('room:access:dismiss', notice);
+                    else await bottleAction('dismiss', { id: item.id });
                   }}
                 >
-                  {row}
-                </Button>
+                  <Button variant="ghost" icon={<Icon name="trash" />} disabled={!ready} aria-label={`删除消息：${item.title}`} title="删除消息" />
+                </Popconfirm>
               </div>
             );
           })}
-          {ready && items.length === 0 && (
-            <div className="flex flex-col items-center py-10 text-center">
-              <MessageOutlined className="mb-3 text-2xl text-foreground-muted/60" aria-hidden="true" />
-              <p className="text-body text-foreground-secondary">{search ? '没有匹配的消息' : unreadOnly ? '没有未读消息' : '暂无消息'}</p>
-              <p className="mt-2 text-caption text-foreground-muted">
-                {unreadOnly ? '取消“只看未读”可查看已读消息。' : search ? '换个关键词试试。' : '入群申请、审核结果和漂流瓶回信会显示在这里。'}
-              </p>
+          {ready && !error && items.length === 0 && (
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
+              <span className="grid size-12 place-items-center rounded-full bg-primary-soft text-primary">
+                <Icon name={search ? 'search' : 'inbox'} size={24} />
+              </span>
+              <p role="status" className="text-body text-foreground-muted">{search ? '未找到消息' : '暂无消息'}</p>
+              {empty && history}
             </div>
           )}
         </div>

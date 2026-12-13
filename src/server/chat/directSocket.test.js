@@ -454,3 +454,53 @@ test('discovery, membership, approval, group unread and leaving are separate', a
     await rejected(b,'chat:send',{roomId,content:'不可发送'});
   }
 });
+
+test('dismissing an application is local to each inbox and never hides the next decision or attempt', async t => {
+  const f = await fixture(t);
+  const owner = await f.connect(0), applicant = await f.connect(1), other = await f.connect(2);
+  const secondDevice = await f.connect(0);
+  const { id: roomId } = await accepted(owner, 'rooms:create', { name: '新星球', isPrivate: true });
+  const inbox = async socket => (await accepted(socket, 'social:list')).applications;
+  await accepted(applicant, 'room:access:request', { roomId });
+  const [pending] = await inbox(owner);
+  const dismiss = 'room:access:dismiss';
+  await rejected(other, dismiss, pending);
+  await accepted(applicant, dismiss, pending);
+  assert.deepEqual(await inbox(applicant), []);
+  assert.ok((await inbox(owner))[0].unread);
+  const changed = once(secondDevice, 'social:changed');
+  await accepted(owner, dismiss, pending);
+  await changed;
+  assert.deepEqual(await inbox(secondDevice), []);
+  await f.repository.writeQueue;
+  const restored = new RoomRepository({ dataFile: f.repository.dataFile });
+  assert.equal(restored.getRoomAccessRecords(roomId)[0].status, 'pending');
+  for (const profile of f.profiles.slice(0, 2)) {
+    assert.deepEqual(restored.accessInbox({ id: 'guest-' + profile.uuid }), []);
+  }
+  await restored.writeQueue;
+  await accepted(owner, 'room:access:decide', { roomId, requesterId: pending.id, decision: 'rejected' });
+  await rejected(applicant, dismiss, pending);
+  const [result] = await inbox(applicant);
+  assert.ok(result.unread && result.status === 'rejected');
+  assert.deepEqual(await inbox(owner), []);
+  await accepted(applicant, dismiss, result);
+  await accepted(applicant, 'room:access:request', { roomId });
+  assert.ok((await inbox(owner))[0].unread);
+  assert.equal((await inbox(applicant))[0].status, 'pending');
+});
+
+test('only the bottle owner can dismiss a reply and the original stays in history', async t => {
+  const f = await fixture(t);
+  const owner = await f.connect(0), reader = await f.connect(1);
+  const { item: { id } } = await accepted(owner, 'bottle:action', { action: 'cast', body: '你好', token: 'request-1' });
+  await accepted(reader, 'bottle:action', { action: 'pick', token: 'request-2' });
+  await accepted(reader, 'bottle:action', { action: 'reply', id, body: '回信' });
+  await rejected(reader, 'bottle:action', { action: 'dismiss', id });
+  await accepted(owner, 'bottle:action', { action: 'dismiss', id });
+  assert.deepEqual((await accepted(owner, 'social:list')).notifications, []);
+  const [letter] = (await accepted(owner, 'bottle:action', { action: 'list' })).items;
+  assert.equal(letter.reply, '回信');
+  assert.equal(letter.unread, false);
+  await accepted(owner, 'bottle:action', { action: 'accept', id });
+});

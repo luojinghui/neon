@@ -420,7 +420,12 @@ const onSocket = (socket, io) => {
   }));
   socket.on('room:access:read', (input, ack) => respond(ack, () => {
     const user = requireUser(socket);
-    repository.readApplication(user, input?.roomId, input?.id);
+    repository.updateApplicationNotice(user, input);
+    emitToUser(io, user.id, 'social:changed');
+  }));
+  socket.on('room:access:dismiss', (input, ack) => respond(ack, () => {
+    const user = requireUser(socket);
+    repository.updateApplicationNotice(user, input, true);
     emitToUser(io, user.id, 'social:changed');
   }));
   socket.on('room:exit', (input, ack) => respond(ack, () => {

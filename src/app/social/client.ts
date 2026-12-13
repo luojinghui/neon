@@ -124,7 +124,7 @@ export type Bottle = {
   state: 'sea' | 'held' | 'waiting' | 'chat' | 'closed' | 'recalled' | 'expired' | 'released' | 'removed';
 };
 type BottleResult = { item?: Bottle; items?: Bottle[]; left: { cast: number; pick: number } };
-export type BottleAction = 'quota' | 'list' | 'cast' | 'pick' | 'reply' | 'read' | 'accept' | 'report' | 'recall' | 'cancel' | 'release';
+export type BottleAction = 'quota' | 'list' | 'cast' | 'pick' | 'reply' | 'read' | 'dismiss' | 'accept' | 'report' | 'recall' | 'cancel' | 'release';
 export async function bottleAction(action: BottleAction, input: { id?: string; body?: string; reason?: string; token?: string } = {}) {
   if (!transport || !useSocialStore.getState().ready) throw new Error('正在连接，请稍后重试');
   return transport.emitWithAck<BottleResult>('bottle:action', { action, ...input });
