@@ -3,7 +3,7 @@
 import { DocumentViewer } from '@/components/documents';
 import { format } from '@/components/documents/client';
 import { FileTextOutlined, LoadingOutlined } from '@ant-design/icons';
-import { Modal } from '@/components/ui/modal';
+import { PreviewContent, PreviewPanel } from '@/components/documents/PreviewPanel';
 import mammoth from 'mammoth';
 import { useEffect, useMemo, useState } from 'react';
 import type { ChatAttachment } from '../../core/types';
@@ -103,41 +103,25 @@ export function FilePreviewModal({ attachment, open, onClose }: FilePreviewModal
 
   if (attachment && format(attachment.name)) return open ? <DocumentViewer source={{ name: attachment.name, url: attachment.url }} onClose={onClose} /> : null;
 
+  if (!open) return null;
   return (
-    <Modal
-      rootClassName="soul-file-preview-modal"
-      title={
-        <span className="soul-file-preview-title" title={previewTitle}>
-          {previewTitle}
-        </span>
-      }
-      open={open}
-      onCancel={onClose}
-      footer={null}
-      centered
-      width={900}
-      destroyOnHidden
-    >
-      <div className="soul-file-preview-body flex h-[min(72vh,760px)] min-h-80 overflow-hidden bg-transparent">
+    <PreviewPanel name={previewTitle} onClose={onClose}>
+      <PreviewContent name={previewTitle} onClose={onClose} pending={loading || !!error}>
         {loading && (
-          <div className="flex flex-1 items-center justify-center gap-2 text-sm text-foreground-muted">
+          <div role="status" className="m-auto flex items-center gap-2 text-body text-foreground-muted">
             <LoadingOutlined /> 正在加载预览…
           </div>
         )}
-
         {!loading && error && (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <FileTextOutlined className="mb-3 text-3xl text-foreground-muted" />
-            <div className="text-sm text-foreground-secondary">{error}</div>
+          <div role="alert" className="m-auto flex flex-col items-center px-6 text-center text-foreground-secondary">
+            <FileTextOutlined className="mb-3 text-heading text-foreground-muted" />
+            {error}
           </div>
         )}
-
-        {!loading && !error && previewUrl && <iframe title={attachment?.name || '文件预览'} src={previewUrl} className="h-full w-full border-0 bg-white" />}
-
-        {!loading && !error && textContent && <pre className="h-full w-full overflow-auto whitespace-pre-wrap break-words p-5 text-sm leading-6 text-foreground">{textContent}</pre>}
-
-        {!loading && !error && documentHtml && <article className="docx-preview h-full w-full overflow-auto bg-white p-6 text-neutral-900" dangerouslySetInnerHTML={{ __html: documentHtml }} />}
-      </div>
-    </Modal>
+        {previewUrl && <iframe title={previewTitle} src={previewUrl + '#toolbar=0&navpanes=0'} className="h-full w-full border-0" />}
+        {textContent && <pre className="note-paper whitespace-pre-wrap leading-relaxed">{textContent}</pre>}
+        {documentHtml && <article className="note-paper docx-preview" dangerouslySetInnerHTML={{ __html: documentHtml }} />}
+      </PreviewContent>
+    </PreviewPanel>
   );
 }

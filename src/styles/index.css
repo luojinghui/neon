@@ -534,73 +534,6 @@
   background: hsl(var(--foreground-muted) / 0.38);
 }
 
-.soul-file-preview-modal .ui-modal-container {
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-}
-
-.soul-file-preview-modal .ui-modal-body {
-  overflow: hidden;
-}
-
-.soul-file-preview-modal .ui-modal-header {
-  min-width: 0;
-  padding-inline-end: 2.5rem;
-}
-
-.soul-file-preview-modal .ui-modal-footer {
-  margin-top: 12px;
-}
-
-.soul-file-preview-title {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 640px) {
-  .soul-file-preview-modal.ui-modal-root[data-centered] .ui-modal-wrap {
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .soul-file-preview-modal.ui-modal-root .ui-modal.ui-modal-container {
-    top: 0;
-    width: 100vw !important;
-    max-width: 100vw;
-    height: var(--dialog-viewport-height, 100dvh);
-    max-height: var(--dialog-viewport-height, 100dvh);
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: 0;
-    padding-top: max(16px, env(safe-area-inset-top));
-    padding-right: max(16px, env(safe-area-inset-right));
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
-    padding-left: max(16px, env(safe-area-inset-left));
-  }
-
-  .soul-file-preview-modal .ui-modal-body {
-    display: flex;
-    min-height: 0;
-    flex: 1;
-  }
-
-  .soul-file-preview-modal .ui-modal-footer {
-    flex: none;
-    margin-top: 12px;
-  }
-
-  .soul-file-preview-body {
-    width: 100%;
-    height: auto !important;
-    min-height: 0;
-    flex: 1;
-  }
-
-}
-
 .docx-preview {
   font-family: var(--font-sans);
   line-height: 1.7;
@@ -658,7 +591,6 @@
 
 .docx-preview td,
 .docx-preview th {
-  border: 1px solid hsl(var(--border));
   padding: 0.45rem 0.6rem;
 }
 

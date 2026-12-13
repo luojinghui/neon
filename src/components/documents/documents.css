@@ -62,12 +62,15 @@
 .note-txt {
   color: hsl(var(--success));
 }
-.note-view .ui-modal-mask {
-  backdrop-filter: blur(6px);
-}
-.note-view .ui-modal-wrap .ui-modal-container {
+.note-view.ui-modal-root[data-centered] .ui-modal-wrap {
   padding: 0;
-  height: min(90dvh, 990px);
+}
+.note-view.ui-modal-root[data-centered] .ui-modal-container {
+  height: var(--dialog-viewport-height, 100dvh);
+  max-height: 100%;
+  padding: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
 }
 .note-view .ui-modal-body {
@@ -76,22 +79,41 @@
   flex: 1;
   overflow: hidden;
 }
-/* The fullscreen modal already supplies the safe-area inset. */
 .note-view .app-sticky-header {
   top: 0;
 }
-.note-title {
-  max-width: calc(100vw - 2 * var(--app-page-gutter) - 11rem - var(--app-safe-left) - var(--app-safe-right));
+.note-view .app-content-width {
+  max-width: none;
+}
+.note-view .app-topbar-grid {
+  grid-template-columns: 0 minmax(0, 1fr) auto;
+}
+.note-view .app-topbar-title {
+  justify-content: start;
+  text-align: left;
+  padding-right: 0.75rem;
 }
 .note-scroll {
   min-height: 0;
   position: relative;
   flex: 1;
+  width: min(1208px, 100% - 2 * var(--app-page-gutter));
+  margin-inline: auto;
   overflow: auto;
   overscroll-behavior: contain;
 }
+.note-content {
+  height: 100%;
+}
 .note-scroll iframe {
   display: block;
+}
+.note-zoom {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  margin: 0.5rem var(--app-page-gutter);
+  color: hsl(var(--foreground-secondary));
 }
 .note-float {
   position: absolute;
@@ -103,11 +125,15 @@
   border-radius: var(--radius-md);
 }
 .note-paper {
-  max-width: 816px;
-  margin: auto;
-  padding: 2rem 1.75rem 6rem;
+  padding-block: 1.5rem;
   font-size: var(--font-size-body-lg);
   overflow-wrap: anywhere;
+}
+.note-paper [data-ui-textarea] {
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  line-height: 1.8;
 }
 .note-tree details {
   padding-left: 1.25rem;
@@ -135,16 +161,6 @@
   color: hsl(var(--success));
   white-space: pre-wrap;
 }
-.note-view.note-wide .ui-modal-wrap {
-  padding: 0;
-}
-.note-view.note-wide .ui-modal-wrap .ui-modal-container {
-  width: 100% !important;
-  height: 100%;
-  max-height: 100%;
-  border-radius: 0;
-  padding: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
-}
 @media (max-width: 639px) {
   .note-tools {
     padding: 1rem 0;
@@ -165,36 +181,14 @@
     height: 32px;
     margin-right: 0.125rem;
   }
-  .note-view.note-view .ui-modal-wrap {
-    padding: 0;
-  }
-  .note-view .ui-modal-wrap .ui-modal-container {
-    width: 100% !important;
-    height: 100%;
-    max-height: 100%;
-    border-radius: 0;
-    padding: var(--app-safe-top) 0 var(--app-safe-bottom);
-  }
   .note-paper {
-    padding: 1.25rem 1rem 5rem;
+    padding-block: 1rem;
   }
   .note-tree details {
     padding-left: 0.5rem;
   }
-  .note-focus .app-sticky-header {
-    position: absolute;
-    top: var(--app-safe-top);
-    left: 0;
-    pointer-events: none;
-  }
-  .note-focus .app-sticky-header button {
-    pointer-events: auto;
-  }
-  .note-focus .app-topbar-title,
-  .note-focus .app-topbar-controls {
-    display: none;
-  }
-  .note-focus .note-scroll {
-    padding-top: var(--app-topbar-height);
+  .note-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 0.5rem;
   }
 }

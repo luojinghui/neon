@@ -15,6 +15,7 @@ import { ImagePreview } from '@/components/image-viewer/ImagePreview';
 import type { ChatMessage } from './types';
 import { formatTime, getAvatarUrl } from './types';
 import { MessageActions } from './MessageActions';
+import styles from './chat-menus.module.css';
 import { FilePreviewModal } from './FilePreviewModal';
 import { MessageText } from './MessageText';
 import { MessageReply } from './MessageReply';
@@ -142,7 +143,7 @@ export function MessageBubble({ message, onPreviewImage }: { message: ChatMessag
           <ContactActions contact={{publicKey:message.senderKey,userId:message.senderId,name:message.senderName,avatarUrl:message.senderAvatar || ''}} showMessage={!direct}/>
         </Modal>}
       </>}
-      <div className={`flex min-w-0 max-w-[85%] flex-col ${isLocal ? 'items-end' : 'items-start'}`}>
+      <div className={`${styles.message} flex min-w-0 max-w-[85%] flex-col ${isLocal ? 'items-end' : 'items-start'}`}>
         <div className={`flex max-w-full items-center gap-1.5 leading-none ${isLocal ? 'flex-row-reverse' : ''}`}>
           {!direct && <><Link href={profileHref} className="max-w-[min(52vw,320px)] truncate rounded-sm text-sm font-medium text-foreground outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/30">
             {message.senderName}

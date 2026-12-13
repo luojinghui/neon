@@ -27,7 +27,14 @@ module.exports = async function testExperienceFixes(host, guest, url, output, wa
   await host.getByRole('textbox', { name: '输入消息', exact: true }).fill('一键撤回回归验证');
   await host.getByRole('button', { name: '发送', exact: true }).click();
   const recalled = host.locator('article').filter({ has: host.getByText('一键撤回回归验证', { exact: true }) });
-  await recalled.getByRole('button', { name: '更多操作', exact: true }).click();
+  const actions = recalled.getByRole('button', { name: '更多操作', exact: true });
+  const desktop = await host.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches);
+  const opacity = () => actions.evaluate(el => getComputedStyle(el).opacity);
+  await host.mouse.move(0, 0);
+  assert.equal(await opacity(), desktop ? '0' : '1');
+  if (desktop) await recalled.getByText('一键撤回回归验证', { exact: true }).hover();
+  assert.equal(await opacity(), '1');
+  await actions.click();
   await host.getByRole('button', { name: /撤回/ }).click();
   await recalled.waitFor({ state: 'hidden' });
   assert.equal(await host.getByText('撤回这条消息？', { exact: true }).count(), 0);

@@ -11,22 +11,22 @@ const shell = `<!doctype html><html lang="zh-CN"><head>
 <style>
 * { box-sizing:border-box }
 html { overflow-wrap:anywhere; font: var(--font-size-body-lg)/1.9 var(--font-sans); color:hsl(var(--foreground)); }
-body { max-width: 816px; padding:32px 28px 96px; margin:0 auto }
+body { padding:24px 0; margin:0 auto }
 h1,h2,h3 { line-height:1.45; margin: 1.25em 0 .5em; font-weight:600 }
 h1:first-child { margin-top:0 } h1 { font-size:var(--font-size-display) } h2 {font-size:var(--font-size-heading)}
 p { margin: .75em 0 }
 table { border-collapse: collapse; width:100%; text-align:left; font-size:var(--font-size-body); margin:1em 0 }
-td,th { padding:.6em 1em; border:1px solid hsl(var(--border)) }
+td,th { padding:.6em 1em; vertical-align:top }
 th,table>tr:first-child { background:hsl(var(--surface-hover)); font-weight:500 }
 img { max-width:100%; height:auto; border-radius:var(--radius-md) }
-blockquote { padding-left:1em; margin-left:0; border-left:3px solid hsl(var(--primary)); color:hsl(var(--foreground-secondary)) }
+blockquote { padding-left:1em; margin-left:0;  color:hsl(var(--foreground-secondary)) }
 pre,code { background:hsl(var(--surface-inset)); border-radius:var(--radius-sm); white-space:pre-wrap } pre { padding:1em }
 [data-note-text][contenteditable=plaintext-only] { cursor:text; min-width:1ch; min-height:1em; white-space:pre-wrap }
 [contenteditable=plaintext-only]:empty {display:inline-block}
 img[tabindex="0"] { cursor:pointer }
 [contenteditable=plaintext-only]:focus,img[tabindex="0"]:focus { outline:1px solid hsl(var(--primary)) !important; outline-offset:2px }
 @media (hover:hover) { [contenteditable=plaintext-only]:hover { outline:1px dashed hsl(var(--primary) / .45);outline-offset:2px } }
-@media(max-width:640px){ body {padding:20px 18px 96px} h1{font-size:var(--font-size-heading)} td,th{padding:.4em} }
+@media(max-width:640px){ body {padding:16px 0} h1{font-size:var(--font-size-heading)} td,th{padding:.4em} }
 </style></head><body></body></html>`;
 
 export type EditorProps = {
@@ -69,7 +69,6 @@ export function MarkupView({ source, editing, onText, onComposition, markdown, o
       'foreground-secondary',
       'surface-inset',
       'surface-hover',
-      'border',
       'primary'
     ])
       doc.documentElement.style.setProperty('--' + token, computed.getPropertyValue('--' + token));

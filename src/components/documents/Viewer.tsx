@@ -2,17 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ReadOutlined } from '@ant-design/icons';
-import { TopBar } from '@/components/topbar';
+import { PreviewContent, PreviewPanel } from './PreviewPanel';
 import { Button } from '@/components/ui/button';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { Icon } from '@/components/ui/icon';
-import { Modal } from '@/components/ui/modal';
 import { message } from '@/components/ui/message';
 import { library, format, readText, download, limit, type Note, type DocumentFile } from './client';
 import { Share } from './Share';
 import { MarkupView } from './MarkupView';
 import { JsonView, PlainView } from './JsonView';
-import './documents.css';
 
 type Source = { noteId: string; onUpdate: (item: Note) => void } | { token: string } | { name: string; url: string } | { file: File; replace: (file: File) => void };
 type Props = { source: Source; onClose: () => void };
@@ -36,9 +34,7 @@ export default function Viewer({ source, onClose }: Props) {
   const [initial] = useState(source);
   const [file, setFile] = useState<Content>();
   const [error, setError] = useState('');
-  const [wide, setWide] = useState(false);
   const [retry, setRetry] = useState(0);
-  const guest = 'token' in initial;
   useEffect(() => {
     const controller = new AbortController();
     load(initial, controller.signal)
@@ -51,30 +47,15 @@ export default function Viewer({ source, onClose }: Props) {
     return () => controller.abort();
   }, [initial, retry]);
   const closeRef = useRef<() => void>(onClose);
-  function back() {
-    if (wide) setWide(false);
-    else if (file) closeRef.current();
-    else onClose();
-  }
+  const close = () => closeRef.current();
   return (
-    <Modal
-      open
-      centered
-      footer={null}
-      closable={false}
-      draggable={false}
-      onCancel={back}
-      rootClassName={'note-view' + (wide || guest ? ' note-wide' : '') + (wide ? ' note-focus' : '')}
-      mobilePresentation="dialog"
-      width={1060}
-      aria-label={file?.name || '文档查看器'}
-    >
+    <PreviewPanel name={file?.name || '文档查看器'} onClose={close}>
       {file ? (
-        <Reader file={file} source={initial} wide={wide} toggle={() => setWide(!wide)} onClose={onClose} back={back} closeRef={closeRef} />
+        <Reader file={file} source={initial} onClose={onClose} closeRef={closeRef} />
       ) : (
-        <div className="m-auto flex flex-col items-center gap-4 p-6" role="status">
-          {error || <Icon name="loading" />}
-          <div className="flex gap-2">
+        <PreviewContent name="" pending onClose={onClose}>
+          <div className="m-auto flex flex-col items-center gap-4 p-6" role="status">
+            {error || <Icon name="loading" label="正在加载文档" />}
             {error && (
               <Button
                 onClick={() => {
@@ -85,17 +66,16 @@ export default function Viewer({ source, onClose }: Props) {
                 重试
               </Button>
             )}
-            <Button onClick={onClose}>返回</Button>
           </div>
-        </div>
+        </PreviewContent>
       )}
-    </Modal>
+    </PreviewPanel>
   );
 }
 
-type ReaderProps = Props & { file: Content; wide: boolean; toggle: () => void; back: () => void; closeRef: { current: () => void } };
+type ReaderProps = Props & { file: Content; closeRef: { current: () => void } };
 
-function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderProps) {
+function Reader({ source, file, onClose, closeRef }: ReaderProps) {
   const guest = 'token' in source;
   const [note, setNote] = useState(file.note);
   const [sharing, setSharing] = useState(false);
@@ -250,7 +230,8 @@ function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderP
     if (close) onClose();
     else setEditing(false);
   }
-  closeRef.current = () => void leave(true);
+  const close = () => void leave(true);
+  closeRef.current = close;
   async function copy() {
     setBusy(true);
     try {
@@ -271,7 +252,6 @@ function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderP
   }
   const editable = !!note || 'file' in source;
   const menu: DropdownItem[] = [
-    { key: 'full', label: wide ? '退出全屏' : '全屏', icon: <Icon name={wide ? 'fullscreen-exit' : 'fullscreen'} />, onClick: toggle },
     ...(note
       ? [
           {
@@ -289,56 +269,46 @@ function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderP
   const editor = { source: initial.slice(bom.length), editing, onText: change, onComposition: composition };
   return (
     <>
-      <TopBar
-        position="sticky"
-        className="shrink-0"
-        leading={<Button aria-label={wide ? '退出全屏' : '返回'} icon={<Icon name={wide ? 'fullscreen-exit' : 'left'} />} onClick={back} />}
-        middle={
-          <div>
-            <div className="note-title truncate text-body-lg font-semibold" title={name}>
-              {name}
-            </div>
-            <div className="text-caption text-foreground-muted" role="status">
-              {editing ? (problem ? '' : status || '编辑中') : guest ? '仅查看' : ''}
-            </div>
-          </div>
-        }
-        primaryAction={
-          guest ? (
-            !wide && <Button aria-label="全屏" icon={<Icon name="fullscreen" />} onClick={toggle} />
-          ) : (
-            // Keep the existing dropdown beside the pen instead of folding it into a second mobile menu.
+      <PreviewContent
+        name={name}
+        status={editing ? (problem ? '' : status || '编辑中') : guest ? '仅查看' : ''}
+        onClose={close}
+        onComposition={composition}
+        actions={
+          !guest && (
             <>
               {editable ? (
                 <Button
+                  variant="ghost"
                   aria-label={editing ? '返回阅读' : '编辑'}
                   title={editing ? '返回阅读' : '编辑'}
                   icon={editing ? <ReadOutlined className="text-primary" /> : <Icon name="edit" />}
                   onClick={() => (editing ? void leave(false) : setEditing(true))}
                 />
               ) : (
-                <Button aria-label="存入云记" title="存入云记" loading={busy} onClick={copy} icon={<Icon name="cloud" />} />
+                <Button variant="ghost" aria-label="存入云记" title="存入云记" loading={busy} onClick={copy} icon={<Icon name="cloud" />} />
               )}
               <Dropdown items={menu} aria-label="文档操作">
-                <Button aria-label="更多" title="更多" icon={<Icon name="more" />} />
+                <Button variant="ghost" aria-label="更多" title="更多" icon={<Icon name="more" />} />
               </Dropdown>
             </>
           )
         }
-      />
-      {problem && (
-        <div role="alert" className="flex items-center justify-center gap-2 text-danger text-caption">
-          {problem}
-          {valid.current && (
-            <Button size="sm" loading={busy} onClick={() => (conflict ? void copy() : void flush())}>
-              {conflict ? '另存副本' : '重试'}
-            </Button>
-          )}
-        </div>
-      )}
-      <div className="note-scroll" data-selectable="" onCompositionStart={() => composition(true)} onCompositionEnd={() => composition(false)}>
-        {kind === 'json' ? <JsonView {...editor} /> : kind === 'txt' ? <PlainView {...editor} /> : <MarkupView {...editor} markdown={kind === 'md'} onEscape={back} />}
-      </div>
+        notice={
+          problem && (
+            <div role="alert" className="flex items-center justify-center gap-2 text-danger text-caption">
+              {problem}
+              {valid.current && (
+                <Button size="sm" loading={busy} onClick={() => (conflict ? void copy() : void flush())}>
+                  {conflict ? '另存副本' : '重试'}
+                </Button>
+              )}
+            </div>
+          )
+        }
+      >
+        {kind === 'json' ? <JsonView {...editor} /> : kind === 'txt' ? <PlainView {...editor} /> : <MarkupView {...editor} markdown={kind === 'md'} onEscape={close} />}
+      </PreviewContent>
       {note && sharing && <Share note={note} onUpdate={update} onClose={() => setSharing(false)} />}
     </>
   );

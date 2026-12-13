@@ -160,7 +160,7 @@ export function MessageActions({ messageId, messageType, hasAttachment, isLocal,
       <Button size="sm" variant="ghost" iconOnly
         type="button"
         onClick={(event) => event.stopPropagation()}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center"
+        className={styles.messageTrigger}
         aria-label="更多操作"
         aria-expanded={open}
       >

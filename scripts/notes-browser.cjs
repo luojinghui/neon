@@ -28,7 +28,7 @@ const files = [
   const header = '.note-view header.app-sticky-header';
   const bar = p.locator(header);
   const edit = () => bar.getByRole('button', { name: '编辑', exact: true }).click();
-  const back = () => bar.getByRole('button', { name: /^(返回|退出全屏)$/ }).click();
+  const close = () => bar.getByRole('button', { name: '关闭', exact: true }).click();
   const snap = async (name) => {
     await p.waitForTimeout(400);
     await p.screenshot({ path: out + '/' + name + '.png' });
@@ -37,6 +37,8 @@ const files = [
   const open = async (i) => {
     await p.locator('.notes button[title="' + files[i].name + '"]').click();
     await bar.getByTitle(files[i].name).waitFor();
+    assert.equal(await p.locator('.note-zoom output').innerText(), '100%');
+    assert.equal(await bar.getByRole('button', { name: '返回', exact: true }).count(), 0);
   };
   try {
     await p.goto(origin + '/profile');
@@ -75,6 +77,23 @@ const files = [
     await open(0);
     await frame.locator('td').waitFor();
     await snap('read');
+    assert.deepEqual(await p.locator('.note-view .ui-modal-container').boundingBox(), { x: 0, y: 0, ...p.viewportSize() });
+    assert.equal((await p.locator('.note-scroll').boundingBox()).width, 1208);
+    const plus = btn('放大');
+    const minus = btn('缩小');
+    const zoom = p.locator('.note-zoom output');
+    const initialWidth = await frame.locator('body').evaluate(el => el.clientWidth);
+    await plus.press('Enter');
+    assert.equal(await zoom.innerText(), '105%');
+    for (let i = 1; i < 10; i++) await plus.click();
+    assert.equal(await zoom.innerText(), '150%');
+    assert.ok(await plus.isDisabled());
+    assert.ok(Math.abs((await frame.locator('body').evaluate(el => el.clientWidth)) * 1.5 - initialWidth) < 1);
+    for (let i = 0; i < 20; i++) await minus.click();
+    assert.equal(await zoom.innerText(), '50%');
+    assert.ok(await minus.isDisabled());
+    await p.keyboard.press('Escape');
+    await open(0);
     await edit();
     await frame.locator('td').fill('天琴座');
     await p.getByText('已自动保存', { exact: true }).waitFor();
@@ -83,10 +102,6 @@ const files = [
     await btn('撤销删除').click();
     await frame.locator('img').waitFor();
     await btn('返回阅读').click();
-    await bar.getByRole('button', { name: '更多' }).click();
-    await p.getByRole('menuitem', { name: '全屏' }).click();
-    await p.locator('.note-wide').waitFor();
-    await back();
     await bar.getByRole('button', { name: '更多' }).click();
     await p.getByRole('menuitem', { name: '分享', exact: true }).click();
     await toggle.click({ force: true });
@@ -102,15 +117,15 @@ const files = [
     const guestBar = guest.locator(header);
     await guestBar.getByText('仅查看').waitFor();
     assert.equal(await guestBar.getByRole('button', { name: '编辑' }).count(), 0);
-    await guestBar.getByRole('button', { name: '全屏' }).click();
-    await guestBar.getByRole('button', { name: '退出全屏' }).click();
+    await guest.getByRole('button', { name: '缩小', exact: true }).click();
+    assert.equal(await guest.locator('.note-zoom output').innerText(), '95%');
     await toggle.click({ force: true });
     await p.getByRole('textbox', { name: '链接' }).waitFor({ state: 'detached' });
     await guest.reload();
     await guest.getByText('文档不存在或链接已失效').waitFor();
     await p.keyboard.press('Escape');
     await p.waitForTimeout(550);
-    await back();
+    await close();
     await p.setViewportSize({ width: 390, height: 844 });
     await snap('mobile');
     await p.evaluate(() => {
@@ -128,28 +143,29 @@ const files = [
     assert.ok(title && actions && title.x + title.width <= actions.x);
     await more.press('Enter');
     await p.getByRole('menuitem', { name: '分享', exact: true }).waitFor();
-    await p.getByRole('menuitem', { name: '全屏', exact: true }).click();
-    await bar.getByRole('button', { name: '退出全屏' }).click();
+    assert.equal(await p.getByRole('menuitem', { name: '全屏', exact: true }).count(), 0);
+    await p.keyboard.press('Escape');
     await p.setViewportSize({ width: 390, height: 844 });
     await edit();
     await frame.locator('td').first().locator('span').fill('岚山');
     await frame.locator('td').last().locator('span').fill('七月');
-    await back();
+    await close();
     await open(1);
     assert.equal(await frame.locator('td').first().innerText(), '岚山');
-    await back();
+    await close();
     await open(2);
     await edit();
     await p.getByLabel('radius', { exact: true }).fill('18');
-    await back();
+    await close();
     await open(3);
+    assert.equal(await p.locator('.note-paper [data-ui-textarea]').evaluate(el => getComputedStyle(el).borderWidth), '0px');
     await edit();
     await p.getByRole('textbox', { name: '文档内容' }).fill('背包\n水壶');
-    await back();
+    await close();
     await p.reload();
     await open(3);
     assert.equal(await p.getByRole('textbox', { name: '文档内容' }).inputValue(), '背包\n水壶');
-    await back();
+    await close();
     const identity = await p.evaluate(() => JSON.parse(localStorage.getItem('neon:browser-identity:v1')));
     const headers = { 'x-neon-user-uuid': identity.uuid };
     const list = await (await p.request.get(origin + '/api/notes', { headers })).json();
@@ -168,7 +184,7 @@ const files = [
     await attached.click();
     await edit();
     await p.getByRole('textbox', { name: '文档内容' }).fill('待发送内容');
-    await back();
+    await close();
     await attached.click();
     assert.equal(await p.getByRole('textbox', { name: '文档内容' }).inputValue(), '待发送内容');
     assert.deepEqual(errors, []);
