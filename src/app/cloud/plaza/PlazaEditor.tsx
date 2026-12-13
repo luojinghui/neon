@@ -70,7 +70,7 @@ export default function PlazaEditor() {
   };
 
   return <>
-    <ContentEditorView controller={controller} text={state.text} files={state.files} isDragging={state.isDragging}
+    <ContentEditorView controller={controller} replaceFiles={files => usePlazaStore.setState({ files })} text={state.text} files={state.files} isDragging={state.isDragging}
       isSending={state.isSending} uploadProgress={state.uploadProgress} showClearButton={!!state.text || state.files.length > 0}
       showHistoryButton={state.textHistory.length > 0} />
     <JsonViewerModal open={json !== null} value={json?.value} onClose={() => setJson(null)} onCopy={() => void copy(JSON.stringify(json?.value, null, 2))} />

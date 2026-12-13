@@ -26,7 +26,10 @@ import { createProfileHref, getProfileBackLabel, resolveProfileSection, sanitize
 import { SocialPanel } from '@/app/social/SocialPanel';
 import { useSocialStore, countUnread } from '@/app/social/client';
 import { ProfileShortcut } from '../components/ProfileShortcut';
+import dynamic from 'next/dynamic';
 import '../profile.css';
+
+const Library = dynamic(() => import('@/components/documents/Library'));
 
 function formatJoinedDate(value: string): string {
   const date = new Date(value);
@@ -48,7 +51,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState<'profile' | 'moments' | 'messages' | 'friends'>(() => resolveProfileSection(requestedSection, false));
+  const [activeSection, setActiveSection] = useState<'profile' | 'moments' | 'notes' | 'messages' | 'friends'>(() => resolveProfileSection(requestedSection, false));
   const unread = useSocialStore(countUnread);
   const friendCount = useSocialStore((state) => state.favorites.length);
   const socialReady = useSocialStore((state) => state.ready);
@@ -193,7 +196,7 @@ export default function ProfilePage() {
                   onChange={key => setActiveSection(key as typeof activeSection)} items={([
                     { id: 'profile', label: '资料' },
                     { id: 'moments', label: '星河' },
-                    ...(isOwner ? [{ id: 'messages', label: '消息' }, { id: 'friends', label: '联系人' }] as const : [])
+                    ...(isOwner ? [{ id: 'notes', label: '云记' }, { id: 'messages', label: '消息' }, { id: 'friends', label: '联系人' }] as const : [])
                   ] as const).map((section) => ({ key: section.id, label: <>
                     {section.label}
                     {section.id === 'messages' && unread > 0 && <span className="profile-tab-unread">{unread > 99 ? '99+' : unread}</span>}
@@ -201,7 +204,7 @@ export default function ProfilePage() {
                   </> }))} />
 
                 <div id="profile-content-panel" role="tabpanel" aria-labelledby={`profile-content-tabs-tab-${activeSection}`}>
-                {isOwner && (activeSection === 'messages' || activeSection === 'friends') ? <SocialPanel section={activeSection} /> : activeSection === 'profile' ? (
+                {isOwner && activeSection === 'notes' ? <Library /> : isOwner && (activeSection === 'messages' || activeSection === 'friends') ? <SocialPanel section={activeSection} /> : activeSection === 'profile' ? (
                   <dl className="profile-details">
                     {isOwner && !profile.isSystem && currentProfile?.publicKey === profile.publicKey && (
                       <ProfileUuid key={currentProfile.uuid} uuid={currentProfile.uuid} />

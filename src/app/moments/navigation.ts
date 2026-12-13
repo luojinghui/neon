@@ -8,7 +8,7 @@ const ISLAND_RETURN_PATTERN = /^\/island\/[A-Za-z0-9_-]+$/;
 const USER_ID_PATTERN = /^[A-Za-z0-9]{3,20}$/;
 const MOMENT_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const PUBLIC_KEY_PATTERN = /^(?:planetguide|[A-Za-z0-9_-]{18})$/;
-const PROFILE_SECTIONS = new Set(['moments', 'messages', 'friends']);
+const PROFILE_SECTIONS = new Set(['moments', 'notes', 'messages', 'friends']);
 
 // 星语详情只接受站内来源，避免把返回按钮变成开放重定向。
 function isPlazaReturnTo(value: string): boolean {

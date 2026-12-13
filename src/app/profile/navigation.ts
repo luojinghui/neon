@@ -3,7 +3,7 @@ import { isSafeMomentDetailReturn, isSimpleAppReturn } from '../moments/navigati
 
 const ROOM_RETURN_PATTERN = /^\/soul\/[A-Za-z0-9_-]+$/;
 const ISLAND_RETURN_PATTERN = /^\/island\/[A-Za-z0-9_-]+$/;
-const PROFILE_SECTIONS = ['moments', 'messages', 'friends'] as const;
+const PROFILE_SECTIONS = ['moments', 'notes', 'messages', 'friends'] as const;
 
 type ProfileSection = (typeof PROFILE_SECTIONS)[number];
 
@@ -27,7 +27,7 @@ export function sanitizeProfileSection(value: string | null | undefined): Profil
 export function resolveProfileSection(value: string | null | undefined, isOwner: boolean): 'profile' | ProfileSection {
   const section = sanitizeProfileSection(value);
   if (section === 'moments') return 'moments';
-  if (isOwner && (section === 'messages' || section === 'friends')) return section;
+  if (isOwner && (section === 'notes' || section === 'messages' || section === 'friends')) return section;
   return 'profile';
 }
 

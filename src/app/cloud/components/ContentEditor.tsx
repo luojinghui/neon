@@ -1,3 +1,4 @@
+import { DocumentAttachment } from '@/components/documents';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -27,12 +28,12 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0)} ${units[i]}`;
 }
 
-function FileListItem({ item, onRemove }: { item: FileItem; onRemove: (id: string) => void }) {
+function FileListItem({ item, onRemove, replace }: { item: FileItem; replace: (file: File) => void; onRemove: (id: string) => void }) {
   return (
     <div className="inline-flex min-w-0 items-center gap-2 rounded-md bg-surface-inset px-3 py-1.5 max-w-full">
       <Icon name="paperclip" className="text-foreground-muted text-xs shrink-0" />
       <span className="text-sm text-foreground truncate max-w-[360px]" title={item.relativePath || item.name}>
-        {item.relativePath || item.name}
+        <DocumentAttachment name={item.name} file={item.file} replace={replace}>{item.relativePath || item.name}</DocumentAttachment>
       </span>
       <span className="text-xs text-foreground-muted shrink-0">{formatFileSize(item.size)}</span>
       <Tooltip title={`移除 ${item.name}`}><Button variant="ghost"
@@ -62,6 +63,7 @@ export default function ContentEditor() {
 
   return <ContentEditorView
     controller={neonCloud}
+    replaceFiles={files => useCloudStore.getState().setFiles(files)}
     text={text} files={files} isDragging={isDragging} isSending={isSending} uploadProgress={uploadProgress}
     showClearButton={!!text.trim() || files.length > 0 || (showContentInfo && !!password)}
     showHistoryButton={textHistory.length > 0}
@@ -81,6 +83,7 @@ export type EditorController = Pick<NeonCloud,
 
 type EditorProps = {
   controller: EditorController;
+  replaceFiles: (files: FileItem[]) => void;
   text: string;
   files: FileItem[];
   isDragging: boolean;
@@ -93,7 +96,7 @@ type EditorProps = {
 };
 
 /** Shared writing surface; each destination retains its own state and send behavior. */
-export function ContentEditorView({ controller, text, files, isDragging, isSending, uploadProgress, showClearButton, showHistoryButton, queryControls, description }: EditorProps) {
+export function ContentEditorView({ controller, text, files, replaceFiles, isDragging, isSending, uploadProgress, showClearButton, showHistoryButton, queryControls, description }: EditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const expandedRef = useRef<HTMLDivElement>(null);
@@ -205,7 +208,7 @@ export function ContentEditorView({ controller, text, files, isDragging, isSendi
         </div>
         <div className="cloud-editor-file-list" hidden={!showFiles}>
           {files.map((item) => (
-            item.type.startsWith('image/') ? <ImageAttachmentDraft key={item.id} file={item.file} onRemove={() => controller.removeFile(item.id)} disabled={isSending} /> : <FileListItem key={item.id} item={item} onRemove={(id) => controller.removeFile(id)} />
+            item.type.startsWith('image/') ? <ImageAttachmentDraft key={item.id} file={item.file} onRemove={() => controller.removeFile(item.id)} disabled={isSending} /> : <FileListItem key={item.id} item={item} replace={file => replaceFiles(files.map(entry => entry.id === item.id ? { ...entry, file, size: file.size } : entry))} onRemove={(id) => controller.removeFile(id)} />
           ))}
         </div>
       </div>

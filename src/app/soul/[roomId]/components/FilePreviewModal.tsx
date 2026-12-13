@@ -1,5 +1,7 @@
 'use client';
 
+import { DocumentViewer } from '@/components/documents';
+import { format } from '@/components/documents/client';
 import { FileTextOutlined, LoadingOutlined } from '@ant-design/icons';
 import { Modal } from '@/components/ui/modal';
 import mammoth from 'mammoth';
@@ -57,7 +59,7 @@ export function FilePreviewModal({ attachment, open, onClose }: FilePreviewModal
   const [previewUrl, setPreviewUrl] = useState('');
 
   useEffect(() => {
-    if (!open || !attachment) return;
+    if (!open || !attachment || format(attachment.name)) return;
     let active = true;
     let localObjectUrl = '';
 
@@ -98,6 +100,8 @@ export function FilePreviewModal({ attachment, open, onClose }: FilePreviewModal
       if (localObjectUrl) URL.revokeObjectURL(localObjectUrl);
     };
   }, [attachment, kind, open]);
+
+  if (attachment && format(attachment.name)) return open ? <DocumentViewer source={{ name: attachment.name, url: attachment.url }} onClose={onClose} /> : null;
 
   return (
     <Modal

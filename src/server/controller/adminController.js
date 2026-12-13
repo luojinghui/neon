@@ -589,6 +589,7 @@ function mountAdminController(app, io) {
         const related = chatController.adminDeleteUserData(profile, io);
         const relatedMoments = await momentRepository.deleteByOwner(profile.uuid);
         await pushRepository.deleteUser(profile.uuid);
+        req.app.locals.notes?.removeOwner(profile.uuid);
         profileRepository.deleteProfile(profile.uuid);
         await Promise.all([profileRepository.writeQueue, profileRepository.cleanupQueue]);
         await audit(req, 'user.delete', 'user', profile.uuid, {

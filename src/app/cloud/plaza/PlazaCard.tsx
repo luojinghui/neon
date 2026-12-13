@@ -1,5 +1,7 @@
 'use client';
 
+import { DocumentAttachment } from '@/components/documents';
+
 import { Input } from '@/components/ui/input';
 
 import { Modal } from '@/components/ui/modal';
@@ -81,7 +83,7 @@ export default function PlazaCard({ item, detail = false, clockOffset, onUnavail
 
   const fileRow = (file: CloudFileInfo) => <div className="plaza-file" key={file.fileId}>
     <PaperClipOutlined className="plaza-file-icon" />
-    <div className="plaza-file-info"><span title={file.relativePath || file.fileName}>{file.relativePath || file.fileName}</span><small>{formatBytes(file.fileSize)}</small></div>
+    <div className="plaza-file-info"><span title={file.relativePath || file.fileName}><DocumentAttachment name={file.fileName} url={plazaFileUrl(file.fileId)}>{file.relativePath || file.fileName}</DocumentAttachment></span><small>{formatBytes(file.fileSize)}</small></div>
     <Button variant="ghost" iconOnly type="button" aria-label={`下载 ${file.fileName}`} title="下载" onClick={() => void download(file)}><DownloadOutlined /></Button>
   </div>;
 

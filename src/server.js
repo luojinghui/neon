@@ -85,6 +85,10 @@ nextApp
       islandController.onSocket(socket, io);
     });
 
+    const notes = require('./server/notes/routes').createNotesRouter();
+    app.locals.notes = notes;
+    app.use('/api/notes', notes);
+    server.once('close', notes.close);
     mountAdminController(app, io);
     server.once('close', mountRelay(io));
     server.once('close', mountFireworks(app, io));

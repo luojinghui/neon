@@ -1,0 +1,208 @@
+.notes {
+  min-height: 18rem;
+}
+.notes[data-over='true'] {
+  outline: 1px dashed hsl(var(--primary));
+  outline-offset: 0.5rem;
+  border-radius: var(--radius-lg);
+}
+.note-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 0;
+  gap: 0.5rem;
+}
+.note-tools h2 {
+  flex: none;
+}
+.note-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17% 13% 17% 44px;
+  align-items: center;
+  padding: 0.6rem 0.25rem;
+  min-height: 4.5rem;
+  border-bottom: 1px solid hsl(var(--border) / 0.6);
+  font-size: var(--font-size-caption);
+  color: hsl(var(--foreground-muted));
+}
+.note-row:last-child {
+  border: 0;
+}
+.note-head {
+  background: hsl(var(--surface-hover));
+  border: 0;
+  border-radius: var(--radius-md);
+  min-height: 2.5rem;
+  padding-block: 0.25rem;
+}
+.note-head span:first-child {
+  padding-left: 1rem;
+}
+.note-head span:nth-child(2) {
+  padding-left: 0.625rem;
+}
+.note-head button {
+  justify-self: start;
+  margin-left: -0.625rem;
+}
+.note-file {
+  width: 32px;
+  height: 38px;
+  flex: none;
+  color: hsl(var(--primary));
+  margin-right: 0.5rem;
+}
+.note-md {
+  color: hsl(var(--info));
+}
+.note-json {
+  color: hsl(var(--accent));
+}
+.note-txt {
+  color: hsl(var(--success));
+}
+.note-view .ui-modal-mask {
+  backdrop-filter: blur(6px);
+}
+.note-view .ui-modal-wrap .ui-modal-container {
+  padding: 0;
+  height: min(90dvh, 990px);
+  overflow: hidden;
+}
+.note-view .ui-modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+.note-bar {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 94px minmax(0, 1fr) 94px;
+  flex: none;
+  min-height: 66px;
+  border-bottom: 1px solid hsl(var(--border));
+  padding: 0 1rem;
+}
+.note-scroll {
+  min-height: 0;
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.note-scroll iframe {
+  display: block;
+}
+.note-float {
+  position: absolute;
+  bottom: max(1rem, var(--app-safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-md);
+}
+.note-paper {
+  max-width: 816px;
+  margin: auto;
+  padding: 2rem 1.75rem 6rem;
+  font-size: var(--font-size-body-lg);
+  overflow-wrap: anywhere;
+}
+.note-tree details {
+  padding-left: 1.25rem;
+}
+.note-tree summary {
+  cursor: pointer;
+  line-height: 2.4;
+  font-size: var(--font-size-body);
+}
+.note-tree summary [data-ui-input] {
+  width: min(12rem, 60%);
+}
+.note-pair {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(8rem, 2fr);
+  gap: 1rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  font-size: var(--font-size-body);
+}
+.note-pair > div:first-child {
+  color: hsl(var(--accent));
+}
+.note-pair > div:last-child {
+  color: hsl(var(--success));
+  white-space: pre-wrap;
+}
+.note-view.note-wide .ui-modal-wrap {
+  padding: 0;
+}
+.note-view.note-wide .ui-modal-wrap .ui-modal-container {
+  width: 100% !important;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 0;
+  padding: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
+}
+@media (max-width: 639px) {
+  .note-tools {
+    padding: 1rem 0;
+  }
+  .note-tools[data-search='true'] h2 {
+    display: none;
+  }
+  .note-row {
+    grid-template-columns: minmax(0, 1fr) 40px 36px;
+    padding: 0.375rem 0;
+    margin: 0 -0.625rem;
+  }
+  .note-head {
+    display: none;
+  }
+  .note-file {
+    width: 26px;
+    height: 32px;
+    margin-right: 0.125rem;
+  }
+  .note-view.note-view .ui-modal-wrap {
+    padding: 0;
+  }
+  .note-view .ui-modal-wrap .ui-modal-container {
+    width: 100% !important;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    padding: var(--app-safe-top) 0 var(--app-safe-bottom);
+  }
+  .note-bar {
+    min-height: 56px;
+    grid-template-columns: 88px minmax(0, 1fr) 88px;
+    padding: 0 0.375rem;
+  }
+  .note-paper {
+    padding: 1.25rem 1rem 5rem;
+  }
+  .note-tree details {
+    padding-left: 0.5rem;
+  }
+  .note-focus .note-bar {
+    position: absolute;
+    top: var(--app-safe-top);
+    left: 0;
+    z-index: 1;
+    display: block;
+    border: 0;
+    min-height: 0;
+    background: hsl(var(--surface) / 0.95);
+    border-radius: var(--radius-lg);
+  }
+  .note-focus .note-bar > div:not(:first-child) {
+    display: none;
+  }
+  .note-focus .note-scroll {
+    padding-top: 1.75rem;
+  }
+}

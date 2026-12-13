@@ -56,6 +56,7 @@ test('星语详情按进入页返回，并保留个人主页的分区与原返�
     ['/island/island_1', '浮岛'],
     ['/profile', '个人中心'],
     ['/profile?section=messages', '个人中心'],
+    ['/profile?section=notes', '个人中心'],
     ['/profile/alice', '个人中心'],
     ['/profile/alice?section=moments', '个人中心'],
     [`/profile/alice?key=${'a'.repeat(18)}&from=%2F&section=friends`, '个人中心']
@@ -112,6 +113,8 @@ test('个人主页只接受安全的星语详情回跳，分区参数不会把�
   assert.equal(profile.sanitizeProfileSection('messages'), 'messages');
   assert.equal(profile.sanitizeProfileSection('profile'), '');
   assert.equal(profile.resolveProfileSection('moments', false), 'moments');
+  assert.equal(profile.resolveProfileSection('notes', true), 'notes');
+  assert.equal(profile.resolveProfileSection('notes', false), 'profile');
   assert.equal(profile.resolveProfileSection('messages', false), 'profile');
   assert.equal(profile.resolveProfileSection('messages', true), 'messages');
   assert.equal(profile.resolveProfileSection('friends', true), 'friends');

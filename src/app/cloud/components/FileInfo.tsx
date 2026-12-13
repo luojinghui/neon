@@ -1,3 +1,4 @@
+import { DocumentAttachment } from '@/components/documents';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 /**
@@ -29,7 +30,7 @@ function QueryFileItem({ file }: { file: CloudFileInfo }) {
       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface text-foreground-secondary"><PaperClipOutlined /></span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-foreground" title={file.relativePath || file.fileName}>
-          {file.relativePath || file.fileName}
+          <DocumentAttachment name={file.fileName} url={CloudAPI.getFileDownloadUrl(file.fileId)}>{file.relativePath || file.fileName}</DocumentAttachment>
         </p>
         <p className="mt-0.5 text-xs text-foreground-muted">{formatFileSize(file.fileSize)}</p>
       </div>
