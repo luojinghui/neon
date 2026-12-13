@@ -105,10 +105,10 @@ export default function MomentsPage() {
   return (
     <div className="moments-screen app-screen flex w-full flex-col overflow-hidden bg-background">
       <TopBar
-        middle="动态"
+        middle="星河"
         backHref="/"
         backLabel="首页"
-        primaryAction={<Button variant="ghost" iconOnly type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新动态" title="刷新" />}
+        primaryAction={<Button variant="ghost" iconOnly type="button" icon={<Icon name="refresh" />} loading={loading || loadingMore} onClick={() => void load()} aria-label="刷新星河" title="刷新" />}
         right={
           <div className="flex items-center gap-2">
             <ProfileShortcut returnTo="/moments" />
@@ -127,20 +127,20 @@ export default function MomentsPage() {
             </div>
             <Card as="div" padding="sm" bodyWrap={false} className="moment-hero-actions" role="group" aria-label="星语操作">
               <Button variant="ghost" align="start" type="button" icon={<Icon name="edit" />} className="moment-journal-prompt" aria-label="写一条星语" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>
-                <span className="moment-journal-prompt-text">分享此刻的想法…</span>
+                <span className="moment-journal-prompt-text">向星河说点什么…</span>
               </Button>
               <Button variant="primary" type="button" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>发布</Button>
             </Card>
           </header>
 
-          <section className="moment-feed-section" aria-label="动态" aria-busy={loading}>
+          <section className="moment-feed-section" aria-label="星河" aria-busy={loading}>
             {loading && items.length === 0 ? (
-              <div className="moment-feed-grid" aria-label="正在加载动态">
+              <div className="moment-feed-grid" aria-label="正在加载星河">
                 {[0, 1, 2, 3].map((index) => <Card as="div" key={index} padding="none" bodyWrap={false} className="moment-card-skeleton" aria-hidden="true"><div /><div /><div /></Card>)}
               </div>
             ) : error && items.length === 0 ? (
               <div className="moment-empty-state" role="alert">
-                <span>动态加载失败</span>
+                <span>星河加载失败</span>
                 <p>{error}</p>
                 <Button variant="ghost" type="button" onClick={() => void load()}><Icon name="refresh" />重试</Button>
               </div>
@@ -175,7 +175,7 @@ export default function MomentsPage() {
                 )}
               </div>
             )}
-            {items.length > 0 && !hasMore && !loading && !error && <p className="moment-feed-end">— 动态到底了 —</p>}
+            {items.length > 0 && !hasMore && !loading && !error && <p className="moment-feed-end">— 星河到底了 —</p>}
             {error && items.length > 0 && <p className="moment-inline-error mt-4" role="alert">{error}</p>}
           </section>
         </div>

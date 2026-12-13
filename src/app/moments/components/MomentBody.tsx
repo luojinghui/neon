@@ -121,7 +121,7 @@ export function MomentBody({ text, blocks, immersive = false }: Props) {
           currentIndex={selectedIndex}
           onSelect={setSelectedImageId}
           onClose={closeViewer}
-          title="动态影像"
+          title="星河影像"
         />
       )}
     </>

@@ -22,7 +22,7 @@ const profile = load('src/app/profile/navigation.ts', {
 });
 const momentId = 'a'.repeat(16);
 
-test('星语详情没有来源或来源不安全时回到动态列表', () => {
+test('星语详情没有来源或来源不安全时回到星河列表', () => {
   for (const value of [
     undefined, null, '', '   ', 'https://evil.example/profile/alice', '//evil.example/moments',
     '/\\evil', '/moments/../admin', `/moments/${momentId}/extra`, `/moments/${'a'.repeat(15)}`,
@@ -33,7 +33,7 @@ test('星语详情没有来源或来源不安全时回到动态列表', () => {
     '/cloud?tab=plaza&id=bad', '/admin', `/moments/${momentId}`
   ]) {
     assert.equal(moments.sanitizeMomentReturnTo(value), '/moments', String(value));
-    assert.equal(moments.getMomentBackLabel(String(value ?? '')), '动态');
+    assert.equal(moments.getMomentBackLabel(String(value ?? '')), '星河');
   }
   assert.equal(moments.createMomentHref(momentId), `/moments/${momentId}`);
   assert.equal(moments.createMomentHref(momentId, { returnTo: '/moments' }), `/moments/${momentId}`);
@@ -42,7 +42,7 @@ test('星语详情没有来源或来源不安全时回到动态列表', () => {
 
 test('星语详情按进入页返回，并保留个人主页的分区与原返回地址', () => {
   const accepted = [
-    ['/moments', '动态'],
+    ['/moments', '星河'],
     ['/', '首页'],
     ['/soul', '星球'],
     ['/soul/room_123', '聊天'],
@@ -91,7 +91,7 @@ test('星语详情按进入页返回，并保留个人主页的分区与原返�
 test('个人主页只接受安全的星语详情回跳，分区参数不会把访客带进私信', () => {
   assert.equal(profile.sanitizeProfileReturnTo(`/moments/${momentId}`), `/moments/${momentId}`);
   assert.equal(profile.getProfileBackLabel('/soul'), '星球');
-  assert.equal(profile.getProfileBackLabel('/moments'), '动态');
+  assert.equal(profile.getProfileBackLabel('/moments'), '星河');
   assert.equal(profile.getProfileBackLabel(`/moments/${momentId}`), '星语');
   for (const destination of ['/cloud?tab=plaza', '/cloud?tab=plaza&id=Ab_cd-12', `/cloud?tab=plaza&id=${'a'.repeat(32)}`, '/soul/room_123']) {
     assert.equal(profile.sanitizeProfileReturnTo(destination), destination);
@@ -126,7 +126,7 @@ test('个人主页只接受安全的星语详情回跳，分区参数不会把�
   assert.equal(profile.sanitizeProfileReturnTo(nested), '/');
 });
 
-test('详情页、个人主页动态和个人中心入口使用原路径返回', () => {
+test('详情页、个人主页星河和个人中心入口使用原路径返回', () => {
   const detail = readFileSync(path.resolve(__dirname, '../src/app/moments/[momentId]/page.tsx'), 'utf8');
   assert.match(detail, /sanitizeMomentReturnTo\(searchParams\.get\('from'\)\)/);
   assert.match(detail, /backHref=\{returnTo\}/);

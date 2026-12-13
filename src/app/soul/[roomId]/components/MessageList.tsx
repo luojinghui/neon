@@ -180,20 +180,20 @@ export function MessageList({ className = '' }: MessageListProps) {
       {previewIndex >= 0 && <ImageViewer images={images} currentIndex={previewIndex} onSelect={setPreviewId} onClose={() => setPreviewId(null)} title="聊天图片" />}
 
       {shareSelecting && (
-        <div className="absolute bottom-3 left-1/2 z-10 flex w-[min(100%-1.5rem,24rem)] -translate-x-1/2 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2" role="toolbar" aria-label="分享到动态">
+        <div className="absolute bottom-3 left-1/2 z-10 flex w-[min(100%-1.5rem,24rem)] -translate-x-1/2 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2" role="toolbar" aria-label="分享到星河">
           <span className="text-caption text-foreground-secondary">已选 {shareCount} 条</span>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" type="button" onClick={() => useSoulStore.getState().clearShareSelection()}>取消</Button>
             <Button size="sm" variant="primary" type="button" disabled={shareCount === 0} onClick={() => {
               const ids = useSoulStore.getState().shareSelectedIds;
               modal.confirm({
-                title: ids.length > 1 ? `把这 ${ids.length} 条发布到动态？` : '把这条消息发布到动态？',
+                title: ids.length > 1 ? `把这 ${ids.length} 条投进星河？` : '把这条消息投进星河？',
                 content: '会按聊天里从上到下的顺序公开。图片会带上，文件、语音和投票会写成文字。',
-                okText: '发布到动态',
+                okText: '投进星河',
                 cancelText: '再想想',
                 onOk: () => soulChat.shareToMoments(ids)
               });
-            }}>发布到动态</Button>
+            }}>投进星河</Button>
           </div>
         </div>
       )}

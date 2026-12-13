@@ -51,7 +51,7 @@ const ORBIT_NODES: OrbitNode[] = [
   },
   {
     id: 'moments',
-    title: '动态',
+    title: '星河',
     description: '每一句话，都是一颗星',
     href: '/moments',
     icon: 'heart',
@@ -122,7 +122,7 @@ const WHISPERS: Array<{ text: string; href?: string }> = [
   { text: '去星球聊天吧', href: '/soul' },
   { text: '来星游轻松玩一局？', href: '/games' },
   { text: '有想传的东西吗？', href: '/cloud' },
-  { text: '发一条动态吧', href: '/moments' },
+  { text: '发一条星语吧', href: '/moments' },
   { text: '轻轻戳我一下～' }
 ];
 

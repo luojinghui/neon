@@ -565,7 +565,7 @@ export class SoulChat {
   }
 
   public async shareToMoments(messageIds: string[]): Promise<MomentShareResult> {
-    if (!this.roomId) throw new Error('先进入聊天，再发布到动态');
+    if (!this.roomId) throw new Error('先进入星球，再投进星河');
     const store = useSoulStore.getState();
     if (store.connectionState !== 'connected' || store.accessState !== 'granted') {
       throw new Error('聊天服务正在重连，请稍后再试');

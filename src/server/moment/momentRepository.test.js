@@ -166,7 +166,7 @@ test('deleting a profile removes its moments, authored comments, and dangling re
   const fixture = createFixture();
   try {
     const ownedMoment = await fixture.repository.createMoment({ ownerUuid: OWNER_UUID, text: '会随人员删除' });
-    await fixture.repository.createComment(ownedMoment.id, OTHER_UUID, { text: '动态内的评论' });
+    await fixture.repository.createComment(ownedMoment.id, OTHER_UUID, { text: '星语下的评论' });
     const retainedMoment = await fixture.repository.createMoment({ ownerUuid: OTHER_UUID, text: '应继续保留' });
     const authoredComment = await fixture.repository.createComment(retainedMoment.id, OWNER_UUID, { text: '需要清理的评论' });
     const retainedReply = await fixture.repository.createComment(retainedMoment.id, THIRD_UUID, { text: '保留的回复', replyToCommentId: authoredComment.id });
@@ -454,7 +454,7 @@ test('concurrent likes across repository instances do not duplicate likes or los
 test('legacy moments without likes load as unliked and can persist their first like', async () => {
   const fixture = createFixture();
   try {
-    const moment = await fixture.repository.createMoment({ ownerUuid: OWNER_UUID, text: '旧版动态' });
+    const moment = await fixture.repository.createMoment({ ownerUuid: OWNER_UUID, text: '旧版星语' });
     delete moment.likedBy;
     fs.writeFileSync(fixture.repository.dataFile, JSON.stringify({ version: 1, moments: [moment] }));
     const legacy = new MomentRepository({ dataFile: fixture.repository.dataFile, uploadDirectory: fixture.repository.uploadDirectory });
@@ -464,7 +464,7 @@ test('legacy moments without likes load as unliked and can persist their first l
     assert.deepEqual(await legacy.setMomentLiked(moment.id, OWNER_UUID, true), { liked: true, likeCount: 1 });
     const reloaded = new MomentRepository({ dataFile: fixture.repository.dataFile, uploadDirectory: fixture.repository.uploadDirectory });
     assert.deepEqual(reloaded.getMoment(moment.id).likedBy, [OWNER_UUID]);
-    assert.equal(reloaded.getMoment(moment.id).text, '旧版动态');
+    assert.equal(reloaded.getMoment(moment.id).text, '旧版星语');
   } finally {
     await cleanupFixture(fixture);
   }
@@ -473,7 +473,7 @@ test('legacy moments without likes load as unliked and can persist their first l
 test('deleting a profile cleans its likes even when it owns no moments or comments', async () => {
   const fixture = createFixture();
   try {
-    const moment = await fixture.repository.createMoment({ ownerUuid: OTHER_UUID, text: '保留的动态' });
+    const moment = await fixture.repository.createMoment({ ownerUuid: OTHER_UUID, text: '保留的星语' });
     await fixture.repository.setMomentLiked(moment.id, OWNER_UUID, true);
     await fixture.repository.setMomentLiked(moment.id, THIRD_UUID, true);
     assert.deepEqual(await fixture.repository.deleteByOwner(OWNER_UUID), { count: 0, commentCount: 0 });

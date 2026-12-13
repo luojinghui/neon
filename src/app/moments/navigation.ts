@@ -100,7 +100,7 @@ export function sanitizeMomentReturnTo(value: string | null | undefined): string
 
 export function getMomentBackLabel(returnTo: string): string {
   const safe = sanitizeMomentReturnTo(returnTo);
-  if (safe === '/moments') return '动态';
+  if (safe === '/moments') return '星河';
   if (safe.startsWith('/profile')) return '个人中心';
   if (ROOM_RETURN_PATTERN.test(safe)) return '聊天';
   if (safe === '/island' || ISLAND_RETURN_PATTERN.test(safe)) return '浮岛';

@@ -86,7 +86,7 @@ class MomentRepository {
 
   ensureLoaded(force = false) {
     this.load(force);
-    if (this.loadError) throw new MomentRepositoryError('动态数据暂时无法读取，请稍后重试', 'MOMENT_STORAGE_UNAVAILABLE');
+    if (this.loadError) throw new MomentRepositoryError('星河数据暂时无法读取，请稍后重试', 'MOMENT_STORAGE_UNAVAILABLE');
   }
 
   runMutation(task) {
@@ -96,7 +96,7 @@ class MomentRepository {
     }).catch((error) => {
       if (error instanceof MomentRepositoryError) throw error;
       console.error('Moment storage operation failed:', error.message);
-      throw new MomentRepositoryError('动态数据保存失败，请稍后重试', 'MOMENT_STORAGE_UNAVAILABLE');
+      throw new MomentRepositoryError('星河数据保存失败，请稍后重试', 'MOMENT_STORAGE_UNAVAILABLE');
     });
     this.writeQueue = operation.then(() => undefined, () => undefined);
     return operation;

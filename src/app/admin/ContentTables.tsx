@@ -132,7 +132,7 @@ export function MomentDataTable(props: Props) {
   };
   const columns: TableColumnsType<Moment> = [
     { title: '作者', width: 180, render: (_, item) => <div>{item.author.name}<p className="text-xs text-foreground-muted">@{item.author.userId}</p></div> },
-    { title: '星语内容', render: (_, item) => <div><p className="line-clamp-2 max-w-md whitespace-pre-wrap break-words">{item.text || '媒体动态'}</p><span className="text-xs text-foreground-muted">{item.media.length} 个影像{item.voice ? ' · 含语音' : ''}{item.location ? ` · ${item.location.label || '含位置'}` : ''}</span></div> },
+    { title: '星语内容', render: (_, item) => <div><p className="line-clamp-2 max-w-md whitespace-pre-wrap break-words">{item.text || '媒体星语'}</p><span className="text-xs text-foreground-muted">{item.media.length} 个影像{item.voice ? ' · 含语音' : ''}{item.location ? ` · ${item.location.label || '含位置'}` : ''}</span></div> },
     { title: '互动', width: 120, render: (_, item) => `${item.likeCount} 赞 / ${item.commentCount} 评论` },
     { title: '发布时间', width: 180, render: (_, item) => date(item.createdAt) },
     { title: '操作', width: 150, render: (_, item) => <div className="flex gap-1"><Button variant="ghost" type="button" size="sm" onClick={() => setSelected(item)}>查看管理</Button><Popconfirm title="删除这条星语及全部媒体和评论？" okText="删除" cancelText="取消" onConfirm={() => remove(item)}><Button variant="ghost" disabled={busy}>删除</Button></Popconfirm></div> }

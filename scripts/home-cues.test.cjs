@@ -65,6 +65,7 @@ test('今天的星语会写进理由，更早的不会', () => {
     ]
   });
   assert.equal(today.moments.detail, '今天新亮了 2 颗星');
+  assert.equal(today.moments.action, '去星河看看');
   assert.equal(today.moments.href, '/moments');
 
   const older = cues.buildHomeCues({

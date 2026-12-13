@@ -47,7 +47,7 @@ export function MomentMediaView({ media, immersive = false }: Props) {
         </div>
       )}
       {selectedIndex >= 0 && (
-        <ImageViewer images={images} currentIndex={selectedIndex} onSelect={setSelectedId} onClose={closePreview} title="动态影像" />
+        <ImageViewer images={images} currentIndex={selectedIndex} onSelect={setSelectedId} onClose={closePreview} title="星河影像" />
       )}
       {videos.length > 0 && (
         <div className="moment-media-video-list">

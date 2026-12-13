@@ -121,7 +121,7 @@ node --env-file=.env.local src/server.js
 | `DOODLE_UPLOAD_DIRECTORY` | `public/uploads/doodle` | 涂鸦分享图片，建议保持默认 |
 | `DOODLE_REVIEW_DATA_FILE` | `.data/doodle-reviews.json` | 涂鸦审核索引，通常不用改 |
 | `DOODLE_REVIEW_UPLOAD_DIRECTORY` | `.data/doodle-review-images` | 审核原图/处理图，通常不用改 |
-| `MOMENT_DATA_FILE` | `.data/moments.json` | 心迹/动态索引，通常不用改 |
+| `MOMENT_DATA_FILE` | `.data/moments.json` | 星河索引，通常不用改 |
 | `MOMENT_UPLOAD_DIRECTORY` | `public/uploads/moments` | 心迹图片/视频/语音，通常不用改 |
 | `ADMIN_SEED_USERNAME` | 无默认；管理员初始化/检查脚本使用 | 初始化可交互输入；检查需传 `--username` 或此变量 |
 | `ADMIN_SEED_PASSWORD` | 无默认；仅管理员初始化脚本使用 | 推荐交互输入，无需持久保存 |
@@ -158,11 +158,11 @@ node --env-file=.env.local scripts/verify-admin-db.js --username=localadmin
 | 个人资料、头像、背景 | `.data/user-profiles.json` + `public/uploads/profile/` |
 | 涂鸦审核 | `.data/doodle-reviews.json` + `.data/doodle-review-images/` |
 | 涂鸦分享 | `.data/doodle-shares.json` + `public/uploads/doodle/` |
-| 心迹/动态 | `.data/moments.json` + `public/uploads/moments/` |
+| 星河 | `.data/moments.json` + `public/uploads/moments/` |
 | 自行补充的静态内容 | 若原电脑实际使用 `static/`，也需另行复制；空白开发不需要它 |
 | 本机配置 | 重建 `.env.local`，并校正数据库地址及自定义绝对路径 |
 
-上述配置和运行数据被 `.gitignore` 排除，不会随 clone 到新电脑。如果设置过存储路径覆盖变量，复制其实际指向的位置。迁移前停止旧应用写入，索引与图片/附件成套复制；不要迁移运行中的 `.lock` 或临时文件。仅恢复数据库无法恢复聊天/动态，仅复制 JSON 无法恢复附件。通话状态及通话共享文件仅在进程内存中保存，不属于可迁移的历史数据。
+上述配置和运行数据被 `.gitignore` 排除，不会随 clone 到新电脑。如果设置过存储路径覆盖变量，复制其实际指向的位置。迁移前停止旧应用写入，索引与图片/附件成套复制；不要迁移运行中的 `.lock` 或临时文件。仅恢复数据库无法恢复聊天/星河，仅复制 JSON 无法恢复附件。通话状态及通话共享文件仅在进程内存中保存，不属于可迁移的历史数据。
 
 迁移 MongoDB 需要额外安装 MongoDB Database Tools（`mongodump`、`mongorestore`）；这不是空白开发必需工具。对于上面无认证、同名的开发库，可在旧电脑导出，并在新电脑的空开发库恢复：
 
@@ -285,7 +285,7 @@ pnpm build
 | Prettier/编辑器格式化扩展 | 希望按 `prettier.config.js` 格式化时；项目有配置但没有 Prettier 依赖 |
 | PM2、SSH、GitHub production Secrets | 运行生产自动部署时，见 [安全部署说明](secure-deployment.md) |
 
-基础聊天、云传和动态功能没有 Redis、MySQL、对象存储、消息队列、独立 WebSocket 或 AI 服务依赖。编辑器里残留的 `cmake.configureOnOpen` 不代表需要 CMake。PWA 图标已经在仓库中；修改图标时才运行 `node scripts/generate-pwa-icons.cjs`，它使用 Next 的 Sharp 依赖。人像资源已有专用 Service Worker 缓存，但没有全站离线能力，聊天和 API 仍需要应用服务可达；不需另起 PWA 服务。
+基础聊天、云传和星河功能没有 Redis、MySQL、对象存储、消息队列、独立 WebSocket 或 AI 服务依赖。编辑器里残留的 `cmake.configureOnOpen` 不代表需要 CMake。PWA 图标已经在仓库中；修改图标时才运行 `node scripts/generate-pwa-icons.cjs`，它使用 Next 的 Sharp 依赖。人像资源已有专用 Service Worker 缓存，但没有全站离线能力，聊天和 API 仍需要应用服务可达；不需另起 PWA 服务。
 
 现有 `CLAUDE.md` 部分内容已落后于源码：
 

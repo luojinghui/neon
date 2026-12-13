@@ -29,7 +29,7 @@ export function MomentPermalink() {
     getMoment(id, controller.signal).then((moment) => {
       if (!controller.signal.aborted) setResult({ id, moment, error: '' });
     }).catch((error) => {
-      if (!controller.signal.aborted) setResult({ id, moment: null, error: error instanceof Error ? error.message : '动态加载失败' });
+      if (!controller.signal.aborted) setResult({ id, moment: null, error: error instanceof Error ? error.message : '星河加载失败' });
     });
     return () => controller.abort();
   }, [id, router]);
