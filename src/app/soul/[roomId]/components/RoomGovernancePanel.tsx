@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Popconfirm } from '@/components/ui/popconfirm';
 import { Tag } from '@/components/ui/display';
@@ -35,11 +36,18 @@ function NoticeEditor({ title, hint, value, maxLength, canEdit, onSave }: { titl
     }
   };
 
+  if (!canEdit && !value) return null;
+  const action = (value ? '编辑' : '添加') + title;
   return (
-    <section className="rounded-lg bg-surface-inset px-3.5 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-body font-medium">{title}</h3>
-        {canEdit && !editing && <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)} className="px-2 py-1 text-xs">{value ? '编辑' : '添加'}</Button>}
+    <section className="py-2">
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <h3 className="flex items-center gap-3 text-body font-medium">
+          <Icon name={title === '公告' ? 'message' : 'file-text'} className="text-foreground-secondary" />
+          {title}
+        </h3>
+        {canEdit && !editing && (
+          <Button size="sm" variant="ghost" aria-label={action} title={action} icon={<Icon name={value ? 'edit' : 'plus'} />} onClick={() => setEditing(true)} />
+        )}
       </div>
       {editing ? (
         <div className="mt-1.5">
@@ -50,8 +58,8 @@ function NoticeEditor({ title, hint, value, maxLength, canEdit, onSave }: { titl
           </div>
           {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
         </div>
-      ) : (
-        <p className="mt-1.5 whitespace-pre-wrap break-words text-body text-foreground-secondary">{value || `暂无${title}`}</p>
+      ) : value && (
+        <p className="whitespace-pre-wrap break-words pb-2 pl-7 text-body text-foreground-secondary">{value}</p>
       )}
     </section>
   );
@@ -86,10 +94,10 @@ function MemberRow({ member, canKick, busy, onKick }: { member: RoomMember; canK
 export function RoomNoticeSection({ room }: { room: ChatRoom }) {
   const canManage = room.isOwner === true;
   return (
-    <div className="grid gap-3">
-      <NoticeEditor title="公告" hint="向所有成员发布公告（最多 500 字）" value={room.announcement?.text || ''} maxLength={500} canEdit={canManage} onSave={(text) => soulChat.updateRoomAnnouncement(text)} />
-      <NoticeEditor title="群规" hint="写下这个聊天的规则（最多 2000 字）" value={room.rules?.text || ''} maxLength={2000} canEdit={canManage} onSave={(text) => soulChat.updateRoomRules(text)} />
-    </div>
+    <>
+      <NoticeEditor title="公告" hint="填写公告" value={room.announcement?.text || ''} maxLength={500} canEdit={canManage} onSave={(text) => soulChat.updateRoomAnnouncement(text)} />
+      <NoticeEditor title="群规" hint="填写群规" value={room.rules?.text || ''} maxLength={2000} canEdit={canManage} onSave={(text) => soulChat.updateRoomRules(text)} />
+    </>
   );
 }
 

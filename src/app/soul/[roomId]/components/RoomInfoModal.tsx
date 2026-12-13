@@ -36,8 +36,6 @@ type Props = {
   onClose: () => void;
 };
 
-type ShareState = 'idle' | 'shared' | 'copied' | 'error';
-
 function formatCreatedAt(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '未知';
@@ -75,7 +73,6 @@ function Applicant({ record, actions }: { record: RoomAccessRecord; actions?: Re
 }
 
 export function RoomInfoModal({ room, open, onClose }: Props) {
-  const [shareState, setShareState] = useState<ShareState>('idle');
   const [idCopied, setIdCopied] = useState(false);
   const [management, setManagement] = useState<RoomAccessManagement | null>(null);
   const [managementLoading, setManagementLoading] = useState(false);
@@ -99,7 +96,6 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    setShareState('idle');
     setIdCopied(false);
     setManagement(null);
     setManagementError('');
@@ -122,16 +118,15 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
     try {
       if (navigator.share) {
         await navigator.share({ title: room.name, text: room.description || `邀请你加入群组“${room.name}”`, url });
-        setShareState('shared');
       } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
-        setShareState('copied');
+        message.success('链接已复制');
       } else {
-        setShareState('error');
+        message.error('分享失败，请稍后重试');
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setShareState('error');
+      message.error('分享失败，请稍后重试');
     }
   };
 
@@ -171,20 +166,22 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
 
   if (room?.kind === 'direct' && room.peer) {
     const { peer } = room;
+    const profile = (
+      <div className="flex items-center gap-3">
+        <Link className="flex min-w-0 flex-1 items-center gap-3" aria-label={'查看' + peer.name + '的个人主页'}
+          href={createProfileHref(peer.userId, { publicKey: peer.publicKey, returnTo: '/soul/' + room.id })}>
+          <ContactAvatar name={peer.name} src={peer.avatarUrl} size={48} />
+          <span className="grid min-w-0 gap-0.5">
+            <span className="truncate text-title font-semibold">{peer.name}</span>
+            <span className="truncate text-caption font-normal text-foreground-muted">@{peer.userId}</span>
+          </span>
+          <Icon name="right" size="sm" className="text-foreground-muted" />
+        </Link>
+        <ContactActions contact={peer} showMessage={false} compact />
+      </div>
+    );
     return (
-      <Modal open={open} title="聊天详情" centered width={480} footer={null} onCancel={onClose}>
-        <div className="mb-4 flex items-center gap-3 rounded-lg bg-surface-inset p-3">
-          <Link className="flex min-w-0 flex-1 items-center gap-3" aria-label={'查看' + peer.name + '的个人主页'}
-            href={createProfileHref(peer.userId, { publicKey: peer.publicKey, returnTo: '/soul/' + room.id })}>
-            <ContactAvatar name={peer.name} src={peer.avatarUrl} size={48} />
-            <span className="grid min-w-0 gap-0.5">
-              <span className="truncate text-body-lg font-semibold">{peer.name}</span>
-              <span className="truncate text-caption text-foreground-muted">@{peer.userId}</span>
-            </span>
-            <Icon name="right" size="sm" className="text-foreground-muted" />
-          </Link>
-          <ContactActions contact={peer} showMessage={false} compact />
-        </div>
+      <Modal open={open} title={profile} centered width={480} footer={null} onCancel={onClose}>
         <ConversationActions id={room.id} name={room.name} direct owner={false} active close={onClose} />
       </Modal>
     );
@@ -192,7 +189,7 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
   const manageable = room?.isCreator === true;
   const tabs = room ? [
     { key: 'overview', label: '概览' },
-    { key: 'members', label: '成员' },
+    { key: 'members', label: room.memberCount == null ? '成员' : '成员 ' + room.memberCount },
     ...(manageable ? [{ key: 'manage', label: <span className="inline-flex items-center gap-1.5">管理{(management?.pendingCount ?? room.pendingRequestCount) > 0 && <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="有待处理申请" />}</span> }] : [])
   ] : [];
 
@@ -201,12 +198,13 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
       <PlanetIllustration variant={room.isPrivate ? 'satellite' : 'planet'} />
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-title font-semibold">{room.name}</h2>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-caption font-normal text-foreground-muted">
-          {room.memberCount != null && <span>{room.memberCount} 人</span>}
-          <span>{room.hidden ? '仅链接或群号' : '公开可搜'}</span>
-          <span>{room.isPrivate ? '申请加入' : '直接加入'}</span>
+        <div className="flex items-center gap-1 text-caption font-normal text-foreground-muted">
+          <span data-selectable className="truncate">群号 {room.code}</span>
+          <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} aria-label={idCopied ? '已复制群号' : '复制群号'}
+            icon={idCopied ? <CheckOutlined /> : <CopyOutlined />} />
         </div>
       </div>
+      <Button variant="ghost" size="sm" onClick={() => void handleShare()} aria-label="分享群组" title="分享群组" icon={<ShareAltOutlined />} />
     </div>
   );
 
@@ -217,26 +215,24 @@ export function RoomInfoModal({ room, open, onClose }: Props) {
           <div className="sticky top-0 z-10 bg-surface pb-4">
             <Tabs block items={tabs} activeKey={tab} onChange={setTab} aria-label="群组信息分类" />
           </div>
-          <div key={tab} className="min-w-0 min-h-[min(540px,calc(var(--dialog-viewport-height,100dvh)-12rem))]">
+          <div key={tab} className="min-w-0 min-h-[min(390px,calc(var(--dialog-viewport-height,100dvh)-12rem))]">
             {tab === 'overview' && (
               <ConversationActions id={room.id} name={room.name} direct={false} owner={room.isCreator} active close={onClose}>
-                <section className="grid gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-body font-semibold">群组资料</h3>
-                    <Button variant="ghost" size="sm" onClick={() => void handleShare()} icon={<ShareAltOutlined />}>
-                      {shareState === 'shared' ? '已分享' : shareState === 'copied' ? '链接已复制' : '分享群组'}
-                    </Button>
-                  </div>
-                  {shareState === 'error' && <p role="alert" className="text-caption text-danger">分享失败，请稍后重试。</p>}
-                  {room.description && <p className="whitespace-pre-wrap break-words text-body text-foreground-secondary">{room.description}</p>}
-                  <div className="flex flex-wrap items-center gap-1 text-caption text-foreground-secondary">
-                    <span data-selectable>群号 {room.code}</span>
-                    <Button variant="ghost" size="sm" onClick={() => void copyRoomId()} aria-label={idCopied ? '已复制群号' : '复制群号'}
-                      icon={idCopied ? <CheckOutlined /> : <CopyOutlined />} />
-                  </div>
-                  <p className="break-words text-caption text-foreground-muted">{room.owner.name} 创建于 {formatCreatedAt(room.createdAt)}</p>
-                </section>
-                <RoomNoticeSection room={room} />
+                <div className="divide-y divide-border rounded-lg bg-surface-inset px-4">
+                  <details className="group">
+                    <summary className="flex cursor-pointer list-none items-center gap-3 py-3.5 text-body font-medium">
+                      <Icon name="team" className="text-foreground-secondary" />
+                      群资料
+                      <Icon name="right" size="sm" className="ml-auto text-foreground-muted group-open:rotate-90" />
+                    </summary>
+                    <div className="grid gap-2 break-words pb-4 text-caption text-foreground-secondary">
+                      {room.description && <p className="whitespace-pre-wrap text-body">{room.description}</p>}
+                      <p>{room.hidden ? '仅链接或群号' : '公开可搜'} · {room.isPrivate ? '申请加入' : '直接加入'}</p>
+                      <p>{room.owner.name} 创建于 {formatCreatedAt(room.createdAt)}</p>
+                    </div>
+                  </details>
+                  <RoomNoticeSection room={room} />
+                </div>
               </ConversationActions>
             )}
             {tab === 'members' && <RoomMembersSection room={room} open={open} />}

@@ -82,11 +82,14 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
         }}>聊天详情</Button>
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          {['搜索记录', '图片与文件'].map((label, index) => (
-            <Button key={label} size="lg" icon={<Icon tone="primary" name={index ? 'file-image' : 'search'} />}
+          {([
+            { label: '搜索记录', icon: 'search', filesOnly: false },
+            { label: '图片与文件', icon: 'file-image', filesOnly: true }
+          ] as const).map(({ label, icon, filesOnly }) => (
+            <Button key={label} size="lg" icon={<Icon tone="primary" name={icon} />}
               onClick={() => {
                 setQuery('');
-                void search(index === 1, '');
+                void search(filesOnly, '');
               }}>
               {label}
             </Button>
@@ -96,18 +99,15 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
       {item && (
         <section aria-label="聊天偏好" className="divide-y divide-border rounded-lg bg-surface-inset px-4">
           {([
-            { key: 'pinned', label: '置顶聊天', hint: '在聊天列表顶部显示', icon: <PushpinOutlined /> },
-            { key: 'muted', label: '消息静音', hint: '仍可接收消息，未读数不计入总数', icon: <Icon name="bell" /> }
-          ] as const).map(({ key, label, hint, icon }) => (
+            { key: 'pinned', label: '置顶聊天', icon: <PushpinOutlined /> },
+            { key: 'muted', label: '消息静音', icon: <Icon name="bell" /> }
+          ] as const).map(({ key, label, icon }) => (
             <div key={key} className="flex items-center gap-3">
-              <label htmlFor={prefix + key} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3">
+              <label htmlFor={prefix + key} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5">
                 <span className="flex text-body-lg text-foreground-secondary" aria-hidden>{icon}</span>
-                <span className="grid gap-0.5">
-                  <span className="text-body font-medium">{label}</span>
-                  <span id={prefix + key + '-hint'} className="text-caption text-foreground-muted">{hint}</span>
-                </span>
+                <span className="text-body font-medium">{label}</span>
               </label>
-              <Switch id={prefix + key} aria-label={label} aria-describedby={prefix + key + '-hint'}
+              <Switch id={prefix + key} aria-label={label}
                 checked={!!item[key]} disabled={!ready || !!saving} loading={saving === key}
                 onChange={(checked) => void preference(key, checked)} />
             </div>
@@ -115,7 +115,7 @@ export function ConversationActions({ id, name, direct, owner, active, close, me
         </section>
       )}
       {children}
-      <div className="border-t border-border pt-3">
+      <div className="pt-1">
         <Button block variant="ghost" size="lg" onClick={remove}>
           <span className="inline-flex items-center gap-2 text-danger">
             <Icon name={direct ? 'user-delete' : owner ? 'trash' : 'logout'} />{action}

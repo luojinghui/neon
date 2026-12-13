@@ -1,5 +1,6 @@
 # UI 开发规范
 
+- 新设计和改版页面都要简洁、精致。优先用排版、留白、对齐和控件状态表达层级。文案只保留必要信息和操作名称，避免重复标题、装饰性文案、常驻解释和无意义的空状态。次要信息按需展开，保留必要的风险提示、错误反馈和无障碍名称。
 - 开发或修改 UI 前，先阅读 `src/components/ui/README.md`、`src/app/uikit/**`（预览入口 `/uikit`）和 `src/styles/index.css`，确认已有组件 API、示例和深浅主题变量。
 - 优先复用 UIKit。能力不足时先扩展已有组件，确实缺失时再新增；基础组件优先使用 React 和原生 HTML 自研，放入 `src/components/ui/`，同时补充组件说明和 `/uikit` 示例。
 - 尽量不引入 Ant Design 组件；仅现有复杂功能确有必要时沿用。所有操作按钮使用 UIKit `Button`，按 `outline`、`ghost`、`primary` 分类，不使用 Ant Design Button 或其按钮样式；弹窗操作也使用统一组件。
