@@ -1,4 +1,4 @@
-export type HomeNodeId = 'soul' | 'bottle' | 'moments' | 'cloud' | 'island' | 'doodle' | 'games';
+export type HomeNodeId = 'soul' | 'moments' | 'cloud' | 'island' | 'doodle' | 'games';
 
 export interface HomeCue {
   /** 卡片上没有的事实；没有新鲜数据时留空，只保留可点击的去向。 */
@@ -58,7 +58,6 @@ export interface HomeSignals {
 
 export const FALLBACK_CUES: Record<HomeNodeId, HomeCue> = {
   soul: { detail: '', action: '去星球看看谁在', href: '/soul' },
-  bottle: { detail: '', action: '去海边捞一个', href: '/bottle' },
   moments: { detail: '', action: '留下一句星语', href: '/moments' },
   cloud: { detail: '', action: '去云传放一句，或丢个文件', href: '/cloud' },
   island: { detail: '', action: '去浮岛贴一张', href: '/island' },
@@ -166,7 +165,6 @@ export function buildHomeCues(signals: HomeSignals = {}): Record<HomeNodeId, Hom
   const now = signals.now || new Date();
   return {
     soul: soulCue(signals.rooms),
-    bottle: FALLBACK_CUES.bottle,
     moments: momentsCue(signals.moments, signals.momentsHaveMore === true, now),
     cloud: cloudCue(signals.cloud, now),
     island: islandCue(signals.island),

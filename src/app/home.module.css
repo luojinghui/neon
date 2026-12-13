@@ -274,25 +274,7 @@ a.centerBubble:focus-visible {
   padding: 0.875rem 1rem;
 }
 
-.station {
-  overflow: hidden;
-}
-
-:global(html:not([data-skin='obsidian'])) .satellite {
-  --node-color: var(--item-color);
-  --node-soft: var(--item-soft);
-}
-
-.satellite + .satellite {
-  border-top: 1px solid hsl(var(--border));
-}
-
-.satellite:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: -3px;
-}
-
-.station[data-focused] {
+.satellite[data-focused] {
   box-shadow: 0 0 0 1px hsl(var(--node-color) / 0.3), var(--shadow-md);
 }
 
