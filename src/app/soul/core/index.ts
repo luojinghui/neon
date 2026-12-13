@@ -1,8 +1,8 @@
 import { message as toast } from '@/components/ui/message';
 import { useSoulStore } from '../store';
 import { ensureCurrentProfile, getOrCreateIdentity } from '../../profile/client';
-import { readRoomListCache, writeRoomListCache } from './roomListCache';
-import { SocketChatError, SocketChatTransport } from './socketTransport';
+import { isPublicPlanet, readRoomHistory, readRoomListCache, removeRoomHistory, writeRoomHistory, writeRoomListCache } from './roomListCache';
+import { chatTransport, SocketChatError } from './socketTransport';
 import type {
   ChatAttachment,
   ChatMessage,
@@ -25,14 +25,13 @@ import type {
 } from './types';
 
 const CACHE_PREFIX = 'soul:room-cache:';
-const CACHE_LIMIT = 100;
 const CACHE_VERSION_KEY = 'soul:room-cache-version';
-const CACHE_VERSION = '2';
+const CACHE_VERSION = '3';
 
 type CoreMode = 'list' | 'room' | null;
 
 export class SoulChat {
-  private readonly transport = new SocketChatTransport();
+  private readonly transport = chatTransport;
   private user: ChatUser | null = null;
   private mode: CoreMode = null;
   private roomId = '';
@@ -45,84 +44,111 @@ export class SoulChat {
   private roomsRequest = 0;
   private unsubscribers: Array<() => void> = [];
   private pokeTimer = 0;
+  private liveList = false;
+  private joinRequest = 0;
+  private refreshTimer?: ReturnType<typeof setTimeout>;
 
-  private hydrateRoomsFromCache(): void {
+  private async hydrateRoomsFromCache(owner: string, session: number): Promise<void> {
     const store = useSoulStore.getState();
-    const owner = getOrCreateIdentity().uuid;
-    if (owner === store.listOwner) return;
-    const cached = readRoomListCache(owner);
-    if (cached) store.setRooms(cached, owner);
-    else useSoulStore.setState({ listOwner: owner, rooms: [], roomsState: 'loading', roomsError: '' });
-  }
-
-  public async initList(): Promise<void> {
-    this.prepareBrowserCache();
-    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
-    const sessionId = ++this.sessionId;
-    this.mode = 'list';
-    this.roomId = '';
-    const store = useSoulStore.getState();
-    this.hydrateRoomsFromCache();
-    if (useSoulStore.getState().roomsState !== 'ready') store.setRoomsState('loading');
-    store.setConnectionState('connecting');
-
-    try {
-      this.user = await ensureCurrentProfile();
-      if (sessionId !== this.sessionId || this.mode !== 'list') return;
-      await this.transport.connect(this.user);
-      if (sessionId !== this.sessionId || this.mode !== 'list') return;
-      this.bindCommonEvents();
-      store.setConnectionState('connected');
-      await this.loadRooms();
-    } catch (error) {
-      if (sessionId !== this.sessionId || this.mode !== 'list') return;
-      const message = this.getErrorMessage(error);
-      store.setConnectionState('error');
-      store.setRoomsState(useSoulStore.getState().roomsState === 'ready' ? 'ready' : 'error', message);
+    if (store.listOwner === owner && store.roomsState === 'ready') return;
+    useSoulStore.setState({ listOwner: owner, rooms: [], roomsState: 'loading', roomsError: '' });
+    const rooms = await readRoomListCache(owner);
+    if (rooms && session === this.sessionId && useSoulStore.getState().roomsState !== 'ready') {
+      store.setRooms(rooms, owner);
     }
   }
 
-  public async initRoom(roomId: string, inviteToken = ''): Promise<void> {
+  private async previewRoom(owner: string, roomId: string, session: number): Promise<void> {
+    // Only the live list can identify a still-public room. A disk snapshot cannot grant access.
+    if (!this.liveList || this.inviteToken || !useSoulStore.getState().rooms.some(room => room.id === roomId && isPublicPlanet(room))) return;
+    const messages = await readRoomHistory(owner, roomId);
+    const store = useSoulStore.getState();
+    if (!messages?.length || session !== this.sessionId || !this.liveList ||
+        store.accessState !== 'joining' || store.listOwner !== owner || store.messages.length) return;
+    const room = store.rooms.find(item => item.id === roomId);
+    if (room && isPublicPlanet(room)) store.setMessages(messages);
+  }
+
+  public initList(): Promise<void> {
+    return this.activate('list');
+  }
+
+  public initRoom(roomId: string, inviteToken = ''): Promise<void> {
+    return this.activate('room', roomId, inviteToken);
+  }
+
+  private async activate(mode: 'list' | 'room', roomId = '', inviteToken = ''): Promise<void> {
+    if (this.mode) this.deactivate();
     this.prepareBrowserCache();
-    const sessionId = ++this.sessionId;
-    this.mode = 'room';
+    const owner = getOrCreateIdentity().uuid;
+    if (this.user && this.user.uuid !== owner) this.destroy();
+    const session = ++this.sessionId;
+    this.mode = mode;
     this.roomId = roomId;
-    this.roomPassword = '';
     this.inviteToken = inviteToken.trim();
     const store = useSoulStore.getState();
-    this.hydrateRoomsFromCache();
-    this.lastRead = '';
-    store.prepareRoom(roomId);
-    store.setInputText(this.drafts.get(roomId) || '');
-    store.setConnectionState('connecting');
+    void this.hydrateRoomsFromCache(owner, session);
+    if (mode === 'room') {
+      this.lastRead = '';
+      store.prepareRoom(roomId);
+      store.setInputText(this.drafts.get(owner + ':' + roomId) || '');
+      void this.previewRoom(owner, roomId, session);
+    }
+    if (!this.transport.connected) store.setConnectionState('connecting');
+
     try {
-      this.user = await ensureCurrentProfile();
-      if (sessionId !== this.sessionId || this.mode !== 'room' || this.roomId !== roomId) return;
-      await this.transport.connect(this.user);
-      if (sessionId !== this.sessionId || this.mode !== 'room' || this.roomId !== roomId) return;
+      const user = await ensureCurrentProfile();
+      if (session !== this.sessionId) return;
+      if (user.uuid !== owner) throw new Error('身份已变更，请刷新页面');
+      this.user = user;
+      await this.transport.connect(user);
+      if (session !== this.sessionId) return;
       this.bindCommonEvents();
-      this.bindRoomEvents();
       store.setConnectionState('connected');
-      await this.joinRoom(roomId);
+      if (mode === 'list') {
+        await this.loadRooms();
+      } else {
+        this.bindRoomEvents();
+        const joining = this.joinRoom(roomId);
+        if (!this.liveList) void this.loadRooms(true);
+        await joining;
+      }
     } catch (error) {
-      if (sessionId !== this.sessionId || this.mode !== 'room' || this.roomId !== roomId) return;
-      this.handleJoinError(error);
+      if (session !== this.sessionId) return;
+      if (!this.transport.connected) store.setConnectionState('error');
+      if (mode === 'room') this.handleJoinError(error);
+      else store.setRoomsState(useSoulStore.getState().roomsState === 'ready' ? 'ready' : 'error', this.getErrorMessage(error));
     }
   }
 
-  public destroy(): void {
-    const { inputText, accessState, room } = useSoulStore.getState();
-    if (this.roomId && inputText && accessState === 'granted' && !room?.readOnly) this.drafts.set(this.roomId, inputText);
-    else this.drafts.delete(this.roomId);
-    window.clearTimeout(this.pokeTimer);
-    this.sessionId += 1;
+  // A page owns its room and listeners. The global unread-message service keeps the socket alive.
+  public deactivate(): void {
+    if (!this.mode) return;
+    if (this.roomId && this.user) {
+      const { inputText, accessState, room } = useSoulStore.getState();
+      const draftKey = this.user.uuid + ':' + this.roomId;
+      if (inputText && accessState === 'granted' && !room?.readOnly) this.drafts.set(draftKey, inputText);
+      else this.drafts.delete(draftKey);
+    }
+    clearTimeout(this.pokeTimer);
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
+    this.sessionId++;
+    this.joinRequest++;
+    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
+    if (this.mode === 'room' && this.transport.connected) void this.transport.leaveRoom().catch(() => undefined);
     this.mode = null;
     this.roomId = '';
     this.roomPassword = '';
     this.inviteToken = '';
-    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
-    this.transport.leaveRoom().catch(() => undefined);
-    this.transport.disconnect();
+    useSoulStore.getState().prepareRoom('');
+    useSoulStore.getState().clearRoomPoke();
+  }
+
+  public destroy(): void {
+    this.deactivate();
+    this.liveList = false;
+    this.user = null;
     useSoulStore.getState().reset();
   }
 
@@ -161,10 +187,20 @@ export class SoulChat {
       const rooms = await this.transport.listRooms();
       if (session !== this.sessionId || request !== this.roomsRequest) return;
       if (!this.user) return;
+      const firstList = !this.liveList;
+      this.liveList = true;
       store.setRooms(rooms, this.user.uuid);
-      writeRoomListCache(this.user.uuid, rooms);
+      const current = useSoulStore.getState();
+      if (this.mode === 'room' && current.accessState === 'joining') {
+        if (firstList) void this.previewRoom(this.user.uuid, this.roomId, session);
+        if (current.messages.length && !rooms.some(room => room.id === this.roomId && isPublicPlanet(room))) {
+          current.setMessages([]);
+          this.removeRoomCache(this.roomId);
+        }
+      }
+      void writeRoomListCache(this.user.uuid, rooms);
     } catch (error) {
-      if (session === this.sessionId && request === this.roomsRequest && this.mode === 'list') store.setRoomsState(hasCache ? 'ready' : 'error', this.getErrorMessage(error));
+      if (session === this.sessionId && request === this.roomsRequest) store.setRoomsState(useSoulStore.getState().roomsState === 'ready' ? 'ready' : 'error', this.getErrorMessage(error));
     }
   }
 
@@ -233,15 +269,18 @@ export class SoulChat {
 
   public async requestRoomAccess(note = ''): Promise<boolean> {
     if (!this.roomId) return false;
+    const session = this.sessionId;
     try {
       if (useSoulStore.getState().room?.isPrivate === false) {
         await this.joinRoom(this.roomId, true);
         return true;
       }
       const result = await this.transport.requestRoomAccess(this.roomId, note);
+      if (session !== this.sessionId) return false;
       this.applyAccessState(result.access);
       return true;
     } catch (error) {
+      if (session !== this.sessionId) return false;
       if (error instanceof SocketChatError && ['ROOM_ACCESS_ALREADY_GRANTED', 'ROOM_ACCESS_NOT_REQUIRED'].includes(error.code)) {
         try {
           await this.joinRoom(this.roomId);
@@ -273,18 +312,24 @@ export class SoulChat {
 
   public async updateRoomAnnouncement(text: string): Promise<void> {
     if (!this.roomId) throw new Error('聊天尚未加载');
-    useSoulStore.getState().setRoom(await this.transport.updateRoomAnnouncement(this.roomId, text));
+    const session = this.sessionId;
+    const room = await this.transport.updateRoomAnnouncement(this.roomId, text);
+    if (session === this.sessionId) useSoulStore.getState().setRoom(room);
   }
 
   public async updateRoomRules(text: string): Promise<void> {
     if (!this.roomId) throw new Error('聊天尚未加载');
-    useSoulStore.getState().setRoom(await this.transport.updateRoomRules(this.roomId, text));
+    const session = this.sessionId;
+    const room = await this.transport.updateRoomRules(this.roomId, text);
+    if (session === this.sessionId) useSoulStore.getState().setRoom(room);
   }
 
   public async pinMessage(messageId: string, pinned: boolean): Promise<boolean> {
     if (!this.roomId) return false;
     try {
-      useSoulStore.getState().setRoom(await this.transport.pinMessage(this.roomId, messageId, pinned));
+      const session = this.sessionId;
+      const room = await this.transport.pinMessage(this.roomId, messageId, pinned);
+      if (session === this.sessionId) useSoulStore.getState().setRoom(room);
       return true;
     } catch (error) {
       toast.error(this.getErrorMessage(error));
@@ -407,7 +452,7 @@ export class SoulChat {
 
   public async uploadAndSend(file: File): Promise<boolean> {
     const store = useSoulStore.getState();
-    if (!this.roomId || store.connectionState !== 'connected' || store.isUploading || store.isSending) return false;
+    if (!this.roomId || store.connectionState !== 'connected' || store.accessState !== 'granted' || store.isUploading || store.isSending) return false;
     const sessionId = this.sessionId;
     store.setChatError('');
     store.setIsUploading(true);
@@ -438,7 +483,7 @@ export class SoulChat {
     const store = useSoulStore.getState();
     if (store.isSending) return false;
     store.setChatError('');
-    if (store.connectionState !== 'connected') {
+    if (store.connectionState !== 'connected' || store.accessState !== 'granted') {
       store.setChatError('聊天服务正在重连，请稍后再试');
       return false;
     }
@@ -460,18 +505,17 @@ export class SoulChat {
 
   public async loadMoreHistory(): Promise<void> {
     const store = useSoulStore.getState();
-    if (!this.roomId || !store.hasMoreHistory || store.isLoadingHistory) return;
+    if (!this.roomId || store.accessState !== 'granted' || !store.hasMoreHistory || store.isLoadingHistory) return;
     const roomId = this.roomId;
     const sessionId = this.sessionId;
     store.setIsLoadingHistory(true);
 
     try {
       const page = await this.transport.getHistory(roomId, store.historyBefore);
-      if (sessionId !== this.sessionId || roomId !== this.roomId) return;
+      if (sessionId !== this.sessionId || roomId !== this.roomId || useSoulStore.getState().accessState !== 'granted') return;
       const messages = this.toClientMessages(page.messages);
       store.mergeMessages(messages);
       store.setHistoryState(page.before, page.hasMore);
-      this.cacheMessages(roomId, useSoulStore.getState().messages);
     } catch (error) {
       if (sessionId === this.sessionId) store.setChatError(this.getErrorMessage(error));
     } finally {
@@ -517,12 +561,14 @@ export class SoulChat {
     if (!this.roomId || !messageId) return false;
     const store = useSoulStore.getState();
     store.setChatError('');
+    const session = this.sessionId;
     try {
       await this.transport.deleteMessage(this.roomId, messageId);
+      if (session !== this.sessionId) return false;
       this.handleDeletedMessage(this.roomId, messageId);
       return true;
     } catch (error) {
-      store.setChatError(this.getErrorMessage(error));
+      if (session === this.sessionId) store.setChatError(this.getErrorMessage(error));
       return false;
     }
   }
@@ -531,12 +577,14 @@ export class SoulChat {
     if (!this.roomId || !messageId) return false;
     const store = useSoulStore.getState();
     store.setChatError('');
+    const session = this.sessionId;
     try {
       await this.transport.recallMessage(this.roomId, messageId);
+      if (session !== this.sessionId) return false;
       this.handleDeletedMessage(this.roomId, messageId);
       return true;
     } catch (error) {
-      store.setChatError(this.getErrorMessage(error));
+      if (session === this.sessionId) store.setChatError(this.getErrorMessage(error));
       return false;
     }
   }
@@ -546,11 +594,24 @@ export class SoulChat {
       this.transport.onConnectionChange((connected) => {
         useSoulStore.getState().setConnectionState(connected ? 'connected' : 'disconnected');
         if (!connected) {
-          if (useSoulStore.getState().accessState === 'granted') useSoulStore.getState().setAccessState('joining');
+          this.liveList = false;
+          this.roomsRequest++;
+          this.joinRequest++;
+          const store = useSoulStore.getState();
+          if (store.accessState === 'granted') store.setAccessState('joining');
+          store.setMessages([]);
           return;
         }
-        if (this.mode === 'list') void this.loadRooms();
+        if (this.mode) void this.loadRooms(true);
         if (this.mode === 'room') void this.rejoinRoom();
+      }),
+      this.transport.onRoomsChanged(() => {
+        // Leaving and joining each broadcast rooms:changed. Refresh once, off the join path.
+        if (this.refreshTimer !== undefined) return;
+        this.refreshTimer = setTimeout(() => {
+          this.refreshTimer = undefined;
+          if (this.mode && this.transport.connected) void this.loadRooms(true);
+        }, 100);
       }),
       this.transport.onPoked((event) => this.handlePoke(event))
     );
@@ -593,13 +654,16 @@ export class SoulChat {
       this.transport.onMessageDeleted((event) => this.handleDeletedMessage(event.roomId, event.messageId)),
       this.transport.onMessageRecalled((event) => this.handleDeletedMessage(event.roomId, event.messageId)),
       this.transport.onRoomUpdated((room) => {
-        if (this.mode === 'room' && room.id === this.roomId) useSoulStore.getState().setRoom(room);
+        if (this.mode !== 'room' || room.id !== this.roomId) return;
+        useSoulStore.getState().setRoom(room);
+        if (!isPublicPlanet(room)) this.removeRoomCache(room.id);
       }),
       this.transport.onRoomMembersChanged((event) => {
         if (this.mode === 'room' && event.roomId === this.roomId) useSoulStore.getState().bumpMembersVersion();
       }),
       this.transport.onRoomKicked((event) => {
         if (this.mode !== 'room' || event.roomId !== this.roomId) return;
+        this.joinRequest++;
         this.removeRoomCache(event.roomId);
         const store = useSoulStore.getState();
         store.setMessages([]);
@@ -611,6 +675,7 @@ export class SoulChat {
       this.transport.onRoomAccessChanged((event) => this.handleRoomAccessEvent(event)),
       this.transport.onRoomDeleted((event) => {
         if (this.mode !== 'room' || event.roomId !== this.roomId) return;
+        this.joinRequest++;
         this.removeRoomCache(event.roomId);
         const store = useSoulStore.getState();
         store.setMessages([]);
@@ -622,8 +687,11 @@ export class SoulChat {
 
   private async joinRoom(roomId: string, confirm = false): Promise<void> {
     if (!this.user) return;
-    const result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken, confirm);
-    if (this.mode !== 'room' || this.roomId !== roomId) return;
+    const request = ++this.joinRequest;
+    const result = await this.transport.joinRoom(roomId, this.roomPassword, this.inviteToken, confirm).catch(error => {
+      if (request === this.joinRequest) throw error;
+    });
+    if (!result || request !== this.joinRequest || this.mode !== 'room' || this.roomId !== roomId) return;
     this.roomPassword = '';
     const store = useSoulStore.getState();
     store.setRoom(result.room);
@@ -634,7 +702,7 @@ export class SoulChat {
       this.inviteToken = '';
       window.history.replaceState(window.history.state, '', `/soul/${encodeURIComponent(roomId)}`);
     }
-    this.cacheMessages(roomId, useSoulStore.getState().messages);
+    this.cacheMessages();
   }
 
   private async rejoinRoom(): Promise<void> {
@@ -647,18 +715,18 @@ export class SoulChat {
   }
 
   private handleIncomingMessage(message: ServerChatMessage): void {
-    if (this.mode !== 'room' || message.roomId !== this.roomId) return;
+    if (this.mode !== 'room' || message.roomId !== this.roomId || useSoulStore.getState().accessState !== 'granted') return;
     const clientMessage = this.toClientMessage(message);
     const store = useSoulStore.getState();
     store.mergeMessages([clientMessage]);
-    this.cacheMessages(this.roomId, useSoulStore.getState().messages);
+    this.cacheMessages();
   }
 
   private handleDeletedMessage(roomId: string, messageId: string): void {
     if (this.mode !== 'room' || roomId !== this.roomId) return;
     const store = useSoulStore.getState();
     store.removeMessage(messageId);
-    this.cacheMessages(this.roomId, useSoulStore.getState().messages);
+    this.cacheMessages();
   }
 
   private handleRoomAccessEvent(event: RoomAccessChangedEvent): void {
@@ -672,10 +740,9 @@ export class SoulChat {
       void this.rejoinRoom();
       return;
     }
-    if (store.accessState === 'granted') {
-      this.removeRoomCache(event.roomId);
-      store.setMessages([]);
-    }
+    this.joinRequest++;
+    this.removeRoomCache(event.roomId);
+    store.setMessages([]);
     this.applyAccessState(event.access);
   }
 
@@ -700,12 +767,10 @@ export class SoulChat {
     };
   }
 
-  private cacheMessages(roomId: string, messages: ChatMessage[]): void {
-    try {
-      localStorage.setItem(`${CACHE_PREFIX}${roomId}`, JSON.stringify(messages.slice(-CACHE_LIMIT)));
-    } catch {
-      // Storage can be unavailable in private browsing; the socket history remains authoritative.
-    }
+  private cacheMessages(): void {
+    const { room, accessState, messages } = useSoulStore.getState();
+    if (!this.user || room?.id !== this.roomId || accessState !== 'granted') return;
+    void writeRoomHistory(this.user.uuid, room, messages);
   }
 
   private prepareBrowserCache(): void {
@@ -716,7 +781,7 @@ export class SoulChat {
       const staleKeys: string[] = [];
       for (let index = 0; index < localStorage.length; index += 1) {
         const key = localStorage.key(index);
-        if (key?.startsWith(CACHE_PREFIX)) staleKeys.push(key);
+        if (key?.startsWith(CACHE_PREFIX) || key?.startsWith('neon:planet-list:v1:')) staleKeys.push(key);
       }
       for (const key of staleKeys) localStorage.removeItem(key);
       localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
@@ -726,15 +791,13 @@ export class SoulChat {
   }
 
   private removeRoomCache(roomId: string): void {
-    try {
-      localStorage.removeItem(`${CACHE_PREFIX}${roomId}`);
-    } catch {
-      // The server remains authoritative when browser storage is unavailable.
-    }
+    if (this.user) void removeRoomHistory(this.user.uuid, roomId);
   }
 
   private handleJoinError(error: unknown): void {
     const store = useSoulStore.getState();
+    store.setMessages([]);
+    if (error instanceof SocketChatError) this.removeRoomCache(this.roomId);
     const message = this.getErrorMessage(error);
     if (error instanceof SocketChatError && ['ROOM_PASSWORD_REQUIRED', 'ROOM_PASSWORD_INVALID'].includes(error.code)) {
       this.roomPassword = '';

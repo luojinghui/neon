@@ -2,7 +2,8 @@
 
 import '@/styles/index.css';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { soulChat } from './core';
+import { useEffect, type ReactNode } from 'react';
 import { RoomSidebar } from './components/RoomSidebar';
 
 /**
@@ -11,6 +12,7 @@ import { RoomSidebar } from './components/RoomSidebar';
  * 聊天面板用 contain: layout 为内部 fixed 的顶栏/浮层限定在面板内。
  */
 export default function SoulLayout({ children }: { children: ReactNode }) {
+  useEffect(() => () => soulChat.destroy(), []);
   const pathname = usePathname();
   const roomId = /^\/soul\/([^/]+)/.exec(pathname)?.[1];
   const activeId = roomId ? decodeURIComponent(roomId) : '';

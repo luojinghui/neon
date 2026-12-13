@@ -6,7 +6,7 @@ import { getMoments } from '@/app/moments/client';
 import type { CurrentProfile } from '@/app/profile/types';
 import { readCachedSky } from '@/app/island/core/islandCache';
 import { readRoomListCache, writeRoomListCache } from '@/app/soul/core/roomListCache';
-import { SocketChatTransport } from '@/app/soul/core/socketTransport';
+import { chatTransport } from '@/app/soul/core/socketTransport';
 import { readLocalGameSummary } from '@/app/games/catalog';
 import { buildHomeCues, FALLBACK_CUES, type CloudHint, type DoodleHint, type HomeCue, type HomeNodeId, type HomeSignals } from './cues';
 
@@ -34,14 +34,12 @@ async function readLatestDoodle(uuid: string): Promise<DoodleHint | null> {
 }
 
 function readLiveRooms(profile: CurrentProfile): Promise<HomeSignals['rooms'] | null> & { cancel: () => void } {
-  const transport = new SocketChatTransport();
   let timer: number | null = null;
   let settled = false;
   const finish = () => {
     if (settled) return;
     settled = true;
     if (timer) window.clearTimeout(timer);
-    transport.disconnect();
   };
   const task = new Promise<HomeSignals['rooms'] | null>((resolve) => {
     timer = window.setTimeout(() => {
@@ -50,19 +48,14 @@ function readLiveRooms(profile: CurrentProfile): Promise<HomeSignals['rooms'] | 
     }, 2500);
     void (async () => {
       try {
-        await transport.connect({
-          uuid: profile.uuid,
-          publicKey: profile.publicKey,
-          userId: profile.userId,
-          name: profile.name,
-          avatarUrl: profile.avatarUrl
-        });
-        const rooms = await transport.listRooms();
+        await chatTransport.connect(profile);
+        if (settled) return resolve(null);
+        const rooms = await chatTransport.listRooms();
         if (settled) {
           resolve(null);
           return;
         }
-        writeRoomListCache(profile.uuid, rooms);
+        void writeRoomListCache(profile.uuid, rooms);
         finish();
         resolve(rooms);
       } catch {
@@ -86,11 +79,12 @@ export function useHomeCues(profile: CurrentProfile | null): Record<HomeNodeId, 
       if (active) setCues(buildHomeCues(signals));
     };
 
-    const cachedRooms = readRoomListCache(profile.uuid);
+    void readRoomListCache(profile.uuid).then(rooms => {
+      if (active && rooms && !signals.rooms) publish({ rooms });
+    });
     const sky = readCachedSky(profile.uuid);
     const games = readLocalGameSummary();
     publish({
-      rooms: cachedRooms || [],
       cloud: readCloudRecent(),
       island: sky?.ownIsland || null,
       games

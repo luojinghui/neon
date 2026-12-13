@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { SocketChatTransport } from '../soul/core/socketTransport';
+import { chatTransport, type SocketChatTransport } from '../soul/core/socketTransport';
 import { ensureCurrentProfile } from '../profile/client';
 
 export type Contact = { publicKey: string; userId: string; name: string; avatarUrl: string };
@@ -57,7 +57,7 @@ export async function refreshSocial() {
 }
 
 export function connectSocial(): () => void {
-  const current = new SocketChatTransport();
+  const current = chatTransport;
   transport = current;
   let active = true;
   let connecting = false;

@@ -1,5 +1,7 @@
 'use client';
 
+import { useSoulStore } from '../store';
+import { isPublicPlanet } from '../core/roomListCache';
 import { ContactAvatar } from '@/app/social/ContactAvatar';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -55,7 +57,13 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
   const origin = useRef({ x: 0, y: 0 });
   useEffect(() => stop, []);
   const key = query.toLowerCase().trim();
-  const visible = conversations.filter(
+  const rooms = useSoulStore(state => state.rooms);
+  // Until social:list arrives, show only the user's cached public groups.
+  const source: typeof conversations = ready || conversations.length ? conversations : rooms.filter(isPublicPlanet).map(room => ({
+    id: room.id, kind: 'planet', name: room.name, code: room.code, peer: null, owner: room.isCreator,
+    time: Date.parse(room.lastMessageAt || room.createdAt), preview: room.description, unreadCount: 0
+  }));
+  const visible = source.filter(
     (c) => (filter === 'all' || c.kind === filter) && (!unread || c.unreadCount) && [c.name, c.code, c.peer?.userId, c.preview].join(' ').toLowerCase().includes(key)
   );
   const open = (next: Panel) => {
@@ -126,7 +134,7 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
             {error} <Button onClick={() => void refreshSocial()}>重试</Button>
           </p>
         )}
-        {!ready && !error && <p className="p-4 text-foreground-muted">正在连接…</p>}
+        {!ready && !source.length && !error && <p className="p-4 text-foreground-muted">正在连接…</p>}
         {visible.map((c) => (
           <div
             key={c.id}

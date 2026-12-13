@@ -8,7 +8,7 @@ import { soulChat } from './core';
 export default function SoulIndexPage() {
   useEffect(() => {
     void soulChat.initList();
-    return () => soulChat.destroy();
+    return () => soulChat.deactivate();
   }, []);
 
   return (

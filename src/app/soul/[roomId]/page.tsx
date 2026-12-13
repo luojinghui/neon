@@ -33,11 +33,11 @@ import './room-atmosphere.css';
 function ChatRoomPage() {
   const params = useParams<{ roomId: string }>();
   const router = useRouter();
-  // A route change can render before the previous room's socket cleanup and store reset.
-  const room = useSoulStore((s) => s.room?.id === params.roomId ? s.room : null);
-  const roomName = room?.name || '';
-  const access = useSoulStore((s) => s.accessState);
-  const accessState = access === 'granted' && !room ? 'joining' : access;
+  const room = useSoulStore((s) => s.room);
+  const activeId = useSoulStore((s) => s.roomId);
+  const roomName = useSoulStore((s) => s.roomName || s.rooms.find(item => item.id === params.roomId)?.name || '');
+  const preview = useSoulStore((s) => s.accessState === 'joining' && s.messages.length > 0);
+  const accessState = useSoulStore((s) => s.accessState);
   const connected = useSoulStore((s) => s.connectionState === 'connected');
   const [roomInfoOpen, setRoomInfoOpen] = useState(false);
   const pokeNotice = useSoulStore((state) => state.pokeNotice);
@@ -56,13 +56,15 @@ function ChatRoomPage() {
     void soulChat.initRoom(params.roomId, inviteToken);
 
     return () => {
-      soulChat.destroy();
+      soulChat.deactivate();
     };
   }, [params.roomId]);
 
   useEffect(() => {
-    if (accessState === 'deleted') router.replace('/soul');
-  }, [accessState, router, direct]);
+    if (activeId === params.roomId && accessState === 'deleted') router.replace('/soul');
+  }, [accessState, router, activeId, params.roomId]);
+
+  if (activeId !== params.roomId) return null;
 
   return (
     <RoomCallProvider roomId={params.roomId} roomName={roomName} ready={!room?.readOnly && connected && accessState === 'granted'}>
@@ -107,7 +109,14 @@ function ChatRoomPage() {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Together key={params.roomId} roomId={params.roomId} connected={direct && !room?.readOnly && connected && accessState === 'granted'}>
           {accessState === 'granted' && <RoomNoticeBars />}
-          {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入聊天…</div> : <div className="flex-1" />}
+          {accessState === 'granted' ? <MessageList className={room?.announcement?.text || room?.pinnedMessages?.length ? '' : 'pt-[var(--app-page-top)]'} /> : preview ? (
+            <>
+              <div inert className="flex min-h-0 flex-1 flex-col">
+                <MessageList className="pt-[var(--app-page-top)]" />
+              </div>
+              <div className="py-2 text-center text-caption text-foreground-muted" role="status">正在同步最新消息…</div>
+            </>
+          ) : accessState === 'joining' ? <div className="flex flex-1 flex-col items-center justify-center gap-2 text-caption text-foreground-muted" role="status"><Icon name="loading" />正在进入聊天…</div> : <div className="flex-1" />}
 
           {accessState === 'granted' && (
             <div className="app-content-width shrink-0 pb-3 pt-2">

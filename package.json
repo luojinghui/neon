@@ -11,7 +11,7 @@
     "seed:admin": "node scripts/seed-admin.js",
     "verify:admin-db": "node scripts/verify-admin-db.js",
     "test:admin": "node --test src/server/admin/*.test.js",
-    "test:soul": "node --test src/app/soul/games/games.test.js src/lib/atmosphere.test.js src/server/chat/roomRepository.test.js src/server/chat/roomGovernance.test.js src/server/chat/governanceSocket.test.js src/server/chat/games.test.js src/server/chat/polls.test.js src/server/chat/pollSocket.test.js src/server/chat/roomPasswordSocket.test.js src/server/chat/momentShare.test.js src/server/chat/presenceShareSocket.test.js",
+    "test:soul": "node --test scripts/soul-session.test.cjs src/app/soul/games/games.test.js src/lib/atmosphere.test.js src/server/chat/roomRepository.test.js src/server/chat/roomGovernance.test.js src/server/chat/governanceSocket.test.js src/server/chat/games.test.js src/server/chat/polls.test.js src/server/chat/pollSocket.test.js src/server/chat/roomPasswordSocket.test.js src/server/chat/momentShare.test.js src/server/chat/presenceShareSocket.test.js",
     "test:webrtc": "node --test src/server/webrtc/callSignaling.test.js scripts/webrtc.test.cjs",
     "test:sharing": "node --test src/server/webrtc/sharing.test.js scripts/whiteboard.test.cjs",
     "test:webrtc:browser": "node scripts/webrtc-browser.cjs",
@@ -78,6 +78,7 @@
     "@types/three": "^0.187.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "fake-indexeddb": "6.2.4",
     "tailwindcss": "^3.4.1",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5"

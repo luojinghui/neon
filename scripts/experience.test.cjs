@@ -17,18 +17,10 @@ function load(relative, dependencies = {}) {
   new Function('exports', 'require', outputText)(exports, name => dependencies[name] || require(name));
   return exports;
 }
-const cache = load('src/app/soul/core/roomListCache.ts');
-const { useSoulStore: store } = load('src/app/soul/store.ts');
 const { fitPortraitFrame } = load('src/app/doodle/portrait/framing.ts');
 const { layoutCartoonStickers, CARTOON_ASSETS } = load('src/app/doodle/portrait/cartoonStickers.ts', { './framing': { fitPortraitFrame } });
 const settings = load('src/app/doodle/portrait/settings.ts');
 const { LivePreview } = load('src/app/doodle/portrait/livePreview.ts');
-const room = id => ({ id, name: id, description: 'test', tags: [], isPrivate: false, owner: { userId: 'test' }, membership: 'none' });
-function storage() {
-  const values = new Map();
-  return { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key), key: index => [...values.keys()][index], get length() { return values.size; } };
-}
-
 test('cloud queries are anchored and case insensitive for generated and older mixed-case codes', () => {
   const { cloudPasswordQuery } = load('src/server/models/cloudPassword.ts');
   const query = cloudPasswordQuery(' aB ');
@@ -80,76 +72,6 @@ test('vision downloads share in-flight bytes, report progress, reuse cache and r
   fail = true; await assert.rejects(exports.visionModel('selfie_multiclass.tflite'), /暂时无法加载/);
   fail = false; assert.deepEqual([...await exports.visionModel('selfie_multiclass.tflite')], [1, 2, 3, 4]);
   await assert.rejects(exports.visionAsset('../secret'), /未知/); assert.equal(requests.length, 3);
-});
-
-test('planet cache isolates identities, retains an empty result and rejects stale/corrupt data', () => {
-  assert.equal(cache.ROOM_LIST_MAX_AGE, 60 * 24 * 60 * 60 * 1000);
-  const s = storage();
-  cache.writeRoomListCache('a', [room('first')], s);
-  assert.equal(cache.readRoomListCache('a', s)[0].id, 'first');
-  s.setItem('neon:planet-list:v1:a', JSON.stringify({ owner: 'a', rooms: [room('month-old')], savedAt: Date.now() - 30 * 24 * 60 * 60 * 1000 }));
-  assert.equal(cache.readRoomListCache('a', s)[0].id, 'month-old');
-  assert.equal(cache.readRoomListCache('b', s), null);
-  cache.writeRoomListCache('b', [], s);
-  assert.deepEqual(cache.readRoomListCache('b', s), []);
-  for (const value of ['broken', JSON.stringify({ owner: 'a', rooms: [], savedAt: Date.now() - cache.ROOM_LIST_MAX_AGE - 1 }), JSON.stringify({ owner: 'b', rooms: [], savedAt: Date.now() }), JSON.stringify({ owner: 'a', rooms: [{}], savedAt: Date.now() })]) {
-    s.setItem('neon:planet-list:v1:a', value);
-    assert.equal(cache.readRoomListCache('a', s), null);
-    assert.equal(s.getItem('neon:planet-list:v1:a'), null);
-  }
-  const disabled = { getItem() { throw Error('denied'); }, removeItem() { throw Error('denied'); }, setItem() { throw Error('quota'); } };
-  assert.equal(cache.readRoomListCache('a', disabled), null);
-  assert.doesNotThrow(() => cache.writeRoomListCache('a', [], disabled));
-});
-
-test('planet list restores before network, survives errors and ignores late sessions/responses', async () => {
-  const previousStorage = global.localStorage;
-  global.localStorage = storage();
-  const pending = [];
-  class Transport {
-    async connect() {}
-    listRooms() { return new Promise((resolve, reject) => pending.push({ resolve, reject })); }
-    onConnectionChange() { return () => {}; }
-    onRoomsChanged() { return () => {}; }
-    async leaveRoom() {}
-    disconnect() {}
-  }
-  let owner = 'cached-user';
-  const { SoulChat } = load('src/app/soul/core/index.ts', {
-    '../store': { useSoulStore: store },
-    '../../profile/client': { getOrCreateIdentity: () => ({ uuid: owner }), ensureCurrentProfile: async () => ({ uuid: owner }) },
-    './roomListCache': cache,
-    './socketTransport': { SocketChatTransport: Transport, SocketChatError: Error }
-  });
-  const core = new SoulChat();
-  const tick = () => new Promise(resolve => setImmediate(resolve));
-  try {
-    store.setState({ rooms: [], roomsState: 'idle' });
-    cache.writeRoomListCache(owner, [room('cached')]);
-    const init = core.initList();
-    assert.equal(store.getState().roomsState, 'ready');
-    assert.equal(store.getState().rooms[0].id, 'cached');
-    await tick();
-    pending.shift().resolve([room('fresh')]); await init;
-    const refresh = core.loadRooms();
-    assert.equal(store.getState().roomsState, 'ready');
-    pending.shift().reject(Error('offline')); await refresh;
-    assert.equal(store.getState().rooms[0].id, 'fresh');
-    assert.equal(store.getState().roomsState, 'ready');
-    const first = core.loadRooms(true), second = core.loadRooms(true);
-    const older = pending.shift(), newer = pending.shift();
-    newer.resolve([room('newest')]); await second;
-    older.resolve([room('old')]); await first;
-    assert.equal(store.getState().rooms[0].id, 'newest');
-    const late = core.loadRooms(true); core.destroy();
-    pending.shift().resolve([room('after-unmount')]); await late;
-    assert.equal(store.getState().rooms[0].id, 'newest');
-    owner = 'another-user';
-    const switched = core.initList();
-    assert.deepEqual(store.getState().rooms, []);
-    await tick(); pending.shift().resolve([]); await switched;
-    assert.equal(store.getState().roomsState, 'ready');
-  } finally { core.destroy(); global.localStorage = previousStorage; }
 });
 
 function assertHoverGuard(css) {

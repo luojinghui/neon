@@ -40,8 +40,26 @@ export class SocketChatTransport {
   private socket: Socket | null = null;
   private unsubscribeAdminSession: Unsubscribe | null = null;
 
+  private connecting: Promise<void> | null = null;
+
+  public get connected(): boolean {
+    return this.socket?.connected === true;
+  }
+
   public connect(user: ChatUser): Promise<void> {
-    if (this.socket?.connected) return Promise.resolve();
+    if (this.socket && (this.socket.auth as { user: ChatUser }).user.uuid !== user.uuid) {
+      return Promise.reject(new Error('身份已变更，请刷新页面'));
+    }
+    if (this.connected) return Promise.resolve();
+    if (this.connecting) return this.connecting;
+    const pending = this.open(user).finally(() => {
+      if (this.connecting === pending) this.connecting = null;
+    });
+    this.connecting = pending;
+    return pending;
+  }
+
+  private open(user: ChatUser): Promise<void> {
     if (!this.socket) {
       this.socket = io({ path: '/im', autoConnect: false, transports: ['websocket', 'polling'], auth: { user } });
       this.unsubscribeAdminSession = subscribeAdminSessionChanges(() => {
@@ -79,6 +97,7 @@ export class SocketChatTransport {
   }
 
   public disconnect(): void {
+    this.connecting = null;
     this.unsubscribeAdminSession?.();
     this.unsubscribeAdminSession = null;
     this.socket?.disconnect();
@@ -333,3 +352,6 @@ export class SocketChatTransport {
     return this.socket;
   }
 }
+
+// The root SocialProvider owns the connection. Routes only own their subscriptions.
+export const chatTransport = new SocketChatTransport();

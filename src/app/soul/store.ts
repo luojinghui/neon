@@ -105,7 +105,7 @@ export const useSoulStore = create<SoulStore>((set) => ({
   setRoomsState: (roomsState, roomsError = '') => set({ roomsState, roomsError }),
   bumpMembersVersion: () => set((state) => ({ membersVersion: state.membersVersion + 1 })),
   setJumpToMessageId: (jumpToMessageId) => set({ jumpToMessageId }),
-  setRoom: (room) => set({ room, roomId: room?.id || '', roomName: room?.name || '' }),
+  setRoom: (room) => set({ room, roomName: room?.name || '' }),
   setMessages: (messages) => set({ messages: mergeById([], messages) }),
   mergeMessages: (messages) => set((state) => ({ messages: mergeById(state.messages, messages) })),
   removeMessage: (messageId) => set((state) => ({ messages: state.messages.filter((message) => message.id !== messageId) })),
@@ -135,6 +135,8 @@ export const useSoulStore = create<SoulStore>((set) => ({
   prepareRoom: (roomId) =>
     set({
       roomId,
+      jumpToMessageId: '',
+      membersVersion: 0,
       room: null,
       roomName: '',
       accessState: 'joining',
