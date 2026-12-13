@@ -79,7 +79,7 @@ test('the default orange skin keeps its softened palette in both modes', () => {
     '--border-focus': ['23 72% 58%', '23 64% 58%'],
     '--chat-bubble-self': ['26 70% 93%', '23 38% 36%'],
     '--chat-bubble-self-foreground': ['23 55% 30%', '0 0% 100%'],
-    '--sidebar-active': ['23 72% 56%', '23 64% 60%']
+    '--sidebar-active': ['23 36% 93%', '23 18% 23%']
   };
   // Hue is immaterial for achromatic white; the scoped formula retains the skin's hue.
   const normalize = color => color.replace(/^hsl\([\d.]+ 0% 100%\)$/, 'hsl(0 0% 100%)');
@@ -126,6 +126,12 @@ test('dark page and neutral planes remain distinct and readable across skins', (
       : ['240 3% 12.5%', '244 3% 17%', '242 3% 21.5%'];
     assert.deepEqual(planes, expected.map(hsl => luminance(`hsl(${hsl})`)), 'preserve actual production depth');
     assert.ok(planes[0] < planes[1] && planes[1] < planes[2]);
+    for (const mode of ['light', 'dark']) {
+      for (const text of ['foreground', 'foreground-secondary']) {
+        const ratio = contrast(luminance(values['--' + text][mode]), luminance(values['--sidebar-active'][mode]));
+        assert.ok(ratio >= 4.5, `${skin} ${mode}: ${text} on selected conversation (${ratio})`);
+      }
+    }
     if (obsidian) {
       for (const mode of ['light', 'dark']) {
         const ratio = (a, b) => contrast(luminance(values[`--${a}`][mode]), luminance(values[`--${b}`][mode]));

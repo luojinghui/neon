@@ -126,7 +126,7 @@
     --tone-accent-soft-saturation: 55%;
     --tone-on-solid: 0 0% 100%;
     --tone-focus-saturation: 72%;
-    --tone-sidebar-solid: 56%;
+    --tone-sidebar: 36% 93%;
     --tone-bubble-hue-offset: 3;
     --tone-bubble-saturation: 70%;
     --tone-bubble-solid: 93%;
@@ -203,7 +203,7 @@
     --tone-accent-soft-saturation: 26%;
     --tone-on-solid: 0 0% 100%;
     --tone-focus-saturation: 64%;
-    --tone-sidebar-solid: 60%;
+    --tone-sidebar: 18% 23%;
     --tone-bubble-hue-offset: 0;
     --tone-bubble-saturation: 38%;
     --tone-bubble-solid: 36%;
@@ -270,7 +270,7 @@
     --accent-foreground: var(--primary-foreground);
     --ring: var(--skin-primary-hue) var(--tone-focus-saturation) 58%;
     --border-focus: var(--ring);
-    --sidebar-active: var(--skin-primary-hue) var(--tone-focus-saturation) var(--tone-sidebar-solid);
+    --sidebar-active: var(--skin-primary-hue) var(--tone-sidebar);
 
     --chat-bubble-self: calc(var(--skin-primary-hue) + var(--tone-bubble-hue-offset)) var(--tone-bubble-saturation) var(--tone-bubble-solid);
     --chat-bubble-self-foreground: var(--skin-primary-hue) var(--tone-bubble-text-saturation) var(--tone-bubble-text-solid);

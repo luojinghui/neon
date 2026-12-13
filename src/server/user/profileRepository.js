@@ -1,3 +1,4 @@
+const { generateDefaultUserId, isLegacyUserId } = require('./defaultUserId');
 const { generateDefaultName } = require('./defaultNames');
 const fs = require('fs');
 const path = require('path');
@@ -107,7 +108,9 @@ class ProfileRepository {
     if (existing) return existing;
 
     const requestedUserId = this.optionalUserId(input?.userId);
-    const userId = requestedUserId && this.isUserIdAvailable(requestedUserId) ? requestedUserId : this.generateUserId(uuid);
+    const userId = requestedUserId && !isLegacyUserId({ uuid, userId: requestedUserId }) && this.isUserIdAvailable(requestedUserId)
+      ? requestedUserId
+      : generateDefaultUserId(candidate => this.isUserIdAvailable(candidate));
     const now = new Date().toISOString();
     const profile = {
       uuid,
@@ -217,15 +220,6 @@ class ProfileRepository {
   isUserIdAvailable(userId) {
     const normalized = String(userId || '').toLowerCase();
     return !this.userIds.has(normalized) && !SYSTEM_PROFILES.some((profile) => profile.userId.toLowerCase() === normalized);
-  }
-
-  generateUserId(uuid) {
-    const compact = uuid.replace(/-/g, '').toUpperCase();
-    for (let length = 8; length <= 16; length += 2) {
-      const candidate = `Soul${compact.slice(0, length)}`;
-      if (this.isUserIdAvailable(candidate)) return candidate;
-    }
-    throw new ProfileRepositoryError('暂时无法生成 userId，请重试', 'USER_ID_GENERATION_FAILED');
   }
 
   normalizeStoredProfile(raw) {

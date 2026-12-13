@@ -138,6 +138,7 @@ test('deployment migrates legacy doodle storage and starts the app without creat
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await fs.readFile(trace, 'utf8'), 'stopped\nstarted\n');
   assert.match(JSON.parse(await fs.readFile(profileFile, 'utf8')).profiles[0].name, /^[一-龥]{1,5}$/);
+  assert.match(JSON.parse(await fs.readFile(profileFile, 'utf8')).profiles[0].userId, /^[a-z]{4}[0-9]{4}$/);
   await assert.rejects(fs.stat(path.join(root, 'backups')), { code: 'ENOENT' });
   assert.equal(await fs.readFile(path.join(root, 'shared/doodle-data/doodle-reviews.json'), 'utf8'), '{"reviews":[{"id":"historical"}]}');
 });

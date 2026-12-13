@@ -8,7 +8,7 @@ export const PROFILE_CHANGED_EVENT = 'neon:profile-changed';
 
 type LocalIdentity = {
   uuid: string;
-  userId: string;
+  userId?: string;
 };
 
 type ProfileResponse = {
@@ -28,10 +28,6 @@ function createUuid(): string {
   });
 }
 
-function defaultUserId(uuid: string): string {
-  return `Soul${uuid.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
-}
-
 function readLegacyUuid(): string {
   try {
     const legacy = JSON.parse(localStorage.getItem(LEGACY_USER_STORAGE_KEY) || '{}') as { id?: string };
@@ -45,13 +41,13 @@ function readLegacyUuid(): string {
 export function getOrCreateIdentity(): LocalIdentity {
   try {
     const stored = JSON.parse(localStorage.getItem(IDENTITY_STORAGE_KEY) || '{}') as Partial<LocalIdentity>;
-    if (stored.uuid && stored.userId) return { uuid: stored.uuid, userId: stored.userId };
+    if (stored.uuid) return { uuid: stored.uuid, userId: stored.userId };
   } catch {
     localStorage.removeItem(IDENTITY_STORAGE_KEY);
   }
 
   const uuid = readLegacyUuid() || createUuid();
-  const identity = { uuid, userId: defaultUserId(uuid) };
+  const identity = { uuid };
   try {
     localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
   } catch {

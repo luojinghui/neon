@@ -30,7 +30,10 @@ test('creates one stable profile for a browser uuid', async () => {
     const reloaded = new ProfileRepository({ dataFile: fixture.repository.dataFile });
     assert.equal(reloaded.getByUuid(uuid).name, first.name);
     assert.equal(first.publicKey, second.publicKey);
-    assert.match(first.userId, /^[A-Za-z0-9]{3,20}$/);
+    assert.match(first.userId, /^[a-z]{4}[0-9]{4}$/);
+    assert.equal(reloaded.getByUuid(uuid).userId, first.userId);
+    const legacy = fixture.repository.ensureProfile({ uuid: 'abcdefab-122b-4a8b-8a4b-0d2b0f4f3552', userId: 'SoulABCDEFAB' });
+    assert.match(legacy.userId, /^[a-z]{4}[0-9]{4}$/);
     assert.equal('uuid' in fixture.repository.toPublic(first), false);
   } finally {
     await cleanupFixture(fixture);

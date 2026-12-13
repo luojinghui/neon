@@ -154,12 +154,6 @@ export function Together({ roomId, connected, children }: { roomId: string; conn
                       {bytes(total(s.files))} · 可保存原件
                     </span>
                   )}
-                  {!s.host && (
-                    <details className="text-caption text-foreground-secondary">
-                      <summary className="cursor-pointer">连接与隐私</summary>
-                      直连可见网络地址，也可能使用中继。
-                    </details>
-                  )}
                   <div className={styles.inviteActions}>
                     <Button size="lg" onClick={() => send('leave')}>
                       {s.host ? '取消邀请' : '婉拒'}

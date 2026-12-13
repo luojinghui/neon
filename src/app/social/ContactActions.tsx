@@ -16,9 +16,10 @@ type Props = {
   compact?: boolean;
   profileSection?: string;
   self?: boolean;
+  onOpenChat?: () => void;
 };
 
-export function ContactActions({ contact, showMessage = true, compact = false, profileSection, self }: Props) {
+export function ContactActions({ contact, showMessage = true, compact = false, profileSection, self, onOpenChat }: Props) {
   const profile = profileSection !== undefined;
   const label = self ? '给自己发消息' : '给' + contact.name + '发私信';
   const router = useRouter();
@@ -36,6 +37,7 @@ export function ContactActions({ contact, showMessage = true, compact = false, p
       if (action === 'favorite') await setFavorite(contact.publicKey, !favorite);
       else {
         const path = relationship ? '/soul/' + relationship.roomId : await openDirect(contact.publicKey);
+        onOpenChat?.();
         router.push(profile ? path + '?via=profile&section=' + encodeURIComponent(profileSection) : path);
       }
     } catch (error) {
@@ -84,6 +86,7 @@ export function ContactActions({ contact, showMessage = true, compact = false, p
         disabled={!ready || !!pending}
         aria-label={favorite ? '移出联系人' : '添加到联系人'}
         title={favorite ? '移出联系人' : '添加到联系人'}
+        loading={pending === 'favorite'}
         aria-pressed={favorite}
         onClick={() => void act('favorite')}
       >

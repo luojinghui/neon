@@ -22,11 +22,12 @@ import { useCurrentProfile } from '@/app/profile/useCurrentProfile';
 import { getProfileAvatar } from '@/app/profile/types';
 import { createProfileHref } from '@/app/profile/navigation';
 import { refreshSocial, useSocialStore, socialAction, openDirect } from '@/app/social/client';
+import { AddUserModal } from './AddUserModal';
 import { CreateRoomModal } from './CreateRoomModal';
 import { ConversationActions } from './ConversationActions';
 
 type Group = { id: string; name: string; description: string; joined: boolean; isPrivate: boolean; memberCount: number };
-type Panel = 'create' | 'groups' | 'people';
+type Panel = 'create' | 'groups' | 'people' | 'add';
 const filters = [
   { key: 'all', label: '全部' },
   { key: 'direct', label: '私信' },
@@ -103,6 +104,7 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
   };
   const choices = [
     { key: 'people', label: '发起聊天', onClick: () => open('people') },
+    { key: 'add', label: '添加用户', onClick: () => open('add') },
     { key: 'groups', label: '加入群组', onClick: () => open('groups') },
     { key: 'create', label: '创建群组', onClick: () => open('create') }
   ];
@@ -141,7 +143,7 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
         {visible.map((c) => (
           <div
             key={c.id}
-            className={'group flex items-center rounded-lg ' + (activeId === c.id ? 'bg-sidebar-active' : 'hover:bg-surface-hover')}
+            className={'group flex items-center rounded-lg ' + (activeId === c.id ? 'bg-sidebar-active text-foreground' : 'hover:bg-surface-hover')}
             onContextMenu={(e) => {
               e.preventDefault();
               select(c.id);
@@ -182,12 +184,12 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
                   {c.self && <Icon name="lock" size="sm" label="仅自己可见" />}
                   {c.pinned && <PushpinOutlined aria-label="已置顶" />}
                   {c.muted && (
-                    <span className="text-caption text-foreground-muted">
+                    <span className={'text-caption ' + (activeId === c.id ? 'text-foreground-secondary' : 'text-foreground-muted')}>
                       <BellOutlined />
                       静音
                     </span>
                   )}
-                  <time className="ml-auto shrink-0 text-caption text-foreground-muted">{timestamp(c.time)}</time>
+                  <time className={'ml-auto shrink-0 text-caption ' + (activeId === c.id ? 'text-foreground-secondary' : 'text-foreground-muted')}>{timestamp(c.time)}</time>
                 </span>
                 <span className="mt-1 flex items-center gap-2">
                   <span className="flex-1 truncate text-body text-foreground-secondary">{c.preview || '开始聊天吧'}</span>
@@ -225,7 +227,8 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
         </Modal>
       )}
       <CreateRoomModal open={panel === 'create'} onClose={() => setPanel(undefined)} onSaved={(room) => enter(room.id)} />
-      {panel && panel !== 'create' && (
+      {panel === 'add' && <AddUserModal initial={query} onClose={() => setPanel(undefined)} />}
+      {(panel === 'groups' || panel === 'people') && (
         <Modal open title={panel === 'people' ? '发起聊天' : '加入群组'} footer={null} onCancel={() => setPanel(undefined)}>
           <Input
             autoFocus

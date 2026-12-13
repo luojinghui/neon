@@ -157,7 +157,7 @@ Alert 为行内提醒，支持 type="info" | "success" | "warning" | "error"、m
 | 默认/悬停边框、键盘焦点 | `--border`、`--border-hover`、`--border-focus`、`--ring` | 仅焦点跟随主色 |
 | 成功、警告、危险、信息 | `--success/warning/danger/info` 及各自的 `-soft` | 否 |
 | 自己/对方气泡 | `--chat-bubble-self/other` 及各自的 `-foreground` | 自己气泡底色与浅色模式文字跟随主色色相，深色模式文字保持白色；对方气泡保持中性 |
-| 侧栏选中项 | `--sidebar-active` | 跟随主色色相，保留原有明度与饱和度差异 |
+| 侧栏选中项 | `--sidebar-active` | 跟随主色色相，浅色淡染、深色低饱和提亮，配正文与次要文字 |
 | 遮罩、浮起层级 | `--overlay`、`--shadow-sm/md/lg/xl/card` | 否 |
 
 颜色仍是 HSL 通道，CSS 使用 `hsl(var(--primary))`；阴影使用 `var(--shadow-md)`。`primary-foreground` / `accent-foreground` 配实色底，柔和底色上的普通正文使用 `foreground`。页面底色使用 `background`；卡片、浮层和分段控件选中背景使用或派生自 `surface`；输入框和分段控件底色使用 `surface-inset`，输入聚焦保留原填充；按压与悬停表面分别使用 `surface-active`、`surface-hover`。控件正文与占位文字使用 `foreground`、`foreground-muted`，边框使用 `border`。`sidebar-active` 保留为跟随主色派生的语义角色。
