@@ -129,11 +129,15 @@ test('deployment migrates legacy doodle storage and starts the app without creat
     if start_release "$target" "$release_id" "$target"; then exit 0; else exit 1; fi
   `;
   const trace = path.join(root, 'trace');
+  const profileFile = await write(root, 'shared/user-data/user-profiles.json', JSON.stringify({
+    profiles: [{ uuid: 'abcd1234-122b-4a8b-8a4b-0d2b0f4f3552', userId: 'SoulABCD1234', name: '星球旅人 1234' }]
+  }));
   const result = spawnSync('bash', ['-c', script], {
-    env: { ...process.env, app_root: root, release_dir: projectRoot, target: release, release_id: releaseId, trace }, encoding: 'utf8',
+    env: { ...process.env, app_root: root, release_dir: projectRoot, USER_PROFILE_DATA_FILE: profileFile, target: release, release_id: releaseId, trace }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await fs.readFile(trace, 'utf8'), 'stopped\nstarted\n');
+  assert.match(JSON.parse(await fs.readFile(profileFile, 'utf8')).profiles[0].name, /^[一-龥]{1,5}$/);
   await assert.rejects(fs.stat(path.join(root, 'backups')), { code: 'ENOENT' });
   assert.equal(await fs.readFile(path.join(root, 'shared/doodle-data/doodle-reviews.json'), 'utf8'), '{"reviews":[{"id":"historical"}]}');
 });

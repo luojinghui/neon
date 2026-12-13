@@ -1,3 +1,4 @@
+const { generateDefaultName } = require('./defaultNames');
 const fs = require('fs');
 const path = require('path');
 const { createHash, randomUUID } = require('crypto');
@@ -107,13 +108,12 @@ class ProfileRepository {
 
     const requestedUserId = this.optionalUserId(input?.userId);
     const userId = requestedUserId && this.isUserIdAvailable(requestedUserId) ? requestedUserId : this.generateUserId(uuid);
-    const suffix = userId.slice(-4).toUpperCase();
     const now = new Date().toISOString();
     const profile = {
       uuid,
       publicKey: createPublicKey(uuid),
       userId,
-      name: this.optionalText(input?.name, 32) || `星球旅人 ${suffix}`,
+      name: this.optionalText(input?.name, 32) || generateDefaultName(new Set(Array.from(this.profiles.values(), item => item.name))),
       bio: '',
       avatarUrl: '',
       banner: { type: 'preset', value: 'sunrise' },

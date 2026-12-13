@@ -24,6 +24,11 @@ test('creates one stable profile for a browser uuid', async () => {
     const first = fixture.repository.ensureProfile({ uuid });
     const second = fixture.repository.ensureProfile({ uuid, userId: 'IgnoredId' });
     assert.equal(first.userId, second.userId);
+    assert.match(first.name, /^[一-龥]{1,5}$/);
+    assert.equal(first.name, second.name);
+    await fixture.repository.writeQueue;
+    const reloaded = new ProfileRepository({ dataFile: fixture.repository.dataFile });
+    assert.equal(reloaded.getByUuid(uuid).name, first.name);
     assert.equal(first.publicKey, second.publicKey);
     assert.match(first.userId, /^[A-Za-z0-9]{3,20}$/);
     assert.equal('uuid' in fixture.repository.toPublic(first), false);
