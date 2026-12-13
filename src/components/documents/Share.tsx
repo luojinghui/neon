@@ -24,14 +24,14 @@ export function Share({ note, onUpdate, onClose }: { note: Note; onUpdate: (item
     }
   }
   return (
-    <Modal open centered width={380} closable={false} aria-label="链接分享" onCancel={onClose} footer={null} draggable={false}>
+    <Modal open centered width={380} closable={false} aria-label="分享" onCancel={onClose} footer={null} draggable={false}>
       <div className="flex items-center justify-between">
-        <span className="text-title font-semibold">链接分享</span>
-        <Switch aria-label="链接分享" checked={!!link} onChange={toggle} loading={busy} />
+        <span className="text-title font-semibold">分享</span>
+        <Switch aria-label="分享" checked={!!link} onChange={toggle} loading={busy} />
       </div>
       {link && (
         <div className="mt-4 flex items-center gap-2">
-          <Input readOnly className="min-w-0 flex-1" aria-label="分享链接" value={link} onFocus={(e) => e.target.select()} />
+          <Input readOnly className="min-w-0 flex-1" aria-label="链接" value={link} onFocus={(e) => e.target.select()} />
           <Button
             variant="primary"
             disabled={busy}

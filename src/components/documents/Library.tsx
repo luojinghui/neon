@@ -236,7 +236,7 @@ export default function Library() {
                         show('rename');
                       }
                     },
-                    { key: 'share', label: '分享链接', icon: <Icon name="link" />, onClick: () => show('share') },
+                    { key: 'share', label: '分享', icon: <Icon name="link" />, onClick: () => show('share') },
                     {
                       key: 'download',
                       label: '下载',
@@ -293,7 +293,7 @@ export default function Library() {
         >
           <p className="break-all">
             {current.name}
-            {current.token ? ' · 分享链接将同时失效' : ''}
+            {current.token ? ' · 链接将同时失效' : ''}
           </p>
         </Modal>
       )}

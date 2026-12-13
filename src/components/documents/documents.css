@@ -76,14 +76,12 @@
   flex: 1;
   overflow: hidden;
 }
-.note-bar {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 94px minmax(0, 1fr) 94px;
-  flex: none;
-  min-height: 66px;
-  border-bottom: 1px solid hsl(var(--border));
-  padding: 0 1rem;
+/* The fullscreen modal already supplies the safe-area inset. */
+.note-view .app-sticky-header {
+  top: 0;
+}
+.note-title {
+  max-width: calc(100vw - 2 * var(--app-page-gutter) - 11rem - var(--app-safe-left) - var(--app-safe-right));
 }
 .note-scroll {
   min-height: 0;
@@ -177,32 +175,26 @@
     border-radius: 0;
     padding: var(--app-safe-top) 0 var(--app-safe-bottom);
   }
-  .note-bar {
-    min-height: 56px;
-    grid-template-columns: 88px minmax(0, 1fr) 88px;
-    padding: 0 0.375rem;
-  }
   .note-paper {
     padding: 1.25rem 1rem 5rem;
   }
   .note-tree details {
     padding-left: 0.5rem;
   }
-  .note-focus .note-bar {
+  .note-focus .app-sticky-header {
     position: absolute;
     top: var(--app-safe-top);
     left: 0;
-    z-index: 1;
-    display: block;
-    border: 0;
-    min-height: 0;
-    background: hsl(var(--surface) / 0.95);
-    border-radius: var(--radius-lg);
+    pointer-events: none;
   }
-  .note-focus .note-bar > div:not(:first-child) {
+  .note-focus .app-sticky-header button {
+    pointer-events: auto;
+  }
+  .note-focus .app-topbar-title,
+  .note-focus .app-topbar-controls {
     display: none;
   }
   .note-focus .note-scroll {
-    padding-top: 1.75rem;
+    padding-top: var(--app-topbar-height);
   }
 }

@@ -11,7 +11,7 @@ const files = [
     '夏夜观星指南.html',
     '<html><head><style>h1{letter-spacing:1px}</style></head><body><h1>夏夜观星指南</h1><p>给眼睛二十分钟，等银河慢慢浮现。</p><img alt="夜空" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFgAI/ScL5WQAAAABJRU5ErkJggg==" width="80" height="45"><table><tr><th>星座</th><td>天鹅座</td></tr></table></body></html>'
   ],
-  ['京都手记.md', '# 京都\n\n|地点|日期|\n|---|---|\n|鸭川||\n\n**星光**'],
+  ['京都手记与夏季旅行路线规划（修订稿）.md', '# 京都\n\n|地点|日期|\n|---|---|\n|鸭川||\n\n**星光**'],
   ['主题配置.json', '{ "radius": 10, "night": true }'],
   ['旅行清单.txt', '帐篷\r\n雨衣']
 ].map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) }));
@@ -25,8 +25,10 @@ const files = [
   });
   p.setDefaultTimeout(7000);
   const btn = (name) => p.getByRole('button', { name, exact: true }).last();
-  const edit = () => btn('编辑').click();
-  const back = () => p.locator('.note-bar button').first().click();
+  const header = '.note-view header.app-sticky-header';
+  const bar = p.locator(header);
+  const edit = () => bar.getByRole('button', { name: '编辑', exact: true }).click();
+  const back = () => bar.getByRole('button', { name: /^(返回|退出全屏)$/ }).click();
   const snap = async (name) => {
     await p.waitForTimeout(400);
     await p.screenshot({ path: out + '/' + name + '.png' });
@@ -34,7 +36,7 @@ const files = [
   const frame = p.frameLocator('iframe[title="文档内容"]');
   const open = async (i) => {
     await p.locator('.notes button[title="' + files[i].name + '"]').click();
-    await p.locator('.note-bar').waitFor();
+    await bar.getByTitle(files[i].name).waitFor();
   };
   try {
     await p.goto(origin + '/profile?section=notes');
@@ -43,6 +45,13 @@ const files = [
     await btn(files[3].name).waitFor();
     const profile = p.url();
     await snap('library');
+    await btn('更多 ' + files[0].name).click();
+    await p.getByRole('menuitem', { name: '分享', exact: true }).click();
+    const toggle = p.getByRole('switch', { name: '分享', exact: true });
+    await toggle.waitFor();
+    assert.equal(await toggle.isChecked(), false);
+    await p.keyboard.press('Escape');
+    await toggle.waitFor({ state: 'detached' });
     await open(0);
     await frame.locator('td').waitFor();
     await snap('read');
@@ -54,15 +63,14 @@ const files = [
     await btn('撤销删除').click();
     await frame.locator('img').waitFor();
     await btn('返回阅读').click();
-    await btn('更多').click();
+    await bar.getByRole('button', { name: '更多' }).click();
     await p.getByRole('menuitem', { name: '全屏' }).click();
     await p.locator('.note-wide').waitFor();
     await back();
-    await btn('更多').click();
-    await p.getByRole('menuitem', { name: '分享链接' }).click();
-    const toggle = p.getByRole('switch', { name: '链接分享' });
+    await bar.getByRole('button', { name: '更多' }).click();
+    await p.getByRole('menuitem', { name: '分享', exact: true }).click();
     await toggle.click({ force: true });
-    const link = await p.getByRole('textbox', { name: '分享链接', exact: true }).inputValue();
+    const link = await p.getByRole('textbox', { name: '链接', exact: true }).inputValue();
     await snap('share');
     const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
     guest.setDefaultTimeout(7000);
@@ -71,9 +79,13 @@ const files = [
     assert.equal(await guest.getByText('云记', { exact: true }).count(), 0);
     await guest.goto(link);
     assert.equal(await guest.frameLocator('iframe[title="文档内容"]').locator('td').innerText(), '天琴座');
-    assert.equal(await guest.locator('.note-bar [aria-label=编辑]').count(), 0);
+    const guestBar = guest.locator(header);
+    await guestBar.getByText('仅查看').waitFor();
+    assert.equal(await guestBar.getByRole('button', { name: '编辑' }).count(), 0);
+    await guestBar.getByRole('button', { name: '全屏' }).click();
+    await guestBar.getByRole('button', { name: '退出全屏' }).click();
     await toggle.click({ force: true });
-    await p.getByRole('textbox', { name: '分享链接' }).waitFor({ state: 'detached' });
+    await p.getByRole('textbox', { name: '链接' }).waitFor({ state: 'detached' });
     await guest.reload();
     await guest.getByText('文档不存在或链接已失效').waitFor();
     await p.keyboard.press('Escape');
@@ -88,6 +100,17 @@ const files = [
     await snap('night');
     await open(1);
     await snap('night-view');
+    await p.setViewportSize({ width: 320, height: 640 });
+    const more = bar.getByRole('button', { name: '更多' });
+    const pen = bar.getByRole('button', { name: '编辑' });
+    const title = await bar.getByTitle(files[1].name).boundingBox();
+    const actions = await pen.boundingBox();
+    assert.ok(title && actions && title.x + title.width <= actions.x);
+    await more.press('Enter');
+    await p.getByRole('menuitem', { name: '分享', exact: true }).waitFor();
+    await p.getByRole('menuitem', { name: '全屏', exact: true }).click();
+    await bar.getByRole('button', { name: '退出全屏' }).click();
+    await p.setViewportSize({ width: 390, height: 844 });
     await edit();
     await frame.locator('td').first().locator('span').fill('岚山');
     await frame.locator('td').last().locator('span').fill('七月');

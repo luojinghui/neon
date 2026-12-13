@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ReadOutlined } from '@ant-design/icons';
+import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { Icon } from '@/components/ui/icon';
@@ -275,7 +276,7 @@ function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderP
       ? [
           {
             key: 'link',
-            label: '分享链接',
+            label: '分享',
             icon: <Icon name="link" />,
             onClick: async () => {
               if (await flush()) setSharing(true);
@@ -288,43 +289,43 @@ function Reader({ source, file, onClose, back, wide, toggle, closeRef }: ReaderP
   const editor = { source: initial.slice(bom.length), editing, onText: change, onComposition: composition };
   return (
     <>
-      <div className="note-bar">
-        <div>
-          <Button iconOnly variant="ghost" size="lg" aria-label={wide ? '退出全屏' : '返回'} icon={<Icon name={wide ? 'fullscreen-exit' : 'left'} size="lg" />} onClick={back} />
-        </div>
-        <div className="min-w-0 text-center">
-          <div className="truncate font-medium" title={name}>
-            {name}
+      <TopBar
+        position="sticky"
+        className="shrink-0"
+        leading={<Button aria-label={wide ? '退出全屏' : '返回'} icon={<Icon name={wide ? 'fullscreen-exit' : 'left'} />} onClick={back} />}
+        middle={
+          <div>
+            <div className="note-title truncate text-body-lg font-semibold" title={name}>
+              {name}
+            </div>
+            <div className="text-caption text-foreground-muted" role="status">
+              {editing ? (problem ? '' : status || '编辑中') : guest ? '仅查看' : ''}
+            </div>
           </div>
-          <div className="text-caption text-foreground-muted" role="status">
-            {editing ? (problem ? '' : status || '编辑中') : guest ? '仅查看' : ''}
-          </div>
-        </div>
-        <div className="flex justify-end">
-          {guest ? (
-            !wide && <Button variant="ghost" size="lg" iconOnly aria-label="全屏" icon={<Icon name="fullscreen" />} onClick={toggle} />
+        }
+        primaryAction={
+          guest ? (
+            !wide && <Button aria-label="全屏" icon={<Icon name="fullscreen" />} onClick={toggle} />
           ) : (
+            // Keep the existing dropdown beside the pen instead of folding it into a second mobile menu.
             <>
               {editable ? (
                 <Button
-                  variant="ghost"
-                  size="lg"
-                  iconOnly
                   aria-label={editing ? '返回阅读' : '编辑'}
                   title={editing ? '返回阅读' : '编辑'}
-                  icon={editing ? <ReadOutlined className="text-primary text-heading" /> : <Icon name="edit" size="lg" />}
+                  icon={editing ? <ReadOutlined className="text-primary" /> : <Icon name="edit" />}
                   onClick={() => (editing ? void leave(false) : setEditing(true))}
                 />
               ) : (
-                <Button variant="ghost" size="lg" iconOnly aria-label="存入云记" title="存入云记" loading={busy} onClick={copy} icon={<Icon name="cloud" size="lg" />} />
+                <Button aria-label="存入云记" title="存入云记" loading={busy} onClick={copy} icon={<Icon name="cloud" />} />
               )}
               <Dropdown items={menu} aria-label="文档操作">
-                <Button variant="ghost" size="lg" iconOnly aria-label="更多" title="更多" icon={<Icon name="ellipsis" size="lg" />} />
+                <Button aria-label="更多" title="更多" icon={<Icon name="more" />} />
               </Dropdown>
             </>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
       {problem && (
         <div role="alert" className="flex items-center justify-center gap-2 text-danger text-caption">
           {problem}
