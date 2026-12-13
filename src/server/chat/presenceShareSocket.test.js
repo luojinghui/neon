@@ -101,7 +101,7 @@ async function rejected(socket, event, payload, code) {
   assert.equal(response.code, code, response.error);
 }
 
-test('在线的人出现在星球上，轻戳不进消息流，分享按先后写进星河', { timeout: 15000 }, async (t) => {
+test('在线的人出现在星球上，轻戳不进消息流，分享按先后写进动态', { timeout: 15000 }, async (t) => {
   const { connect, moments, repository } = await fixture(t);
   const host = await connect(profiles[0]);
   const guest = await connect(profiles[1]);

@@ -33,10 +33,10 @@ $ pnpm build
 
 - 音视频模块、交互、TURN 部署和设备验收见 [星球音视频通话](docs/planet-calls.md)。
 
-## 星河聊天与个人中心
+## 星球聊天与个人中心
 
 - [产品设计](docs/unified-chat-design.md) · [聊天、联系人与通知](docs/direct-messages.md) · [一起](docs/together.md)。
 
 ## MCP
 
-- 用户只需个人中心 UUID，配置 `https://luojh.com/mcp` 即可使用云传、广场、星河四个工具，发布后返回可复制链接，见 [MCP 集成指南](public/mcp.md)；网站部署说明见 [MCP 接入与部署](docs/mcp.md)。
+- 用户只需个人中心 UUID，配置 `https://luojh.com/mcp` 即可使用云传、广场、动态四个工具，发布后返回可复制链接，见 [MCP 集成指南](public/mcp.md)；网站部署说明见 [MCP 接入与部署](docs/mcp.md)。

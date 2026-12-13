@@ -17,7 +17,7 @@ export function ProfileShortcut({ returnTo = '/' }: { returnTo?: string }) {
   return (
     <>
       {!returnTo.startsWith('/soul') && (
-        <Link href="/soul" aria-label={`星河，${chats} 条未读`} className={buttonClassName({ iconOnly: true, className: 'relative' })}>
+        <Link href="/soul" aria-label={`星球，${chats} 条未读`} className={buttonClassName({ iconOnly: true, className: 'relative' })}>
           <MessageOutlined />
           {chats > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-primary px-1 text-caption text-primary-foreground">{chats > 99 ? '99+' : chats}</span>}
         </Link>

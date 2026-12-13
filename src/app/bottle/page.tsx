@@ -109,7 +109,7 @@ export default function BottlePage() {
       <canvas className={styles.scene} ref={canvas} aria-hidden="true" />
       <TopBar
         backHref="/soul"
-        backLabel="星河"
+        backLabel="星球"
         middle={<h1 className="text-title font-semibold">漂流瓶</h1>}
         right={
           <>

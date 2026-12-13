@@ -44,7 +44,7 @@ test('星语详情按进入页返回，并保留个人主页的分区与原返�
   const accepted = [
     ['/moments', '动态'],
     ['/', '首页'],
-    ['/soul', '星河'],
+    ['/soul', '星球'],
     ['/soul/room_123', '聊天'],
     ['/soul/dm-123e4567-e89b-12d3-a456-426614174000', '聊天'],
     ['/cloud', '云传'],
@@ -90,6 +90,8 @@ test('星语详情按进入页返回，并保留个人主页的分区与原返�
 
 test('个人主页只接受安全的星语详情回跳，分区参数不会把访客带进私信', () => {
   assert.equal(profile.sanitizeProfileReturnTo(`/moments/${momentId}`), `/moments/${momentId}`);
+  assert.equal(profile.getProfileBackLabel('/soul'), '星球');
+  assert.equal(profile.getProfileBackLabel('/moments'), '动态');
   assert.equal(profile.getProfileBackLabel(`/moments/${momentId}`), '星语');
   for (const destination of ['/cloud?tab=plaza', '/cloud?tab=plaza&id=Ab_cd-12', `/cloud?tab=plaza&id=${'a'.repeat(32)}`, '/soul/room_123']) {
     assert.equal(profile.sanitizeProfileReturnTo(destination), destination);

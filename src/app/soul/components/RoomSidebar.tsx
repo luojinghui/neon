@@ -100,7 +100,7 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
         <Link href="/" aria-label="返回首页" className="grid size-9 place-items-center">
           <Icon name="left" />
         </Link>
-        <h1 className="flex-1 text-title font-semibold">星河</h1>
+        <h1 className="flex-1 text-title font-semibold">星球</h1>
         <ProfileShortcut returnTo="/soul" />
         <ThemeToggle />
         <Dropdown items={choices} placement="bottomRight" aria-label="新建">

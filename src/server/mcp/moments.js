@@ -32,7 +32,7 @@ function createMomentService(options = {}) {
         author: { userId: profile.userId, name: profile.name },
         createdAt: moment.createdAt,
         viewUrl,
-        // 与星河「复制链接」一致。
+        // 与动态「复制链接」一致。
         copyText: viewUrl,
         apiUrl: absolute(`/api/moments/${moment.id}`)
       };

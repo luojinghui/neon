@@ -52,7 +52,7 @@ test('图片穿插在文字之间，单独的图片不再写成文件名', () =>
   ]), /没有可以分享的文字或图片/);
 });
 
-test('分享写入星河且不新增聊天消息，缺图时跳过', async () => {
+test('分享写入动态且不新增聊天消息，缺图时跳过', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-share-'));
   const uploadDirectory = path.join(directory, 'soul');
   fs.mkdirSync(uploadDirectory);

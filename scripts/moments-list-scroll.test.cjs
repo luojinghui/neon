@@ -56,7 +56,7 @@ test('已展开的星语会保留，收起和无效编号不会留下', () => {
   assert.deepEqual(scroll.readExpandedMomentIds(storage), many.slice(1));
 });
 
-test('星河列表位置记录卡片和滚动条，并拒绝无效数据', () => {
+test('动态列表位置记录卡片和滚动条，并拒绝无效数据', () => {
   const storage = memory();
   const place = { id: momentId, offset: -36.2, top: 640.8 };
   scroll.writeMomentListPlace(place, storage);

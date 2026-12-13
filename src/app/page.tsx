@@ -38,7 +38,7 @@ interface OrbitNode {
 const ORBIT_NODES: OrbitNode[] = [
   {
     id: 'soul',
-    title: '星河',
+    title: '星球',
     description: '和朋友聊天，加入感兴趣的群组',
     href: '/soul',
     icon: 'globe',
@@ -119,7 +119,7 @@ const ORBIT_NODES: OrbitNode[] = [
 const WHISPERS: Array<{ text: string; href?: string }> = [
   { text: '嗨，欢迎着陆 ✨' },
   { text: '今天过得怎么样？' },
-  { text: '去星河聊天吧', href: '/soul' },
+  { text: '去星球聊天吧', href: '/soul' },
   { text: '来星游轻松玩一局？', href: '/games' },
   { text: '有想传的东西吗？', href: '/cloud' },
   { text: '发一条动态吧', href: '/moments' },

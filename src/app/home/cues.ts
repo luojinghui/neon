@@ -57,7 +57,7 @@ export interface HomeSignals {
 }
 
 export const FALLBACK_CUES: Record<HomeNodeId, HomeCue> = {
-  soul: { detail: '', action: '去星河看看谁在', href: '/soul' },
+  soul: { detail: '', action: '去星球看看谁在', href: '/soul' },
   moments: { detail: '', action: '留下一句星语', href: '/moments' },
   cloud: { detail: '', action: '去云传放一句，或丢个文件', href: '/cloud' },
   island: { detail: '', action: '去浮岛贴一张', href: '/island' },
