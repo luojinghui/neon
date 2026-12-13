@@ -15,7 +15,7 @@ import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Tabs } from '@/components/ui/tabs';
-import { Dropdown } from '@/components/ui/dropdown';
+import { Dropdown, type DropdownEntry } from '@/components/ui/dropdown';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { useCurrentProfile } from '@/app/profile/useCurrentProfile';
@@ -102,11 +102,12 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
     setPanel(undefined);
     router.push('/soul/' + encodeURIComponent(id));
   };
-  const choices = [
+  const choices: DropdownEntry[] = [
     { key: 'people', label: '发起聊天', onClick: () => open('people') },
     { key: 'add', label: '添加用户', onClick: () => open('add') },
     { key: 'groups', label: '加入群组', onClick: () => open('groups') },
-    { key: 'create', label: '创建群组', onClick: () => open('create') }
+    { key: 'create', label: '创建群组', onClick: () => open('create') },
+    { type: 'group', key: 'discover', items: [{ key: 'bottle', label: '漂流瓶', href: '/bottle' }] }
   ];
   return (
     <aside className={'min-h-0 w-full shrink-0 flex-col border-border bg-background lg:w-[22rem] lg:border-r xl:w-[24rem] ' + className} aria-label="聊天列表">
@@ -284,9 +285,6 @@ export function RoomSidebar({ activeId, className }: { activeId: string; classNa
                       {f.name} · @{f.userId}
                     </Button>
                   ))}
-                <Link href="/bottle" className="p-2 text-primary">
-                  漂流瓶 · 认识新朋友
-                </Link>
               </>
             )}
           </div>

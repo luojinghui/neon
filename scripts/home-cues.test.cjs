@@ -31,6 +31,7 @@ test('有人的房间优先于仅仅最近聊过的房间', () => {
   assert.equal(result.soul.detail, '3 个人正在「港口」');
   assert.equal(result.soul.href, '/soul/busy');
   assert.equal(result.soul.action, '去看看');
+  assert.equal(result.bottle.href, '/bottle');
 });
 
 test('没有人在线时回到最近聊过的房间', () => {

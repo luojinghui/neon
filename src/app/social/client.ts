@@ -144,10 +144,6 @@ export async function setFavorite(publicKey: string, favorite: boolean) {
   await refreshSocial();
 }
 
-export function chatUnread(state: SocialData) {
-  return state.conversations.reduce((total, item) => total + (item.muted ? 0 : item.unreadCount), 0);
-}
-
 export async function socialAction<T = void>(event: string, input: object): Promise<T> {
   if (!transport || !useSocialStore.getState().ready) throw new Error('正在连接，请稍后重试');
   return transport.emitWithAck<T>(event, input);

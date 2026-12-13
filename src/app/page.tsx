@@ -1,6 +1,7 @@
 'use client';
 
 import '@/styles/index.css';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from 'react';
 import { Footer } from '@/components/footer';
@@ -12,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { PlanetIllustration } from '@/components/ui/planet-illustration';
 import { buildTether, type OrbitTether } from './home/orbit';
+import type { HomeNodeId } from './home/cues';
 import { useHomeCues } from './home/useHomeCues';
 import { ProfileShortcut } from './profile/components/ProfileShortcut';
 import { useCurrentProfile } from './profile/useCurrentProfile';
@@ -21,14 +23,18 @@ import styles from './home.module.css';
 type SpaceTone = 'primary' | 'info' | 'accent' | 'success' | 'warning';
 type NodeWeight = 'lead' | 'regular' | 'quiet';
 
-interface OrbitNode {
-  id: 'soul' | 'moments' | 'cloud' | 'island' | 'doodle' | 'games';
+interface OrbitEntry {
+  id: HomeNodeId;
   title: string;
   description: string;
   href: string;
-  icon: IconName;
+  icon: IconName | 'bottle';
   tone: SpaceTone;
   tag: string;
+}
+
+interface OrbitNode extends OrbitEntry {
+  secondary?: OrbitEntry;
   weight: NodeWeight;
   slotClass: string;
   leanX: number;
@@ -44,6 +50,15 @@ const ORBIT_NODES: OrbitNode[] = [
     icon: 'globe',
     tone: 'primary',
     tag: '实时互动',
+    secondary: {
+      id: 'bottle',
+      title: '漂流瓶',
+      description: '向陌生人寄一封匿名信',
+      href: '/bottle',
+      icon: 'bottle',
+      tone: 'info',
+      tag: '匿名书信'
+    },
     weight: 'lead',
     slotClass: styles.slotTopLeft,
     leanX: -0.9,
@@ -422,46 +437,49 @@ export default function Home() {
           {/* 环绕卫星站点 */}
           <nav aria-label="探索 Soul 星球" className={styles.satellites}>
             {ORBIT_NODES.map((node) => {
-              const isSelected = focused?.id === node.id;
-              const nodeStyle = {
-                '--item-color': `var(--${node.tone})`,
-                '--item-soft': `var(--${node.tone}-soft)`
-              } as CSSProperties;
+              const entries = node.secondary ? [node, { ...node, ...node.secondary }] : [node];
+              const selected = entries.find((entry) => focused?.id === entry.id);
+              const nodeStyle = { '--item-color': `var(--${selected?.tone ?? node.tone})` } as CSSProperties;
 
               return (
                 <div
                   key={node.id}
-                  ref={(element) => {
-                    if (element) slotRefs.current.set(node.id, element);
-                    else slotRefs.current.delete(node.id);
-                  }}
                   className={`${styles.slot} ${node.slotClass}`}
                   style={nodeStyle}
-                  data-focused={isSelected || undefined}
+                  data-focused={selected ? true : undefined}
                   data-weight={node.weight}
                 >
-                  <Card
-                    href={node.href}
-                    padding="none"
-                    bodyWrap={false}
-                    className={styles.satellite}
-                    data-focused={isSelected || undefined}
-                    onPointerMove={trackSpot}
-                    onMouseEnter={() => enterNode(node)}
-                    onFocus={() => enterNode(node)}
-                    onBlur={blurNode}
-                  >
-                    <span className={styles.nodeIcon} aria-hidden="true">
-                      <Icon name={node.icon} />
-                    </span>
-                    <div className={styles.nodeBody}>
-                      <div className={styles.nodeTitleRow}>
-                        <div className={styles.nodeTitle}>{node.title}</div>
-                        <span className={styles.nodeTag}>{node.tag}</span>
-                      </div>
-                      <p className={styles.nodeDesc}>{node.description}</p>
-                    </div>
-                    <Icon name="arrow-right" size="sm" className={styles.nodeArrow} />
+                  <Card padding="none" bodyWrap={false} interactive className={styles.station} data-focused={selected ? true : undefined}>
+                    {entries.map((entry) => (
+                      <Link
+                        key={entry.id}
+                        href={entry.href}
+                        ref={(element) => {
+                          if (element) slotRefs.current.set(entry.id, element);
+                          else slotRefs.current.delete(entry.id);
+                        }}
+                        className={styles.satellite}
+                        style={{ '--item-color': `var(--${entry.tone})`, '--item-soft': `var(--${entry.tone}-soft)` } as CSSProperties}
+                        onPointerMove={trackSpot}
+                        onMouseEnter={() => enterNode(entry)}
+                        onFocus={() => enterNode(entry)}
+                        onBlur={blurNode}
+                      >
+                        <span className={styles.nodeIcon} aria-hidden="true">
+                          {entry.icon === 'bottle' ? (
+                            <Image unoptimized src="/bottle.svg" alt="" width={18} height={29} className="rotate-[28deg]" />
+                          ) : <Icon name={entry.icon} />}
+                        </span>
+                        <div className={styles.nodeBody}>
+                          <div className={styles.nodeTitleRow}>
+                            <div className={styles.nodeTitle}>{entry.title}</div>
+                            <span className={styles.nodeTag}>{entry.tag}</span>
+                          </div>
+                          <p className={styles.nodeDesc}>{entry.description}</p>
+                        </div>
+                        <Icon name="arrow-right" size="sm" className={styles.nodeArrow} />
+                      </Link>
+                    ))}
                   </Card>
                 </div>
               );

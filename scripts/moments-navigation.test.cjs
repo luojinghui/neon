@@ -150,5 +150,6 @@ test('详情页、个人主页星河和个人中心入口使用原路径返回',
   const shortcut = readFileSync(path.resolve(__dirname, '../src/app/profile/components/ProfileShortcut.tsx'), 'utf8');
   assert.doesNotMatch(shortcut, /section: unread/);
   assert.ok(shortcut.includes("createProfileHref('', { returnTo })"));
-  assert.ok(shortcut.includes('href="/soul"'));
+  assert.doesNotMatch(shortcut, /href="\/soul"|MessageOutlined|chatUnread|countUnread/);
+  assert.match(profilePage, /section\.id === 'messages' && unread > 0/);
 });

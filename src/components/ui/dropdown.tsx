@@ -112,7 +112,7 @@ export function Dropdown({ items, trigger = ['click'], placement = 'bottomRight'
   const renderItem = (item: DropdownItem, layout: 'list' | 'icons') => {
     const role = item.checked === undefined ? 'menuitem' : 'menuitemcheckbox';
     const common = {
-      key: item.key, role, 'data-dropdown-item': '', 'data-ui-button': '', 'data-tone': item.danger ? 'danger' : undefined, tabIndex: -1,
+      role, 'data-dropdown-item': '', 'data-ui-button': '', 'data-tone': item.danger ? 'danger' : undefined, tabIndex: -1,
       'aria-checked': item.checked, 'aria-disabled': item.disabled || undefined,
       className: layout === 'icons' ? styles.tile : styles.row,
       onClick: (event: MouseEvent<HTMLElement>) => choose(item, event)
@@ -125,8 +125,8 @@ export function Dropdown({ items, trigger = ['click'], placement = 'bottomRight'
         {item.extra != null && <span className={styles.extra}>{item.extra}</span>}
         {item.checked && <span className={styles.check} aria-hidden="true"><Icon name="check" size="sm" /></span>}
       </>;
-    if (item.href && !item.disabled) return <Link {...common} href={item.href} draggable={false}>{content}</Link>;
-    return <Button {...common} variant="ghost" data-ui-surface="" disabled={item.disabled}>{content}</Button>;
+    if (item.href && !item.disabled) return <Link key={item.key} {...common} href={item.href} draggable={false}>{content}</Link>;
+    return <Button key={item.key} {...common} variant="ghost" data-ui-surface="" disabled={item.disabled}>{content}</Button>;
   };
 
   const menuContent = <div ref={menu} role="menu" aria-label={label} className={cn(styles.menu, className)} onKeyDown={onKeyDown}
