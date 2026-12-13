@@ -106,7 +106,7 @@ export function FilePreviewModal({ attachment, open, onClose }: FilePreviewModal
   if (!open) return null;
   return (
     <PreviewPanel name={previewTitle} onClose={onClose}>
-      <PreviewContent name={previewTitle} onClose={onClose} pending={loading || !!error}>
+      <PreviewContent name={previewTitle} onClose={onClose} pending={loading || !!error} nativePdf={kind === 'pdf'}>
         {loading && (
           <div role="status" className="m-auto flex items-center gap-2 text-body text-foreground-muted">
             <LoadingOutlined /> 正在加载预览…
@@ -118,7 +118,7 @@ export function FilePreviewModal({ attachment, open, onClose }: FilePreviewModal
             {error}
           </div>
         )}
-        {previewUrl && <iframe title={previewTitle} src={previewUrl + '#toolbar=0&navpanes=0'} className="h-full w-full border-0" />}
+        {previewUrl && <iframe title={previewTitle} src={previewUrl + '#toolbar=0&navpanes=0&zoom=100'} className="h-full w-full border-0" />}
         {textContent && <pre className="note-paper whitespace-pre-wrap leading-relaxed">{textContent}</pre>}
         {documentHtml && <article className="note-paper docx-preview" dangerouslySetInnerHTML={{ __html: documentHtml }} />}
       </PreviewContent>

@@ -22,11 +22,17 @@ type ContentProps = PanelProps & {
   actions?: ReactNode;
   notice?: ReactNode;
   pending?: boolean;
+  nativePdf?: boolean;
   onComposition?: (active: boolean) => void;
 };
 
-export function PreviewContent({ name, status, actions, notice, pending, onClose, onComposition, children }: ContentProps) {
+export function PreviewContent({ name, status, actions, notice, pending, nativePdf, onClose, onComposition, children }: ContentProps) {
   const [percent, setPercent] = useState(100);
+  const scale = percent / 100;
+  // Native PDF viewers ignore CSS zoom. Scale the frame and keep its visible bounds fixed.
+  const contentStyle = nativePdf
+    ? { transform: `scale(${scale})`, transformOrigin: 'top left', width: `${100 / scale}%`, height: `${100 / scale}%` }
+    : { zoom: scale };
   return (
     <>
       <TopBar
@@ -55,8 +61,14 @@ export function PreviewContent({ name, status, actions, notice, pending, onClose
         children
       ) : (
         <>
-          <div className="note-scroll" data-selectable="" onCompositionStart={() => onComposition?.(true)} onCompositionEnd={() => onComposition?.(false)}>
-            <div className="note-content" style={{ zoom: percent / 100 }}>
+          <div
+            className="note-scroll"
+            data-selectable=""
+            style={nativePdf ? { overflow: 'clip' } : undefined}
+            onCompositionStart={() => onComposition?.(true)}
+            onCompositionEnd={() => onComposition?.(false)}
+          >
+            <div className="note-content" style={contentStyle}>
               {children}
             </div>
           </div>
