@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ReloadOutlined, SearchOutlined, StarOutlined, UserAddOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SearchOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useRef, useState } from 'react';
 import { createProfileHref } from '../profile/navigation';
 import { getProfileAvatar } from '../profile/types';
@@ -195,7 +195,6 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
           destroyOnHidden
           width={400}
         >
-          <p className="mb-4 text-sm text-foreground-muted">输入对方的用户 ID，前往主页添加联系人或发消息。</p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -210,7 +209,6 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
             <Input
               ref={userIdInput}
               id="social-user-id"
-              placeholder="输入用户 ID"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -323,12 +321,10 @@ export function SocialPanel({ section }: { section: 'messages' | 'friends' }) {
               <ContactActions contact={contact} compact />
             </div>
           ))}
-          {ready && friends.length === 0 && (
-            <div className="flex flex-col items-center py-10 text-center">
-              <StarOutlined className="mb-3 text-2xl text-foreground-muted/60" aria-hidden="true" />
-              <p className="text-sm text-foreground-secondary">{deleted ? '没有已删除的联系人' : search ? '没有匹配的联系人' : '把同频的人，留在身边'}</p>
-              <p className="mt-2 text-xs text-foreground-muted">{search ? '试试联系人的昵称或 ID。' : '在对方主页添加联系人，方便下次聊天。'}</p>
-            </div>
+          {ready && !error && friends.length === 0 && (
+            <p role="status" className="py-6 text-center text-body text-foreground-muted">
+              {search ? '未找到联系人' : deleted ? '暂无已删除的联系人' : '暂无联系人'}
+            </p>
           )}
         </div>
       )}

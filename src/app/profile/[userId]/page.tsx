@@ -196,7 +196,6 @@ export default function ProfilePage() {
                     ...(isOwner ? [{ id: 'messages', label: '消息' }, { id: 'friends', label: '联系人' }] as const : [])
                   ] as const).map((section) => ({ key: section.id, label: <>
                     {section.label}
-                    {section.id === 'moments' && momentsLoaded && moments.length > 0 && <span className="profile-tab-count">{moments.length}</span>}
                     {section.id === 'messages' && unread > 0 && <span className="profile-tab-unread">{unread > 99 ? '99+' : unread}</span>}
                     {section.id === 'friends' && socialReady && friendCount > 0 && <span className="profile-tab-count">{friendCount}</span>}
                   </> }))} />

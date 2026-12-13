@@ -174,7 +174,7 @@ export function ProfileIdentity({ profile, isOwner, onSaved, onCompose }: Props)
             onClick={() => setShowEdits(!showEdits)}>
             {showEdits ? <CheckOutlined /> : <EditOutlined />}
           </Button>}
-          {canEdit && <Button variant="primary" type="button" className="profile-compose" onClick={onCompose}><PlusOutlined />写星语</Button>}
+          {canEdit && <Button variant="primary" type="button" className="profile-compose" onClick={onCompose}><PlusOutlined aria-hidden="true" />星语</Button>}
           {!isOwner && !profile.isSystem && <ContactActions key={profile.publicKey} contact={profile} />}
         </div>
       </div>
