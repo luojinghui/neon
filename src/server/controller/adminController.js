@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const chatController = require('./chatController');
 const islandController = require('./islandController');
 const { connectDB } = require('../models');
+const { cloudPasswordQuery } = require('../models/cloudPassword');
 const { CloudMessage } = require('../models/cloud');
 const { AdminUser } = require('../models/admin');
 const { AdminAudit } = require('../models/adminAudit');
@@ -390,9 +391,9 @@ function mountAdminController(app, io) {
       if (typeof req.body?.content === 'string') document.content = req.body.content.slice(0, 200000);
       if (typeof req.body?.password === 'string' && req.body.password !== document.password) {
         if (!/^[A-Za-z0-9]{2,4}$/.test(req.body.password)) return res.status(400).json({ error: '提取码需为 2-4 位数字或字母', code: 'CLOUD_PASSWORD_INVALID' });
-        const duplicate = await CloudMessage.exists({ _id: { $ne: document._id }, password: req.body.password });
+        const duplicate = await CloudMessage.exists({ _id: { $ne: document._id }, password: cloudPasswordQuery(req.body.password) });
         if (duplicate) return res.status(409).json({ error: '提取码已被使用', code: 'CLOUD_PASSWORD_TAKEN' });
-        document.password = req.body.password;
+        document.password = req.body.password.toLowerCase();
       }
       if (!document.content.trim() && document.files.length === 0) return res.status(400).json({ error: '云传内容不能为空', code: 'CLOUD_CONTENT_EMPTY' });
       document.messageType = document.content.trim() && document.files.length > 0 ? 'mixed' : document.files.length > 0 ? 'file' : 'text';

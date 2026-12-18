@@ -4,8 +4,7 @@ import { CloudMessage, CLOUD_MESSAGE_LIFETIME_MS } from '@/server/models/cloud';
 import mongoose from 'mongoose';
 import path from 'path';
 import fs from 'fs/promises';
-import { cloudPasswordQuery } from '@/server/models/cloudPassword';
-import { randomInt } from 'crypto';
+import { cloudPasswordQuery, generateCloudPassword } from '@/server/models/cloudPassword';
 
 const UPLOAD_DIR = path.join(process.cwd(), 'upload');
 
@@ -19,11 +18,12 @@ function getPasswordLength(value: unknown) {
   return Number.isInteger(length) && length >= 2 && length <= 4 ? length : 2;
 }
 
-async function getPassword(length = 2): Promise<string> {
-  const password = randomInt(36 ** length).toString(36).padStart(length, '0');
-  const isExist = await CloudMessage.findOne({ password: cloudPasswordQuery(password) });
-  if (isExist) return getPassword(length);
-  return password;
+async function getPassword(length: number) {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const password = generateCloudPassword(length);
+    if (!(await CloudMessage.exists({ password: cloudPasswordQuery(password) }))) return password;
+  }
+  return null;
 }
 
 export async function GET(request: Request) {
@@ -121,6 +121,10 @@ export async function POST(request: Request) {
   const messageId = new mongoose.Types.ObjectId().toString();
   const expireAt = new Date(Date.now() + CLOUD_MESSAGE_LIFETIME_MS);
   const password = await getPassword(passwordLength);
+  if (!password) {
+    await Promise.all(fileRecords.map(file => fs.rm(path.join(UPLOAD_DIR, file.storagePath), { force: true })));
+    return Response.json({ message: '暂时无法分配查询码，请稍后重试', state: 503, data: null }, { status: 503 });
+  }
 
   let messageType: 'text' | 'file' | 'mixed' = 'text';
   if (hasText && hasFiles) messageType = 'mixed';

@@ -21,14 +21,6 @@ const { fitPortraitFrame } = load('src/app/doodle/portrait/framing.ts');
 const { layoutCartoonStickers, CARTOON_ASSETS } = load('src/app/doodle/portrait/cartoonStickers.ts', { './framing': { fitPortraitFrame } });
 const settings = load('src/app/doodle/portrait/settings.ts');
 const { LivePreview } = load('src/app/doodle/portrait/livePreview.ts');
-test('cloud queries are anchored and case insensitive for generated and older mixed-case codes', () => {
-  const { cloudPasswordQuery } = load('src/server/models/cloudPassword.ts');
-  const query = cloudPasswordQuery(' aB ');
-  for (const value of ['ab', 'AB', 'aB', 'Ab']) assert.equal(query.test(value), true);
-  for (const value of ['a.b', '$ne', null, {}, 'a', 'abcde']) assert.equal(cloudPasswordQuery(value), null);
-  assert.equal(query.test('abc'), false);
-});
-
 test('profile return links preserve plaza query destinations and reject unsafe or unknown parameters', () => {
   const cloudNavigation = load('src/app/cloud/navigation.ts');
   const { sanitizeProfileReturnTo, getProfileBackLabel, createProfileHref } = load('src/app/profile/navigation.ts', {

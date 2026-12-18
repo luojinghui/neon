@@ -15,6 +15,27 @@ function load(file, dependencies = {}, globals = {}) {
   return exports;
 }
 
+test('cloud passwords keep the requested length and exclude ambiguous characters', () => {
+  const { generateCloudPassword } = require('../src/server/models/cloudPassword');
+  for (const length of [2, 3, 4]) {
+    for (let i = 0; i < 100; i++) {
+      const password = generateCloudPassword(length);
+      assert.equal(password.length, length);
+      assert.match(password, /^[a-hj-km-np-z2-9]+$/);
+    }
+  }
+});
+
+test('cloud queries are anchored and case insensitive for generated and older mixed-case codes', () => {
+  const { cloudPasswordQuery } = require('../src/server/models/cloudPassword');
+  assert.equal(cloudPasswordQuery(' O0IL ').test('o0iL'), true);
+  assert.equal(cloudPasswordQuery(' A1 ').source, '^a1$');
+  const query = cloudPasswordQuery(' aB ');
+  for (const value of ['ab', 'AB', 'aB', 'Ab']) assert.equal(query.test(value), true);
+  for (const value of ['a.b', '$ne', null, {}, 'a', 'abcde']) assert.equal(cloudPasswordQuery(value), null);
+  assert.equal(query.test('abc'), false);
+});
+
 test('JSON parsing supports objects, arrays and all valid scalar values without rewriting source', () => {
   const { parseJson } = load('src/app/cloud/plaza/types.ts', { '../navigation': load('src/app/cloud/navigation.ts') });
   for (const text of ['{"x":1}', '[1,null]', '0', 'false', 'null', '"hello"', '""']) {

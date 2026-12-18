@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { randomBytes, randomInt } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
+const { cloudPasswordQuery, generateCloudPassword } = require('../models/cloudPassword');
 const { MAX_FILE_BYTES, MAX_TOTAL_BYTES } = require('./attachments');
 const { runFileExclusive } = require('../storage/filePersistence');
 const { CLOUD_MESSAGE_LIFETIME_MS } = require('../cloud/retention');
@@ -29,18 +30,13 @@ function normalizeInput(input = {}) {
   return { text, files };
 }
 
-function passwordQuery(password) {
-  if (typeof password !== 'string' || !/^[a-z0-9]{2,4}$/i.test(password.trim())) throw new CloudServiceError('请输入 2–4 位字母或数字查看密码');
-  return new RegExp(`^${password.trim().toLowerCase()}$`, 'i');
-}
-
 function createCloudService(options = {}) {
   const connectDB = options.connectDB || require('../models').connectDB;
   const cloudModel = options.cloudModel || require('../models/cloud').CloudMessage;
   const plazaRepository = options.plazaRepository || require('../cloud/plazaRepository').plazaRepository;
   const uploadDirectory = options.uploadDirectory || path.join(process.cwd(), 'upload');
   const now = options.now || Date.now;
-  const createPassword = options.createPassword || (() => randomInt(36 ** 4).toString(36).padStart(4, '0'));
+  const createPassword = options.createPassword || (() => generateCloudPassword(4));
   const baseUrl = (options.publicBaseUrl || '').replace(/\/+$/, '');
   if (baseUrl) {
     let parsed;
@@ -95,7 +91,7 @@ function createCloudService(options = {}) {
         for (let attempt = 0; attempt < PASSWORD_ATTEMPTS; attempt++) {
           const password = createPassword();
           if (typeof password !== 'string' || !/^[a-z0-9]{4}$/.test(password)) throw new Error('查看密码生成失败');
-          if (await cloudModel.findOne({ password: passwordQuery(password) })) continue;
+          if (await cloudModel.findOne({ password: cloudPasswordQuery(password) })) continue;
           const createdAt = new Date(now());
           const data = {
             messageId: randomBytes(12).toString('hex'),
@@ -171,7 +167,8 @@ function createCloudService(options = {}) {
   }
 
   async function readCloud({ password, includeFileContent = false } = {}) {
-    const query = passwordQuery(password);
+    const query = cloudPasswordQuery(password);
+    if (!query) throw new CloudServiceError('请输入 2–4 位字母或数字查看密码');
     if (typeof includeFileContent !== 'boolean') throw new CloudServiceError('includeFileContent 必须为布尔值');
     await connectDB();
     const record = await cloudModel.findOne({ password: query, expireAt: { $gt: new Date(now()) } });
