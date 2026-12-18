@@ -103,6 +103,18 @@
   .track[data-pressed] .indicator::before, .track[data-dragging] .indicator::before { -webkit-backdrop-filter: var(--tabs-lens-filter); backdrop-filter: var(--tabs-lens-filter); }
 }
 
+/* Avoid compositing two backdrop layers and a masked rim inside WebKit's
+   scaling Popover. Keep the tint, thumb gradient and drag animation. */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  /* Override the filter properties directly, independent of dark-mode tokens. */
+  :global([data-ui-popover-theme]) .track::before,
+  :global([data-ui-popover-theme]) .track .indicator::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :global([data-ui-popover-theme]) .indicator::after { display: none; }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .track { --tabs-glass-tint: hsl(var(--surface-inset)); --tabs-thumb-fill: hsl(var(--surface)); --tabs-lens-fill: hsl(var(--surface)); --tabs-sheen: linear-gradient(transparent, transparent); }
   :global(.dark) .root:not([data-mode='light']) .track, .root[data-mode='dark'] .track { --tabs-thumb-fill: hsl(var(--surface-active)); --tabs-lens-fill: hsl(var(--surface-active)); }

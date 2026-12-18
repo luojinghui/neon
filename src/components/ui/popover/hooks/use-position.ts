@@ -408,8 +408,9 @@ export function usePopoverPosition(options: UsePopoverPositionOptions): PopoverP
     boundaryPadding, fitViewport, maxWidth, arrowElement, arrowPointAtTrigger
   ]);
 
-  // 内容或样式由父级重渲染时也需同步尺寸；相同坐标不会再次触发渲染。
-  useLayoutEffect(() => updatePosition());
+  // 仅在打开或定位参数变化时同步测量。Safari 中连续读取的坐标可能不同，
+  // 位置提交不能再次触发同步测量。后续尺寸变化由下方观察器按帧处理。
+  useLayoutEffect(updatePosition, [updatePosition]);
 
   useLayoutEffect(() => {
     if (!enabled || !trigger || !popup) return;

@@ -28,6 +28,15 @@ async function aligned(tabs) {
   assert.ok(result.offset <= 1 && result.width <= 1, `thumb must match selected tab: ${JSON.stringify(result)}`);
   assert.equal(result.background, 'rgba(0, 0, 0, 0)', 'a transparent tab must not cover the glass indicator');
 }
+async function checkWebKitLayers(tabs) {
+  const layers = await tabs.evaluate(track => {
+    const thumb = track.querySelector(':scope > [aria-hidden="true"]');
+    return [getComputedStyle(track, '::before').backdropFilter,
+      getComputedStyle(thumb, '::before').backdropFilter, getComputedStyle(thumb, '::after').display];
+  });
+  assert.deepEqual(layers, ['none', 'none', 'none'], 'WebKit popup avoids backdrop filters and masked rim');
+}
+
 async function checkLoadingSwitches(page) {
   const switches = await page.locator('[data-ui-switch] input[aria-busy="true"]').evaluateAll(inputs => inputs.map(input => {
     const track = input.nextElementSibling.getBoundingClientRect();
@@ -71,15 +80,23 @@ async function check(browser, engine, width) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     const trigger = page.getByRole('button', { name: '外观设置', exact: true });
     await trigger.click();
-    const tabs = page.getByRole('tablist', { name: '外观模式', exact: true }).last();
+    const popup = page.locator('[data-placement]').filter({ has: page.getByRole('tablist', { name: '外观模式', exact: true }) });
+    const tabs = popup.getByRole('tablist', { name: '外观模式', exact: true });
     await tabs.waitFor();
     await aligned(tabs);
-    const popup = page.locator('[data-placement]').filter({ has: tabs });
+    if (engine === 'webkit') {
+      await page.keyboard.press('Escape');
+      await popup.waitFor({ state: 'hidden' });
+      await trigger.click();
+      await aligned(tabs);
+    }
     const bounds = await popup.boundingBox();
     assert.ok(bounds.x >= 11 && bounds.x + bounds.width <= width - 11, 'appearance popup keeps mobile gutters');
 
     for (const [mode, label] of [['light', '浅色'], ['dark', '深色']]) {
       await tabs.getByRole('tab', { name: label, exact: true }).click();
+      await page.waitForFunction(mode => document.documentElement.classList.contains(mode), mode);
+      if (engine === 'webkit') await checkWebKitLayers(tabs);
       await checkLoadingSwitches(page);
       const backgrounds = new Set();
       let surface;
@@ -144,7 +161,9 @@ async function check(browser, engine, width) {
         const second = await localTabs.getByRole('tab', { name: '第二项', exact: true }).boundingBox();
         await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
         await page.mouse.down();
+        if (engine === 'webkit') await checkWebKitLayers(localTabs);
         await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2, { steps: 8 });
+        if (engine === 'webkit') await checkWebKitLayers(localTabs);
         await page.mouse.up();
         assert.equal(await localTabs.getByRole('tab', { name: '第二项', exact: true }).getAttribute('aria-selected'), 'true');
         await aligned(localTabs);
@@ -166,8 +185,31 @@ async function check(browser, engine, width) {
     });
     await syncBackground(page);
     if (mobile) await page.getByRole('button', { name: '更多', exact: true }).click();
-    await page.getByRole('button', { name: '外观设置', exact: true }).click();
-    await aligned(page.getByRole('tablist', { name: '外观模式', exact: true }));
+    // A moving trigger can return a different rect on every synchronous read.
+    // Start after Playwright's stability check so this exercises React's layout effect.
+    if (!mobile) await trigger.evaluate(button => {
+      button.addEventListener('click', () => {
+        let reads = 0;
+        button.getBoundingClientRect = () => {
+          const rect = Element.prototype.getBoundingClientRect.call(button);
+          rect.y += ++reads % 2 ? 0.25 : 0;
+          return rect;
+        };
+      }, { capture: true, once: true });
+    });
+    await trigger.click();
+    await aligned(tabs);
+    if (!mobile) {
+      await trigger.evaluate(button => { delete button.getBoundingClientRect; });
+      await page.setViewportSize({ width: 960, height: 900 });
+      await page.waitForFunction(() => {
+        const button = document.querySelector('[aria-label="外观设置"]');
+        const panel = document.querySelector('[data-placement] [aria-label="外观模式"]')?.closest('[data-placement]');
+        return panel && Math.abs(panel.getBoundingClientRect().right - button.getBoundingClientRect().right) < 2;
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await aligned(tabs);
+    }
     await page.screenshot({ path: path.join(output, `${engine}-${width}-cloud.png`) });
     assert.deepEqual(errors, []);
     console.log(`PASS ${engine} ${width}px: appearance geometry, 6 skins × 2 modes, browser chrome, local portals, keyboard, disabled/loading, persistence`);
