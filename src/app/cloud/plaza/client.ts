@@ -1,3 +1,4 @@
+import { exceedsUploadLimit, UPLOAD_LIMIT_MESSAGE } from '@/lib/uploadLimits';
 import type { FileItem } from '../store';
 import type { PlazaPage, PlazaDetail } from './types';
 
@@ -21,6 +22,7 @@ export async function deletePlazaMessage(messageId: string) {
 
 export function sendPlaza(text: string, files: FileItem[], onProgress: (percent: number) => void): Promise<PlazaDetail> {
   if (!files.length) return fetch('/api/cloud/plaza', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }).then(result<PlazaDetail>);
+  if (exceedsUploadLimit(files.map(item => item.file))) return Promise.reject(new PlazaClientError(UPLOAD_LIMIT_MESSAGE, 413));
   const form = new FormData();
   form.append('text', text);
   files.forEach(item => { form.append('files', item.file); form.append('relativePaths', item.relativePath || item.name); });

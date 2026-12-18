@@ -1,10 +1,9 @@
+import { readUploadForm } from '@/server/uploadForm';
 import { momentRepository } from '@/server/moment/momentRepository';
 import { assertAdminMutationRequest, getViewer, momentErrorResponse, publicMoment } from '../_shared';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const MAX_REQUEST_BYTES = 240 * 1024 * 1024;
 
 function parseJsonField<T>(value: FormDataEntryValue | null, errorMessage: string, code: string): T | undefined {
   if (value === null || typeof value !== 'string') return undefined;
@@ -38,8 +37,6 @@ export async function GET(request: Request, context: { params: Promise<{ momentI
 
 export async function PATCH(request: Request, context: { params: Promise<{ momentId: string }> }) {
   try {
-    const declaredSize = Number(request.headers.get('content-length') || 0);
-    if (declaredSize > MAX_REQUEST_BYTES) throw Object.assign(new Error('本次上传内容过大'), { code: 'REQUEST_TOO_LARGE' });
     const { momentId } = await context.params;
     const viewer = await getViewer(request);
     const existing = momentRepository.getMoment(momentId);
@@ -47,12 +44,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ momen
     const isOwner = Boolean(viewer.uuid && viewer.uuid === existing.ownerUuid);
     assertAdminMutationRequest(request, viewer, isOwner);
 
-    const form = await request.formData();
+    const form = await readUploadForm(request);
     const mediaFiles = getFiles(form, 'media');
     const inlineImageFiles = getFiles(form, 'inlineImages');
     const voiceFiles = getFiles(form, 'voice');
-    const totalBytes = [...mediaFiles, ...inlineImageFiles, ...voiceFiles].reduce((sum, file) => sum + file.size, 0);
-    if (totalBytes > MAX_REQUEST_BYTES) throw Object.assign(new Error('本次上传内容过大'), { code: 'REQUEST_TOO_LARGE' });
     if (voiceFiles.length > 1) throw Object.assign(new Error('每条星语只能包含一段语音'), { code: 'MOMENT_MEDIA_INVALID' });
 
     const [media, inlineImages, voice] = await Promise.all([

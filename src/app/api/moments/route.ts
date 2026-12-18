@@ -1,3 +1,4 @@
+import { readUploadForm } from '@/server/uploadForm';
 import { NextResponse } from 'next/server';
 import { momentRepository } from '@/server/moment/momentRepository';
 import { profileRepository } from '@/server/user/profileRepository';
@@ -5,8 +6,6 @@ import { getViewer, momentErrorResponse, publicMoment, requireCurrentProfile } f
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const MAX_REQUEST_BYTES = 240 * 1024 * 1024;
 
 function parseLocation(value: FormDataEntryValue | null) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -56,16 +55,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const declaredSize = Number(request.headers.get('content-length') || 0);
-    if (declaredSize > MAX_REQUEST_BYTES) throw Object.assign(new Error('本次上传内容过大'), { code: 'REQUEST_TOO_LARGE' });
     const profile = requireCurrentProfile(request);
-    const form = await request.formData();
+    const form = await readUploadForm(request);
     const mediaFiles = getFiles(form, 'media');
     const inlineImageFiles = getFiles(form, 'inlineImages');
     const attachmentFiles = getFiles(form, 'attachments');
     const voiceFiles = getFiles(form, 'voice');
-    const totalBytes = [...mediaFiles, ...inlineImageFiles, ...attachmentFiles, ...voiceFiles].reduce((sum, file) => sum + file.size, 0);
-    if (totalBytes > MAX_REQUEST_BYTES) throw Object.assign(new Error('本次上传内容过大'), { code: 'REQUEST_TOO_LARGE' });
     if (voiceFiles.length > 1) throw Object.assign(new Error('每条星语只能包含一段语音'), { code: 'MOMENT_MEDIA_INVALID' });
 
     const [media, inlineImages, files, voice] = await Promise.all([

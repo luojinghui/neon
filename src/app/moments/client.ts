@@ -1,5 +1,6 @@
 'use client';
 
+import { exceedsUploadLimit, UPLOAD_LIMIT_MESSAGE } from '@/lib/uploadLimits';
 import { ensureCurrentProfile } from '@/app/profile/client';
 import type { CreateMomentInput, Moment, MomentComment, MomentListResponse, UpdateMomentInput } from './types';
 import { MOMENT_PAGE_SIZE, patchCachedMoment, updateMomentFeed } from './feedCache';
@@ -61,6 +62,7 @@ export async function createMoment(input: CreateMomentInput): Promise<Moment> {
   if (input.voice) form.set('voice', input.voice, input.voice.name);
   form.set('voiceDurationMs', String(input.voiceDurationMs || 0));
   if (input.location) form.set('location', JSON.stringify(input.location));
+  if (exceedsUploadLimit(form.values())) throw new Error(UPLOAD_LIMIT_MESSAGE);
   const result = await parseJson<{ item: Moment }>(
     await fetch('/api/moments', {
       method: 'POST',
@@ -117,6 +119,7 @@ export async function updateMoment(moment: Pick<Moment, 'id' | 'isOwner'>, input
   if (input.voice) form.set('voice', input.voice, input.voice.name);
   form.set('voiceDurationMs', String(input.voiceDurationMs || 0));
   form.set('location', input.location ? JSON.stringify(input.location) : '');
+  if (exceedsUploadLimit(form.values())) throw new Error(UPLOAD_LIMIT_MESSAGE);
   const result = await parseJson<{ item: Moment }>(
     await fetch(`/api/moments/${encodeURIComponent(moment.id)}`, {
       method: 'PATCH',

@@ -1,3 +1,4 @@
+import { exceedsUploadLimit, UPLOAD_LIMIT_MESSAGE } from '@/lib/uploadLimits';
 export interface CloudFileInfo {
   fileId: string;
   fileName: string;
@@ -16,6 +17,7 @@ export class CloudAPI {
   }
 
   static async sendWithFiles(text: string, files: File[], relativePaths: string[], onProgress?: (percent: number) => void) {
+    if (exceedsUploadLimit(files)) return { state: 413, message: UPLOAD_LIMIT_MESSAGE };
     const formData = new FormData();
     formData.append('text', text);
     files.forEach((file, i) => {

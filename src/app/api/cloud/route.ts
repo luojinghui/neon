@@ -1,3 +1,4 @@
+import { readUploadForm, UploadLimitError } from '@/server/uploadForm';
 import { connectDB } from '@/server/models/index';
 import { CloudMessage, CLOUD_MESSAGE_LIFETIME_MS } from '@/server/models/cloud';
 import mongoose from 'mongoose';
@@ -70,8 +71,14 @@ export async function POST(request: Request) {
   }> = [];
 
   if (contentType.includes('multipart/form-data')) {
+    let formData: FormData;
+    try {
+      formData = await readUploadForm(request);
+    } catch (error) {
+      if (error instanceof UploadLimitError) return Response.json({ message: error.message, state: 413 }, { status: 413 });
+      throw error;
+    }
     await ensureUploadDir();
-    const formData = await request.formData();
 
     text = (formData.get('text') as string) || '';
     passwordLength = getPasswordLength(formData.get('passwordLength'));

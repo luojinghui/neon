@@ -1,3 +1,4 @@
+import { readUploadForm, UploadLimitError } from '@/server/uploadForm';
 import { plazaRepository, PlazaError } from '@/server/cloud/plazaRepository';
 import { noStore, plazaRequest } from './_shared';
 
@@ -18,7 +19,10 @@ export async function POST(request: Request) {
     let files: File[] = [];
     let relativePaths: string[] = [];
     if (request.headers.get('content-type')?.includes('multipart/form-data')) {
-      const form = await request.formData();
+      const form = await readUploadForm(request).catch(error => {
+        if (error instanceof UploadLimitError) throw new PlazaError(error.message, 413);
+        throw error;
+      });
       const input = form.get('text') ?? '';
       const attachments = form.getAll('files');
       const paths = form.getAll('relativePaths');

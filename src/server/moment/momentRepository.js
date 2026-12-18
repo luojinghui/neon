@@ -11,23 +11,23 @@ const MAX_TEXT_LENGTH = 10000;
 const MAX_COMMENT_LENGTH = 500;
 const MAX_MEDIA_ITEMS = 9;
 const MAX_INLINE_IMAGES = 30;
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const { MAX_UPLOAD_BYTES: MAX_ATTACHMENT_BYTES, UPLOAD_LIMIT_MESSAGE } = require('../../lib/uploadLimits');
 
 const MIME_TYPES = new Map([
-  ['image/jpeg', { extension: 'jpg', kind: 'image', maxBytes: 12 * 1024 * 1024 }],
-  ['image/png', { extension: 'png', kind: 'image', maxBytes: 12 * 1024 * 1024 }],
-  ['image/webp', { extension: 'webp', kind: 'image', maxBytes: 12 * 1024 * 1024 }],
-  ['image/gif', { extension: 'gif', kind: 'image', maxBytes: 20 * 1024 * 1024 }],
-  ['video/mp4', { extension: 'mp4', kind: 'video', maxBytes: 100 * 1024 * 1024 }],
-  ['video/webm', { extension: 'webm', kind: 'video', maxBytes: 100 * 1024 * 1024 }],
-  ['video/quicktime', { extension: 'mov', kind: 'video', maxBytes: 100 * 1024 * 1024 }],
-  ['audio/webm', { extension: 'webm', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/mp4', { extension: 'm4a', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/x-m4a', { extension: 'm4a', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/mpeg', { extension: 'mp3', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/ogg', { extension: 'ogg', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/wav', { extension: 'wav', kind: 'audio', maxBytes: 20 * 1024 * 1024 }],
-  ['audio/aac', { extension: 'aac', kind: 'audio', maxBytes: 20 * 1024 * 1024 }]
+  ['image/jpeg', { extension: 'jpg', kind: 'image' }],
+  ['image/png', { extension: 'png', kind: 'image' }],
+  ['image/webp', { extension: 'webp', kind: 'image' }],
+  ['image/gif', { extension: 'gif', kind: 'image' }],
+  ['video/mp4', { extension: 'mp4', kind: 'video' }],
+  ['video/webm', { extension: 'webm', kind: 'video' }],
+  ['video/quicktime', { extension: 'mov', kind: 'video' }],
+  ['audio/webm', { extension: 'webm', kind: 'audio' }],
+  ['audio/mp4', { extension: 'm4a', kind: 'audio' }],
+  ['audio/x-m4a', { extension: 'm4a', kind: 'audio' }],
+  ['audio/mpeg', { extension: 'mp3', kind: 'audio' }],
+  ['audio/ogg', { extension: 'ogg', kind: 'audio' }],
+  ['audio/wav', { extension: 'wav', kind: 'audio' }],
+  ['audio/aac', { extension: 'aac', kind: 'audio' }]
 ]);
 
 class MomentRepositoryError extends Error {
@@ -697,7 +697,7 @@ class MomentRepository {
     const config = MIME_TYPES.get(mimeType);
     if (!config || !allowedKinds.includes(config.kind)) throw new MomentRepositoryError('文件类型不受支持', 'MOMENT_MEDIA_INVALID');
     if (!Buffer.isBuffer(raw?.buffer) || raw.buffer.length === 0) throw new MomentRepositoryError('不能上传空文件', 'MOMENT_MEDIA_INVALID');
-    if (raw.buffer.length > config.maxBytes) throw new MomentRepositoryError('上传文件超过大小限制', 'MOMENT_MEDIA_TOO_LARGE');
+    if (raw.buffer.length > MAX_ATTACHMENT_BYTES) throw new MomentRepositoryError(UPLOAD_LIMIT_MESSAGE, 'MOMENT_MEDIA_TOO_LARGE');
     const name = this.optionalText(raw.name, 120, '文件名无效', 'MOMENT_MEDIA_INVALID');
     const id = randomBytes(12).toString('base64url');
     const suffix = randomBytes(6).toString('base64url');
@@ -730,7 +730,7 @@ class MomentRepository {
 
   async writeFileAttachment(momentId, raw) {
     if (!Buffer.isBuffer(raw?.buffer) || raw.buffer.length === 0) throw new MomentRepositoryError('不能上传空文件', 'MOMENT_MEDIA_INVALID');
-    if (raw.buffer.length > MAX_ATTACHMENT_BYTES) throw new MomentRepositoryError('附件不能超过 20 MB', 'MOMENT_MEDIA_TOO_LARGE');
+    if (raw.buffer.length > MAX_ATTACHMENT_BYTES) throw new MomentRepositoryError(UPLOAD_LIMIT_MESSAGE, 'MOMENT_MEDIA_TOO_LARGE');
     const id = randomBytes(12).toString('base64url');
     const fileName = `${momentId}-${id}.bin`;
     const filePath = path.join(this.uploadDirectory, fileName);

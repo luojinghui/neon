@@ -1,3 +1,4 @@
+const { MAX_UPLOAD_BYTES, UPLOAD_LIMIT_MESSAGE } = require('../../lib/uploadLimits');
 const dns = require('node:dns');
 const net = require('node:net');
 const path = require('node:path');
@@ -135,11 +136,11 @@ function deriveImageFilename(url, extension) {
 async function readStreamWithLimit(response, maxBytes) {
   const declaredLength = Number.parseInt(response.headers.get('content-length') || '', 10);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new MomentRepositoryError('图片超过大小限制', 'MOMENT_MEDIA_TOO_LARGE');
+    throw new MomentRepositoryError(UPLOAD_LIMIT_MESSAGE, 'MOMENT_MEDIA_TOO_LARGE');
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > maxBytes) throw new MomentRepositoryError('图片超过大小限制', 'MOMENT_MEDIA_TOO_LARGE');
+    if (buffer.length > maxBytes) throw new MomentRepositoryError(UPLOAD_LIMIT_MESSAGE, 'MOMENT_MEDIA_TOO_LARGE');
     return buffer;
   }
   const reader = response.body.getReader();
@@ -153,7 +154,7 @@ async function readStreamWithLimit(response, maxBytes) {
       total += chunk.length;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new MomentRepositoryError('图片超过大小限制', 'MOMENT_MEDIA_TOO_LARGE');
+        throw new MomentRepositoryError(UPLOAD_LIMIT_MESSAGE, 'MOMENT_MEDIA_TOO_LARGE');
       }
       chunks.push(chunk);
     }
@@ -167,7 +168,6 @@ async function fetchRemoteImage(rawUrl, options = {}) {
   const lookup = options.lookup || dns.promises.lookup;
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs || FETCH_TIMEOUT_MS;
-  const maxBytes = 20 * 1024 * 1024;
   let currentUrl = await assertPublicUrl(rawUrl, lookup);
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -204,14 +204,11 @@ async function fetchRemoteImage(rawUrl, options = {}) {
       throw new MomentRepositoryError('原图受访问权限或防盗链限制，请手动替换', 'MOMENT_IMAGE_FETCH_FAILED');
     }
 
-    const buffer = await readStreamWithLimit(response, maxBytes);
+    const buffer = await readStreamWithLimit(response, MAX_UPLOAD_BYTES);
     const mimeType = sniffImageMime(buffer);
     const config = MIME_TYPES.get(mimeType);
     if (!config || config.kind !== 'image') {
       throw new MomentRepositoryError('来源内容不是受支持的图片格式（支持 JPG/PNG/WebP/GIF）', 'MOMENT_MEDIA_INVALID');
-    }
-    if (buffer.length > config.maxBytes) {
-      throw new MomentRepositoryError('图片超过大小限制', 'MOMENT_MEDIA_TOO_LARGE');
     }
     return {
       buffer,

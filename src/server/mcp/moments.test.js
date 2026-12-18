@@ -42,6 +42,7 @@ function publicDetailRoute(repository) {
   const exports = {};
   new Function('exports', 'require', outputText)(exports, (name) => {
     if (name === '@/server/moment/momentRepository') return { momentRepository: repository };
+    if (name === '@/server/uploadForm') return require('../uploadForm');
     if (name === '../_shared') return {
       getViewer: async () => ({ uuid: '', isAdmin: false }),
       publicMoment: presentMoment,
@@ -107,7 +108,9 @@ test('attachment lookups reject traversal and uploads reject empty, oversized, o
   const before = fs.readdirSync(repository.uploadDirectory);
   await assert.rejects(() => service.publishMoment({ files: Array(10).fill(file) }), { code: 'MOMENT_MEDIA_INVALID' });
   await assert.rejects(() => service.publishMoment({ files: [file, { ...file, buffer: Buffer.alloc(0) }] }), { code: 'MOMENT_MEDIA_INVALID' });
-  await assert.rejects(() => service.publishMoment({ files: [{ ...file, buffer: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1) }] }), { code: 'MOMENT_MEDIA_TOO_LARGE' });
+  // 仅校验写入前的大小判断，避免为测试分配 500 MB。
+  const oversized = Object.defineProperty(Buffer.from('x'), 'length', { value: MAX_ATTACHMENT_BYTES + 1 });
+  await assert.rejects(() => service.publishMoment({ files: [{ ...file, buffer: oversized }] }), { code: 'MOMENT_MEDIA_TOO_LARGE' });
   assert.deepEqual(fs.readdirSync(repository.uploadDirectory), before);
   assert.equal(repository.listMoments().total, 1);
 });
