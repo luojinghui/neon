@@ -53,6 +53,21 @@ test('disabled and icon-only controls retain native semantics', () => {
   assert.doesNotMatch(html, /ant-btn/);
 });
 
+test('TopBarBack keeps navigation links and in-page actions visually consistent', () => {
+  const { TopBarBack } = load(path.join(root, 'src/components/topbar/index.tsx'));
+  const render = props => renderToStaticMarkup(React.createElement(TopBarBack, props));
+  const home = render({});
+  const action = render({ label: '选图', onBack() {}, disabled: true });
+  assert.match(home, /^<a /);
+  assert.match(home, /href="\/"/);
+  assert.match(home, /aria-label="返回首页"/);
+  assert.match(render({ href: '/doodle', label: '画镜' }), /href="\/doodle"/);
+  assert.match(action, /^<button /);
+  assert.match(action, /aria-label="返回选图"/);
+  assert.match(action, /disabled=""/);
+  assert.equal(action.match(/class="([^"]+)"/)[1], home.match(/class="([^"]+)"/)[1]);
+});
+
 test('site controls use UIKit buttons and overlays instead of Ant Design implementations', () => {
   const failures = [];
   function walk(directory) {

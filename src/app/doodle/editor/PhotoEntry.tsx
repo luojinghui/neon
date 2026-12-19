@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
-import { TopBarBack } from '@/components/topbar';
+import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
@@ -17,12 +17,29 @@ const Camera = dynamic(() => import('./Camera'));
 const Studio = dynamic(() => import('./Studio'), {
   loading: () => (
     <main className={s.studio}>
+      <EntryBar />
       <div className={s.start}>
         <Icon name="loading" label="正在打开照片" size={28} />
       </div>
     </main>
   )
 });
+
+function EntryBar() {
+  return (
+    <TopBar
+      position="sticky"
+      className="shrink-0"
+      middle="画镜"
+      right={
+        <>
+          <ProfileShortcut returnTo="/doodle" />
+          <ThemeToggle />
+        </>
+      }
+    />
+  );
+}
 
 function CameraMark() {
   return (
@@ -124,14 +141,7 @@ export default function PhotoEntry() {
         />
       ) : (
         <main className={s.studio} inert={dialog !== null}>
-          <header className={s.header} data-entry="">
-            <TopBarBack />
-            <h1>画镜</h1>
-            <div className={s.actions}>
-              <ProfileShortcut returnTo="/doodle" />
-              <ThemeToggle />
-            </div>
-          </header>
+          <EntryBar />
           <section className={s.start} aria-label="选择照片" aria-busy={reading}>
             <CameraMark />
             {actions}

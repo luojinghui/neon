@@ -1,24 +1,3 @@
-export function Mark() {
-  return (
-    <svg width="39" height="39" viewBox="0 0 44 44" aria-hidden>
-      <g transform="rotate(-9 21 23)">
-        <path fill="currentColor" d="M2 20Q2 12 9 12H10L13 8Q14 6 17 6H23Q26 6 27 9L29 12H32Q39 12 39 19V30Q39 38 31 38H10Q2 38 2 30Z" />
-        <g fill="none" stroke="hsl(var(--primary-foreground))" strokeWidth="2.7" strokeLinecap="round">
-          <circle cx="20" cy="24" r="9.5" />
-          <path d="M16 25Q20 31 24 25" />
-        </g>
-      </g>
-      <path
-        fill="currentColor"
-        stroke="hsl(var(--background))"
-        strokeLinejoin="round"
-        strokeWidth="1.8"
-        d="M36 0Q37 7 44 8Q37 10 36 17Q34 10 27 8Q34 7 36 0Z"
-      />
-    </svg>
-  );
-}
-
 export const tools = {
   风格: (
     <>

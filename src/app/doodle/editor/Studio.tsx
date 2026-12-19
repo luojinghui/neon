@@ -7,12 +7,12 @@ import { useConfirm } from '@/components/ui/confirm';
 import { loadImage } from './loadImage';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
-import { Popover } from '@/components/ui/popover';
+import { TopBar, TopBarBack } from '@/components/topbar';
 import { canvasToBlob } from '../poster';
 import { position, useBrush } from './useBrush';
 import { inspiration } from './inspiration';
 import { Modal } from '@/components/ui/modal';
-import { Art, Mark, type Tool } from './art';
+import { Art, type Tool } from './art';
 import Panel from './Panel';
 import {
   clean,
@@ -367,53 +367,38 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
   }
   return (
     <main ref={root} className={s.studio} data-large={large} inert={picking}>
-      <header className={s.header}>
-        <div className={s.brand}>
-          <Button aria-label="返回选图" title="返回选图" icon={<Icon name="left" />} disabled={busy || picking} onClick={leave} />
-          <h1>
-            <Mark />
-            画镜
-          </h1>
-          <Popover
-            trigger="click"
-            placement="bottomLeft"
-            fitViewport
-            content={
-              <div className={s.chips}>
-                <ProfileShortcut returnTo="/doodle" />
-                <ThemeToggle />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="还原原图"
-                  onClick={() => {
-                    update({ ...clean, card: undefined, portrait: undefined, portraitSettings: undefined });
-                    compare(false);
-                  }}
-                >
-                  还原
-                </Button>
-              </div>
-            }
-          >
-            <Button variant="ghost" icon={<Icon name="down" size={14} />} aria-label="画镜菜单" />
-          </Popover>
-        </div>
-        <div className={s.actions}>
-          <Button
-            variant="ghost"
-            size="lg"
-            icon={<Art name="album" size={21} />}
-            aria-label="换图"
-            title="换图"
-            disabled={busy || picking}
-            onClick={onReplace}
-          />
-          <Button variant="primary" data-pill="" icon={<Art name="save" size={16} />} disabled={picking} loading={busy} onClick={save}>
-            <span className="text-caption">保存</span>
-          </Button>
-        </div>
-      </header>
+      {!large && (
+        <TopBar
+          position="sticky"
+          className="shrink-0"
+          middle="画镜"
+          leading={
+            <div className="flex items-center gap-2">
+              <TopBarBack label="选图" onBack={leave} disabled={busy || picking} />
+              <Button icon={<Icon name="picture" />} aria-label="换图" title="换图" disabled={busy || picking} onClick={onReplace} />
+            </div>
+          }
+          primaryAction={
+            <Button icon={<Icon name="download" />} aria-label="保存" title="保存" disabled={picking} loading={busy} onClick={save} />
+          }
+          right={
+            <>
+              <Button
+                icon={<Icon name="rollback" />}
+                aria-label="还原原图"
+                title="还原原图"
+                disabled={busy || picking || edit === clean}
+                onClick={() => {
+                  update({ ...clean, card: undefined, portrait: undefined, portraitSettings: undefined });
+                  compare(false);
+                }}
+              />
+              <ProfileShortcut returnTo="/doodle" />
+              <ThemeToggle />
+            </>
+          }
+        />
+      )}
       <div className={s.workspace}>
         <section className={s.stage} aria-label="照片预览">
           <div className={s.view}>

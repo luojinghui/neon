@@ -28,10 +28,20 @@ type TopBarProps = {
   className?: string;
 };
 
-export function TopBarBack({ href = '/', label = '首页', className }: { href?: string; label?: string; className?: string }) {
+type TopBarBackProps = { label?: string; className?: string } & (
+  | { href?: string; onBack?: never; disabled?: never }
+  | { href?: never; onBack: () => void; disabled?: boolean }
+);
+
+export function TopBarBack({ href = '/', label = '首页', className, onBack, disabled }: TopBarBackProps) {
+  const icon = <LeftOutlined className="text-sm" />;
+  const name = `返回${label}`;
+  if (onBack) {
+    return <Button iconOnly className={className} aria-label={name} disabled={disabled} onClick={onBack}>{icon}</Button>;
+  }
   return (
-    <Link href={href} replace className={buttonClassName({ iconOnly: true, className })} aria-label={`返回${label}`}>
-      <LeftOutlined className="text-sm" />
+    <Link href={href} replace className={buttonClassName({ iconOnly: true, className })} aria-label={name}>
+      {icon}
     </Link>
   );
 }
