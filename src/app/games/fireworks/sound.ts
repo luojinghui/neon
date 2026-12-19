@@ -1,6 +1,6 @@
 import { duration, type Shell } from './show';
 
-const clips = ['lift', 'bloom-0', 'bloom-1', 'bloom-2', 'bloom-3'] as const;
+const clips = ['bloom-0', 'bloom-1', 'bloom-2', 'bloom-3'] as const;
 type Clip = (typeof clips)[number];
 type Effect = { live: boolean; rising: boolean; x: number; at: number };
 
@@ -47,6 +47,9 @@ export class Sound {
   private effects = true;
   private tune = true;
   private fx?: GainNode;
+  private limiter?: DynamicsCompressorNode;
+  private capture?: MediaStreamAudioDestinationNode;
+  private noise?: AudioBuffer;
   private notes?: GainNode;
   private files = new Map<Clip, Promise<ArrayBuffer | null>>();
   private samples = new Map<Clip, Promise<AudioBuffer | null>>();
@@ -79,6 +82,7 @@ export class Sound {
         limiter.ratio.value = 7;
         limiter.attack.value = 0.002;
         limiter.release.value = 0.21;
+        this.limiter = limiter;
         limiter.connect(c.destination);
         this.fx.connect(limiter);
         this.notes.connect(limiter);
@@ -95,6 +99,22 @@ export class Sound {
       /* Visual playback remains available without Web Audio. */
     }
     return this.context;
+  }
+
+  // Tap the actual mix after mute, narration ducking and limiting. The
+  // recorder clones the track so ending one take never stops another.
+  get stream(): MediaStream | null {
+    if (!this.capture && this.context && this.limiter) {
+      try {
+        const output = this.context.createMediaStreamDestination();
+        this.limiter.connect(output);
+        this.capture = output;
+      } catch {
+        // Canvas recording can still work on devices without an audio sink.
+        return null;
+      }
+    }
+    return this.capture?.stream ?? null;
   }
 
   settings(fx: boolean, tune: boolean) {
@@ -190,19 +210,65 @@ export class Sound {
     });
   }
 
+  // A short mortar puff, a thinning exhaust and a soft, slightly uneven
+  // whistle all filter the same air noise. Schedule on the show's audio clock.
+  private lift(c: AudioContext, output: AudioNode, at: number, x: number, level: number) {
+    if (!this.noise) {
+      this.noise = c.createBuffer(1, 72000, 24000);
+      const data = this.noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const source = c.createBufferSource();
+    source.buffer = this.noise;
+    const pan = c.createStereoPanner();
+    const position = (x - 0.5) * 1.56;
+    pan.pan.setValueAtTime(position * 0.72, at);
+    pan.pan.linearRampToValueAtTime(position, at + 0.86);
+    const bus = c.createGain();
+    bus.gain.value = level;
+    bus.connect(pan).connect(output);
+
+    const layer = (q: number, pitch: [number, number][], volume: [number, number][]) => {
+      const filter = c.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = q;
+      const tune = 0.9 + Math.random() * 0.2;
+      filter.frequency.setValueAtTime(pitch[0][1] * tune, at);
+      for (const [s, hz] of pitch.slice(1)) filter.frequency.exponentialRampToValueAtTime(hz * tune, at + s);
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(0, at);
+      for (const [s, v] of volume) gain.gain.linearRampToValueAtTime(v, at + s);
+      source.connect(filter).connect(gain).connect(bus);
+    };
+    layer(0.75, [[0, 295], [0.17, 88]], [[0.006, 0.84], [0.054, 0.31], [0.17, 0]]);
+    layer(0.68, [[0, 930], [0.315, 1790], [0.9, 590]],
+      [[0.018, 0.105], [0.234, 0.084], [0.63, 0.034], [0.9, 0]]);
+    layer(24, [[0, 1110], [0.342, 1700], [0.504, 1630], [0.9, 1020]],
+      [[0.072, 0], [0.288, 0.067 + Math.random() * 0.063], [0.594, 0.055], [0.864, 0]]);
+    source.start(at, 2 * Math.random());
+    source.stop(at + 0.9);
+    return source;
+  }
+
+  auditionLift() {
+    const c = this.unlock();
+    if (!c) return;
+    // An explicit audition doesn't change the show's mute settings.
+    this.remember(this.lift(c, c.destination, c.currentTime, 0.5, 1));
+  }
+
   async effect(rising: boolean, shell: Shell, when?: number) {
     const c = this.context;
     if (!c || !this.effects) return;
     const { size, seed, x } = shell;
-    const variant = shell.formation === 'willow' ? 3 : Math.floor(seed * 997) % 4;
-    const name = rising ? 'lift' : clips[1 + variant];
+    const finale = shell.formation === 'willow';
+    const variant = finale ? 3 : Math.floor(seed * 997) % 4;
     const generation = this.generation;
     // Distant, smaller blooms arrive later and lose more high frequencies.
     const distance = Math.max(0, 1.25 - size);
     const at = Math.max(c.currentTime, (when ?? c.currentTime) + (rising ? 0 : 0.06 + 0.11 * distance));
-    const buffer = await this.samples.get(name);
-    if (!buffer || !this.effects || generation !== this.generation || c.currentTime - at > 0.23 || c.state === 'closed')
-      return;
+    const buffer = rising ? null : await this.samples.get(clips[variant]);
+    if (!this.effects || generation !== this.generation || c.currentTime - at > 0.23 || c.state === 'closed') return;
     // Free taps have their own budget. Merge nearby shots before creating
     // nodes, so continuous tapping cannot crowd out the scored show.
     const live = when === undefined;
@@ -212,29 +278,38 @@ export class Sound {
       if (live && Math.abs(active.at - at) < 0.08 && Math.abs(active.x - x) < 0.28) return;
       concurrent++;
     }
-    if (concurrent >= (rising ? 4 : 8)) return;
+    const effect = { live, rising, at, x };
+    if (rising) {
+      if (concurrent >= 4) return;
+      const level = size ** 1.2 / Math.sqrt(1 + concurrent * 0.36);
+      this.remember(this.lift(c, this.fx!, at, x, level), effect);
+      return;
+    }
+    if (!buffer || concurrent >= 8) return;
     const source = c.createBufferSource(),
       gain = c.createGain(),
       pan = c.createStereoPanner(),
       filter = c.createBiquadFilter();
     source.buffer = buffer;
     const variation = ((seed * 83) % 1) - 0.5;
-    const finale = shell.formation === 'willow';
-    source.playbackRate.value = rising ? 1.04 + variation * 0.22 : finale ? 0.9 : 1 + (1 - size) * 0.22 + variation * 0.15;
+    source.playbackRate.value = finale ? 0.9 : 1 + (1 - size) * 0.22 + variation * 0.15;
     const level = finale ? 1.25 : Math.min(1, size ** 1.35);
-    gain.gain.value = (rising ? 0.16 : 0.58) * level / Math.sqrt(1 + concurrent * 0.38);
+    gain.gain.value = 0.58 * level / Math.sqrt(1 + concurrent * 0.38);
     filter.type = 'lowpass';
-    filter.frequency.value = Math.min(c.sampleRate / 2, rising ? 750 + 4750 * level : 1200 + 8500 * level);
-    const position = (x - 0.5) * 1.56;
-    pan.pan.setValueAtTime(position * (rising ? 0.72 : 1), at);
-    if (rising) pan.pan.linearRampToValueAtTime(position, at + 0.86);
+    filter.frequency.value = Math.min(c.sampleRate / 2, 1200 + 8500 * level);
+    pan.pan.value = (x - 0.5) * 1.56;
     source.connect(filter).connect(pan).connect(gain).connect(this.fx!);
-    this.remember(source, { live, rising, at, x });
+    this.remember(source, effect);
     source.start(Math.max(at, c.currentTime));
   }
+
   dispose() {
     this.track();
     void this.context?.close().catch(() => {});
+    this.capture?.stream.getTracks().forEach(track => track.stop());
+    this.capture = undefined;
+    this.limiter = undefined;
+    this.noise = undefined;
     this.context = undefined;
     this.samples.clear();
   }

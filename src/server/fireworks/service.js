@@ -16,11 +16,12 @@ function mountFireworks(app, io, store = createStore()) {
       member.disconnect();
     }
   }
-  api.use(express.json({ limit: '192kb' }), (_req, res, next) => {
+  api.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  api.post('/', async (req, res, next) => {
+  // Three packed portraits occupy 288 KiB plus prefixes, greeting and beats.
+  api.post('/', express.json({ limit: '304kb' }), async (req, res, next) => {
     try {
       const current = Date.now();
       const limit = limits.get(req.ip);

@@ -1,6 +1,8 @@
 export type Point = [number, number];
+// Legacy point lists and packed particle portraits can coexist in shared shows.
+export type Outline = Point[] | string;
 type Theme = 'birthday' | 'anniversary' | 'newyear';
-export type Show = { theme?: Theme; voice?: boolean; text: string; color: string; outlines: Point[][]; beats: number[] };
+export type Show = { theme?: Theme; voice?: boolean; text: string; color: string; outlines: Outline[]; beats: number[] };
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
 export type Shell = Shot & { size: number; style?: 0 | 1 | 2 | 3; formation?: 'image' | 'text' | 'willow'; photo?: number };
 export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string };
@@ -52,10 +54,10 @@ export function score(show: Show): Shell[] {
     const base = { at, seed, color: i % 4 === 3 ? palette[5] : show.color };
     // Move preceding trails aside before the next formation rises.
     if (
-      photos.some((t) => time >= t - 1.25 && time < t + 4.8) ||
+      photos.some((t) => time >= t - 1.25 && time < t + 5.6) ||
       (textAt && time >= textAt - 1.25 && time < textAt + 6.8)
     )
-      return { ...base, x: i % 2 ? 0.87 : 0.13, y: 0.57, size: 0.26, style: 0 };
+      return { ...base, x: i % 2 ? 0.87 : 0.13, y: typeof show.outlines[0] === 'string' ? 0.615 : 0.57, size: 0.26, style: 0 };
     // Keep legacy links on the original sequence. New scenes repeat an
     // opening motif in the empty photo slots, always on the snapped beat.
     if (show.theme && (time < 4 || [8.8, 22, 35.2].includes(time))) {
@@ -99,7 +101,7 @@ export function clipRange(show: Show, segment: number | 'text') {
   if (!shell) return;
   return {
     start: shell.at - (segment === 'text' && show.voice ? 2.8 : 1),
-    end: shell.at + (segment === 'text' ? 7.1 : 5.1)
+    end: shell.at + (segment === 'text' ? 7.1 : 5.9)
   };
 }
 

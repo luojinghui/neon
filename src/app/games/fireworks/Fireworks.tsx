@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
-import { TopBar } from '@/components/topbar';
 import { Button, buttonClassName } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { Modal } from '@/components/ui/modal';
@@ -13,9 +12,10 @@ import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Sound } from './sound';
 import { player } from './player';
-import { Colors, Editor, OutlinePreview } from './Editor';
+import { Editor, OutlinePreview } from './Editor';
 import { historyItems, link, publish, read, revoke } from './links';
 import { validGreeting } from '@/lib/fireworksText';
+import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
 import { initial, clipRange, duration, type Show, type LinkRecord, type Shot } from './show';
@@ -24,7 +24,7 @@ import styles from './fireworks.module.css';
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
 type State = { members: string[]; host: string; start: number; now: number };
 const titles = {
-  edit: '制作',
+  edit: '创作',
   show: '分享',
   invite: '邀请对方',
   options: '观赏设置',
@@ -36,8 +36,8 @@ const seconds = (value: number) => Math.floor(value / 60) + ':' + String(Math.fl
 function SoundIcon({ on }: { on: boolean }) {
   return (
     <svg
-      width="16"
-      height="16"
+      width="20"
+      height="20"
       viewBox="2 2 20 20"
       fill="none"
       stroke="currentColor"
@@ -94,11 +94,12 @@ function Stage({ id }: { id: string }) {
   const [soft, setSoft] = useState(true);
   const [fx, setFx] = useState(true),
     [music, setMusic] = useState(true);
-  const [muted, setMuted] = useState(false);
+  const [silenced, setMuted] = useState<boolean>();
+  const muted = silenced ?? (!id && time === null);
+  const recording = useRecording(canvas, engine, audio, time);
   const hasVoice = !!show.voice && !!show.text.trim();
   const soundOn = !muted && (fx || music || hasVoice);
-  const caption = useDedication(show, time, audio, !muted && !paused);
-  const [placed, setPlaced] = useState(false);
+  const caption = useDedication(show, time, audio, !muted && !paused && !recording.capturing && !recording.result);
   const [cursor, setCursor] = useState<[number, number]>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -119,9 +120,13 @@ function Stage({ id }: { id: string }) {
   const finished = time === duration;
   const editable = !id;
   const paired = !offline && !!room?.host && room.members.length === 2;
-  const viewing = !cover && (kind === 'show' || (together && playing));
+  const viewing = !cover && (editable ? time !== null : kind === 'show' || (together && playing));
+  const home = editable && time === null;
+  const playbackSong = asShared || !editable ? undefined : song;
   const [focusWithin, setFocusWithin] = useState(false);
-  const viewer = useViewing(paused || focusWithin);
+  const viewer = useViewing(playing && !paused && !focusWithin && !recording.capturing && !recording.result && !panel);
+  const controls = viewer.visible || finished;
+  const { reveal } = viewer;
   const [shifted, setShifted] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const invite = records.find((x) => x.id === id);
@@ -132,7 +137,10 @@ function Stage({ id }: { id: string }) {
     setPanel(next);
   }
   useEffect(() => {
-    const instance = player(canvas.current!, audio, setTime);
+    const instance = player(canvas.current!, audio, value => {
+      setTime(value);
+      if (value === duration || value === null) reveal();
+    });
     engine.current = instance;
     const localRecords = historyItems();
     setRecords(localRecords);
@@ -153,11 +161,14 @@ function Stage({ id }: { id: string }) {
       cancelled = true;
       instance.dispose();
     };
-  }, [id, audio]);
+  }, [id, audio, reveal]);
 
   useEffect(() => {
     engine.current?.set(cover ? initial : show, soft, cover);
   }, [show, cover, soft]);
+  useEffect(() => {
+    engine.current?.ambience(home && !panel && !muted && fx);
+  }, [home, panel, muted, fx]);
   useEffect(() => {
     audio.settings(!muted && fx, !muted && music);
   }, [audio, muted, fx, music]);
@@ -208,6 +219,7 @@ function Stage({ id }: { id: string }) {
       canvas.current?.focus({ preventScroll: true });
     }
     audio.unlock();
+    reveal();
     setAsShared(shared);
     open(null);
     setPaused(false);
@@ -220,7 +232,6 @@ function Stage({ id }: { id: string }) {
     if (!engine.current || cover || paused || offline || panel || Date.now() - last.current < 175) return;
     audio.unlock();
     last.current = Date.now();
-    setPlaced(true);
     const [wx, wy] = engine.current.toWorld(x, y);
     const point = { x: wx, y: wy, color: show.color };
     if (together) socket.current?.volatile.emit('shot', point);
@@ -255,12 +266,13 @@ function Stage({ id }: { id: string }) {
   function reset() {
     engine.current?.stop();
     setPaused(false);
+    reveal();
   }
   const mute = (
     <Button
       variant="ghost"
-      aria-label={soundOn ? '全部静音' : '开启声音'}
-      title={soundOn ? '全部静音' : '开启声音'}
+      aria-label={soundOn ? '静音' : '开启声音'}
+      title={soundOn ? '静音' : '开启声音'}
       icon={<SoundIcon on={soundOn} />}
       onClick={() => {
         audio.unlock();
@@ -313,17 +325,73 @@ function Stage({ id }: { id: string }) {
     return host ? '对方已加入' : '等待对方开场';
   }
   const title = panel ? titles[panel] : '';
+  const clear = (
+    <Button
+      variant="ghost"
+      aria-label="清屏"
+      title="清屏"
+      icon={<Icon name="expand" size="lg" />}
+      onClick={() => {
+        canvas.current?.focus({ preventScroll: true });
+        viewer.toggle();
+      }}
+    />
+  );
+  const fullscreen = (
+    <Button
+      variant="ghost"
+      aria-label={viewer.fullscreen ? '退出全屏' : '全屏'}
+      icon={<Icon name={viewer.fullscreen ? 'fullscreen-exit' : 'fullscreen'} size="lg" />}
+      onClick={viewer.fullscreen ? viewer.exit : viewer.enter}
+    />
+  );
+  const timeline = (
+    <div
+      className={styles.dock}
+      onFocus={e => setFocusWithin(e.target.matches(':focus-visible'))}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false); }}
+      onPointerDown={reveal}
+    >
+      {!together && (finished ? (
+        <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
+      ) : pause)}
+      <input
+        type="range"
+        aria-label="播放进度"
+        min={0}
+        max={duration}
+        step={0.1}
+        value={Math.max(0, time ?? 0)}
+        disabled={together}
+        onChange={e => {
+          reveal();
+          engine.current?.seek(e.currentTarget.valueAsNumber, playbackSong);
+        }}
+      />
+      <time>{seconds(Math.max(0, time ?? 0))}</time>
+      <Button
+        variant="ghost"
+        title={together ? '录制当前画面' : '从头录制'}
+        icon={<Icon name="video-camera" />}
+        onClick={() => void recording.start(together, !muted && (fx || music), playbackSong)}
+      >录制</Button>
+      {editable && (
+        <Button variant="ghost" aria-label="分享" icon={<Icon name="share" size="lg" />}
+          onClick={() => { reset(); open('show'); }} />
+      )}
+    </div>
+  );
   return (
     <main className={'dark ' + styles.stage}>
       <canvas
         ref={canvas}
         className={styles.sky}
-        tabIndex={cover ? -1 : 0}
+        tabIndex={cover || recording.capturing ? -1 : 0}
         aria-label={
-          viewing ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
+          viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
         }
         onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0 || cover || panel) return;
+          if (!e.isPrimary || e.button !== 0 || cover || panel || recording.capturing) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
           setCursor(undefined);
@@ -334,10 +402,7 @@ function Stage({ id }: { id: string }) {
           const dx = e.clientX - d.x,
             dy = e.clientY - d.y;
           if (!d.moved && Math.hypot(dx, dy) < 6) return;
-          if (!d.moved) {
-            setShifted(true);
-            setPlaced(true);
-          }
+          if (!d.moved) setShifted(true);
           d.moved = true;
           d.x = e.clientX;
           d.y = e.clientY;
@@ -351,7 +416,7 @@ function Stage({ id }: { id: string }) {
           if (!d || e.pointerId !== d.id) return;
           drag.current = null;
           if (d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
-          if (viewing && !finished) {
+          if (!controls || (viewing && !finished)) {
             viewer.toggle();
             return;
           }
@@ -360,7 +425,9 @@ function Stage({ id }: { id: string }) {
         }}
         onBlur={() => setCursor(undefined)}
         onKeyDown={(e) => {
-          if (viewing && !finished) {
+          if (recording.capturing) return;
+          if (e.key === 'Escape' && !controls) { reveal(); return; }
+          if (!controls || (viewing && !finished)) {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               viewer.toggle();
@@ -385,23 +452,39 @@ function Stage({ id }: { id: string }) {
           <Icon name="aim" size="lg" />
         </span>
       )}
-      {editable && (
-        <TopBar
-          middle="花火"
-          backHref="/games?from=fireworks"
-          backLabel="星游"
-          primaryAction={settings}
-          right={
-            <Button
-              variant="ghost"
-              aria-label="分享记录"
-              title="分享记录"
-              icon={<Icon name="history" />}
-              onClick={() => open('history')}
-            />
-          }
-        />
+      {!cover && !recording.capturing && !recording.result && (home || viewing) && (
+        <header className={styles.head} hidden={!controls} onPointerDown={reveal}
+          onFocus={e => setFocusWithin(e.target.matches(':focus-visible'))}
+          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false); }}>
+          {home ? (
+            <Link href="/games?from=fireworks" replace aria-label="返回星游" className={buttonClassName({ variant: 'ghost' })}>
+              <Icon name="left" />
+              <span className={styles.brand}>花火</span>
+            </Link>
+          ) : editable && (
+            <Button aria-label="返回编辑" variant="ghost" icon={<Icon name="left" size="lg" />}
+              onClick={() => { reset(); open('edit'); }} />
+          )}
+          <div className={styles.actions}>
+            {mute}
+            {home ? settings : center}
+            {!editable && fullscreen}
+            {!finished && clear}
+            {editable && !home && (
+              <Button variant="ghost" aria-label="退出预览" icon={<Icon name="close" size="lg" />} onClick={reset} />
+            )}
+          </div>
+        </header>
       )}
+      {recording.capturing && (
+        <div className={styles.capture}>
+          <Button data-pill="" aria-label="结束录制" onClick={recording.stop}>
+            <span className={styles.stopMark} aria-hidden />
+            <time>{seconds(Math.max(0, time ?? 0))}</time>
+          </Button>
+        </div>
+      )}
+      {recording.error && !recording.result && <div className={styles.notice} role="alert">{recording.error}</div>}
       {cover ? (
         <div className={styles.invitation}>
           {failure ? (
@@ -436,66 +519,16 @@ function Stage({ id }: { id: string }) {
       ) : (
         <>
           {time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
-          <div className={styles.bottom}>
+          <div className={styles.bottom} hidden={recording.capturing || !!recording.result}>
             {caption && <p className={styles.hint}>{caption}</p>}
-            {finished && viewing && !placed && <p className={styles.hint}>再点一朵，留给今晚</p>}
-            {editable && time === null && (
-              <>
-                {!placed && <p className={styles.hint}>轻点燃放 · 拖动环视</p>}
-                <div className={styles.composer}>
-                  <Colors value={show.color} change={(color) => setShow({ ...show, color })} />
-                  <div className={styles.launch}>
-                    <Button
-                      size="lg"
-                      icon={<Icon name="caret-right-filled" />}
-                      onClick={() => preview()}
-                      disabled={!validGreeting(show.text)}
-                    >
-                      预览
-                    </Button>
-                    <Button size="lg" variant="primary" icon={<Icon name="heart" />} onClick={() => open('edit')}>
-                      制作
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-            {editable && time !== null && (
-              <div className={styles.composer}>
-                <div className={styles.row}>
-                  {finished ? (
-                    <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
-                  ) : pause}
-                  <progress max={duration} aria-label="播放进度" value={time} />
-                  <small>{seconds(time)}</small>
-                  {mute}
-                  <Button variant="ghost" aria-label="退出预览" title="退出预览" icon={<Icon name="close" />} onClick={reset} />
-                </div>
-                <div className={styles.launch}>
-                  <Button
-                    aria-label="返回编辑"
-                    icon={<Icon name="edit" />}
-                    onClick={() => {
-                      reset();
-                      open('edit');
-                    }}
-                  >
-                    编辑
-                  </Button>
-                  <Button
-                    variant="primary"
-                    aria-label="分享"
-                    icon={<Icon name="share" />}
-                    onClick={() => {
-                      reset();
-                      open('show');
-                    }}
-                  >
-                    分享
-                  </Button>
-                </div>
+            {home && controls && !panel && (
+              <div className={styles.create}>
+                <Button data-pill="" size="lg" variant="primary" icon={<Icon name="edit" />} onClick={() => open('edit')}>
+                  创作
+                </Button>
               </div>
             )}
+            {viewing && <div className={styles.timeline} hidden={!controls}>{timeline}</div>}
             {together && !playing && (
               <>
                 <p role="status" className={styles.hint}>
@@ -525,30 +558,25 @@ function Stage({ id }: { id: string }) {
                 </div>
               </>
             )}
-            {viewing && (viewer.visible || finished) && (
-              <div
-                className={styles.dock}
-                onFocus={(e) => setFocusWithin(e.target.matches(':focus-visible'))}
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
-                }}
-              >
-                {finished ? (
-                  <Button variant="ghost" icon={<Icon name="redo" />} onClick={() => preview(true)}>再看一次</Button>
-                ) : !together && pause}
-                {mute}
-                {center}
-                <Button
-                  variant="ghost"
-                  aria-label={viewer.fullscreen ? '退出全屏' : '全屏'}
-                  icon={<Icon name={viewer.fullscreen ? 'fullscreen-exit' : 'fullscreen'} size="lg" />}
-                  onClick={viewer.fullscreen ? viewer.exit : viewer.enter}
-                />
-              </div>
-            )}
           </div>
         </>
       )}
+      <Modal open={!!recording.result} aria-label="录制完成" width={420} draggable={false} footer={null}
+        onCancel={recording.close} destroyOnHidden>
+        {recording.result && (
+          <div className={styles.stack}>
+            <video src={recording.result.url} className={styles.movie} controls playsInline preload="metadata" />
+            <div className={styles.row}>
+              <Button block data-pill="" size="lg" variant="primary" icon={<Icon name="download" />} onClick={recording.save}>保存</Button>
+              {recording.canShare && (
+                <Button block data-pill="" size="lg" icon={<Icon name="share" />} loading={recording.sharing}
+                  onClick={recording.share}>系统分享</Button>
+              )}
+            </div>
+            {recording.error && <p role="alert">{recording.error}</p>}
+          </div>
+        )}
+      </Modal>
       <Modal
         draggable={false}
         styles={{
@@ -569,6 +597,11 @@ function Stage({ id }: { id: string }) {
           audio={audio}
           song={song}
           setSong={setSong}
+          settings={{
+            fx, music, soft, setSoft,
+            setFx: v => { audio.unlock(); setMuted(false); setFx(v); },
+            setMusic: v => { audio.unlock(); setMuted(false); setMusic(v); }
+          }}
           preview={preview}
           share={() => open('show')}
         />
@@ -614,6 +647,10 @@ function Stage({ id }: { id: string }) {
                 <Switch aria-label="减少闪烁" checked={soft} onChange={setSoft} />
               </div>
               {shifted && <div className={styles.between}>视角回正{center}</div>}
+              <div className={styles.between}>
+                <Button variant="ghost" icon={<Icon name="history" />} onClick={() => open('history')}>分享记录</Button>
+                {fullscreen}
+              </div>
             </>
           )}
           {panel === 'show' && (
@@ -633,11 +670,10 @@ function Stage({ id }: { id: string }) {
                 <Switch aria-label="双人同步观看" checked={sync} disabled={busy} onChange={setSync} />
               </div>
               <small>
-                {sync ? '仅限两人，对方加入后由你开始。' : '对方可随时观看。'}
-                链接 30 天内有效，持有者可查看祝福。
-                {show.outlines.length > 0 && '仅分享轮廓，照片中的人仍可能被认出。'}
+                {sync && '限两人，由你开场。'}链接 30 天内有效。
+                {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
-                {hasVoice && '含系统语音旁白。'}
+
               </small>
               <div className={styles.row}>
                 <Button

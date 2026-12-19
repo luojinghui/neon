@@ -79,7 +79,20 @@ test('rejects malformed snapshots and does not persist source files', async (t) 
   assert.equal(await store.read('../unknown'), null);
 });
 
-test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
+test('packed portraits validate the format, particle count and snapshot shape', async (t) => {
+  const { store } = await fixture(t);
+  const scene = { color: show.color, text: show.text, beats: [], outlines: ['p1:AA+/', show.outline] };
+  const { id } = await store.create({ kind: 'show', show: scene });
+  assert.deepEqual((await store.read(id)).show, scene);
+  for (const value of ['p1:', 'p2:AAAA', 'p1:AAA', 'p1:aA==', 'p1:b aa', 'p1:@@@/', 'p1:' + 'AAAA'.repeat(24577)]) {
+    await assert.rejects(store.create({ kind: 'room', show: { ...scene, outlines: [value] } }));
+  }
+  for (const extra of [{ photo: 'file' }, { outline: [] }, { outlines: Array(4).fill('p1:AAAA') }]) {
+    await assert.rejects(store.create({ kind: 'show', show: { ...scene, ...extra } }));
+  }
+});
+
+async function startService(t) {
   const { store } = await fixture(t);
   const app = express();
   const server = http.createServer(app),
@@ -95,6 +108,35 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   const root = origin + '/api/fireworks/';
+  return { origin, root, store, clients };
+}
+
+test('three full particle clouds fit in both kinds of links, oversized requests are refused', async (t) => {
+  const { root } = await startService(t);
+  const scene = {
+    text: '烟花',
+    color: show.color,
+    outlines: ['Aa+/', '0123', 'Zz98'].map((group) => 'p1:' + group.repeat(24576)),
+    beats: Array.from({ length: 300 }, (_, i) => i / 5)
+  };
+  const post = (kind, payload) =>
+    fetch(root, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, show: payload })
+    });
+  for (const kind of ['room', 'show']) {
+    const res = await post(kind, scene);
+    assert.equal(res.status, 201);
+    const { id, expires } = await res.json();
+    assert.deepEqual(await (await fetch(root + id)).json(), { kind, show: scene, expires });
+  }
+  assert.equal((await post('show', { ...scene, outlines: ['p1:AAA'] })).status, 400);
+  assert.equal((await post('room', { ...scene, outlines: ['p1:' + 'AAAA'.repeat(80000)] })).status, 413);
+});
+
+test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
+  const { root, origin, store, clients } = await startService(t);
   const gallery = {
     text: '🎂',
     color: show.color,

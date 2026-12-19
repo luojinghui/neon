@@ -1,6 +1,8 @@
 import { glow, landscape, night, random, shore, surface } from './landscape';
 import { formations, drawFormation, outlineStars } from './formations';
-import { duration, palette, score, type Point, type Show, type Shot, type Shell } from './show';
+import { createPortraitPainter } from './particles';
+import { decodeParticles } from './particlesCodec';
+import { duration, palette, score, type Outline, type Show, type Shot, type Shell } from './show';
 
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -19,8 +21,10 @@ function spark(color: string) {
   return c.canvas;
 }
 
+const previews = new WeakMap<HTMLCanvasElement, ReturnType<typeof createPortraitPainter>>();
+
 // Use the same spacing, motion and sprites as a paused phone-size show.
-export function paintOutline(canvas: HTMLCanvasElement, points: Point[], color: string): void {
+export function paintOutline(canvas: HTMLCanvasElement, points: Outline, color: string): void {
   if (canvas.width !== 640 || canvas.height !== 640) canvas.width = canvas.height = 640;
   const c = canvas.getContext('2d')!;
   c.save();
@@ -29,7 +33,16 @@ export function paintOutline(canvas: HTMLCanvasElement, points: Point[], color: 
   c.fillRect(0, 0, 320, 320);
   c.globalCompositeOperation = 'lighter';
   c.translate(160, 160);
-  drawFormation(c, outlineStars(points, 272), 1.8, 368, false, spark(rgb(color)), spark(golden), spark, true);
+  if (typeof points === 'string') {
+    let paint = previews.get(canvas);
+    if (!paint) {
+      paint = createPortraitPainter();
+      previews.set(canvas, paint);
+    }
+    paint(c, decodeParticles(points), 2, 312, color);
+  } else {
+    drawFormation(c, outlineStars(points, 272), 1.8, 368, false, spark(rgb(color)), spark(golden), spark, true);
+  }
   c.restore();
 }
 
@@ -192,7 +205,10 @@ export function createScene(canvas: HTMLCanvasElement) {
   const c = canvas.getContext('2d', { alpha: false })!;
   let w = 0,
     h = 0,
-    scale = 1;
+    scale = 1,
+    scaleY = 1;
+  let recording = false;
+  let paintPortrait: ReturnType<typeof createPortraitPainter> | undefined;
   let scenery: ReturnType<typeof landscape>, sky: CanvasRenderingContext2D;
   let targetX = 0,
     targetY = 0,
@@ -236,6 +252,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
   const free: Shell[] = [];
   function resize() {
+    if (recording) return;
     const width = Math.max(1, canvas.clientWidth);
     const height = Math.max(1, canvas.clientHeight);
     const ratio = Math.min(devicePixelRatio, 2, 1800 / Math.max(width, height));
@@ -245,22 +262,27 @@ export function createScene(canvas: HTMLCanvasElement) {
     w = width;
     h = height;
     scale = ratio;
-    canvas.width = Math.ceil(w * scale);
-    canvas.height = Math.ceil(h * scale);
-    c.setTransform(scale, 0, 0, scale, 0, 0);
+    // Video encoders commonly require even dimensions. Use the actual
+    // scale on each axis to avoid a second resampling of the fine sparks.
+    canvas.width = Math.max(2, 2 * Math.round(w * scale / 2));
+    canvas.height = Math.max(2, 2 * Math.round(h * scale / 2));
+    const scaleX = canvas.width / w;
+    scaleY = canvas.height / h;
+    c.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     scenery = landscape(w, h, scale);
     sky = surface(canvas.width, canvas.height);
-    sky.scale(scale, scale);
+    sky.scale(scaleX, scaleY);
     if (current) patterns = formations(current, w, h);
   }
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
-  const ambient = [
-    [0.32, 0.345, 1.06, 0],
-    [0.677, 0.395, 0.85, 0.56],
-    [0.484, 0.51, 0.51, 1.49],
-    [0.74, 0.314, 0.87, 2.55],
+  const ambientPeriod = 8.55;
+  const ambient: Shell[] = [
+    [0.345, 0.292, 1.08, 0],
+    [0.686, 0.394, 0.78, 0.2],
+    [0.221, 0.475, 0.47, 0.36],
+    [0.74, 0.314, 0.87, 2.2],
     [0.38, 0.395, 1.03, 3.12],
     [0.18, 0.493, 0.46, 4.03],
     [0.538, 0.292, 1.1, 5.44],
@@ -272,7 +294,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     size,
     at,
     seed: (i + 1) * 0.137,
-    color: [palette[0], palette[1], palette[5], palette[2]][i % 4]
+    style: ([1, 3, 2] as const)[i],
+    color: [palette[0], palette[2], palette[5], palette[1]][i % 4]
   }));
   function render(show: Show, time: number | null, clock: number, soft: boolean, paused = false) {
     // Reuse the paused or covered frame until the camera or content changes.
@@ -292,6 +315,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     const ease = paused ? 1 : 1 - Math.exp(-18 * (clock - last));
     viewX += (targetX - viewX) * ease;
     viewY += (targetY - viewY) * ease;
+    if (Math.abs(viewX - targetX) * canvas.width < 0.01) viewX = targetX;
+    if (Math.abs(viewY - targetY) * canvas.height < 0.01) viewY = targetY;
     const offsetX = w * viewX,
       offsetY = h * viewY;
     last = paused ? 0 : clock;
@@ -310,33 +335,30 @@ export function createScene(canvas: HTMLCanvasElement) {
     };
     const resting = time === null || time > duration + 1.95;
     // A new ambient ascent starts at the waterline only after the finale has faded.
-    const idleTime = time === null ? clock % 8.55 : ((time - duration - 1.95) % 8.55) - 0.9;
+    const idleTime = time === null ? clock % ambientPeriod : ((time - duration - 1.95) % ambientPeriod) - 0.9;
     if (resting) {
       const t = idleTime;
       ambient.forEach((shell) => {
         draw(shell, t);
-        if (time === null || time > duration + 1.95 + 8.55) draw(shell, t < 4 ? t + 8.55 : t - 8.55);
+        if (time === null || time > duration + 1.95 + ambientPeriod) draw(shell, t < 4 ? t + ambientPeriod : t - ambientPeriod);
       });
     } else {
       track.forEach((s) => draw(s, time));
       for (const s of track) {
         if (!s.formation || s.formation === 'willow') continue;
+        const age = time - s.at;
+        if (age < 0 || age > 7.3) continue;
+        const stars = s.formation === 'text' ? patterns.text : patterns.images[s.photo ?? 0];
         sky.save();
         sky.translate(w * s.x, h * s.y);
-        sky.strokeStyle = s.color;
-        sky.lineWidth = 0.72;
-        drawFormation(
-          sky,
-          s.formation === 'text' ? patterns.text : patterns.images[s.photo ?? 0],
-          time - s.at,
-          Math.min(w, h),
-          s.formation === 'text',
-          particle(s.color),
-          gold,
-          pigment,
-          soft,
-          detail
-        );
+        if (Array.isArray(stars)) {
+          sky.strokeStyle = s.color;
+          sky.lineWidth = 0.72;
+          drawFormation(sky, stars, age, Math.min(w, h), s.formation === 'text', particle(s.color), gold, pigment, soft, detail);
+        } else {
+          paintPortrait ??= createPortraitPainter();
+          paintPortrait(sky, stars, age, patterns.portraitWidth, s.color);
+        }
         sky.restore();
       }
     }
@@ -386,9 +408,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       c.drawImage(
         sky.canvas,
         0,
-        (line - (i * line) / (h - line)) * scale,
+        (line - (i * line) / (h - line)) * scaleY,
         sky.canvas.width,
-        4 * scale,
+        4 * scaleY,
         shift,
         line + i,
         w,
@@ -400,6 +422,14 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
   return {
     render,
+    ambient,
+    ambientPeriod,
+    setRecording(active: boolean, live = false) {
+      // Pin the source throughout capture, including browser-chrome changes.
+      recording = active;
+      if (active && !live) free.length = 0;
+      if (!active) resize();
+    },
     pan(dx: number, dy: number) {
       targetX = Math.max(-0.055, Math.min(0.055, targetX + dx * 0.46));
       targetY = Math.max(-0.055, Math.min(0.055, targetY + dy * 0.46));

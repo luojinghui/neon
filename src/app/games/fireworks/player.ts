@@ -73,10 +73,39 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     resume(offset);
     progress(offset);
   }
+  function toggle() {
+      if (start === null) return;
+      if (frozen === null) {
+        frozen = clock();
+        window.clearInterval(timer);
+        audio.track();
+      } else {
+        // Rebase the scene clock too, keeping water and free shots in sync.
+        epoch += clock() - frozen;
+        last = -1;
+        const offset = frozen - start;
+        frozen = null;
+        resume(offset);
+      }
+  }
+
+  let ambientOn = false;
+  function ambientSound(now: number, previous: number) {
+    if (!ambientOn || !audio.context || document.hidden || start !== null || curtain !== null ||
+        covered || now - previous > 0.2) return;
+    const period = scene.ambientPeriod;
+    for (const s of scene.ambient) {
+      // First launch of each cycle belongs to the preceding cycle's tail.
+      const bloom = s.at + Math.ceil((previous - s.at) / period) * period;
+      if (previous < bloom - 0.9 && bloom - 0.9 <= now) void audio.effect(true, s);
+      if (previous < bloom && bloom <= now) void audio.effect(false, s);
+    }
+  }
   function tick() {
     frame = requestAnimationFrame(tick);
     const wall = clock();
     if (wall - last < (frozen !== null || covered ? 0.12 : 1 / 60 - 0.002)) return;
+    ambientSound(wall, last);
     last = wall;
     const now = frozen ?? wall;
     const time = start === null ? null : now - start;
@@ -125,20 +154,38 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       covered = cover;
       soft = reduce;
     },
-    toggle() {
-      if (start === null) return;
-      if (frozen === null) {
-        frozen = clock();
-        window.clearInterval(timer);
-        audio.track();
-      } else {
-        // Rebase the scene clock too, keeping water and free shots in sync.
-        epoch += clock() - frozen;
-        last = -1;
-        const offset = frozen - start;
-        frozen = null;
-        resume(offset);
+    toggle,
+    seek(offset: number, song?: AudioBuffer) {
+      const paused = frozen !== null;
+      play(Math.min(offset, duration - 0.01), song);
+      if (paused) toggle();
+    },
+    // A solo capture starts at the opening and returns to the old playhead.
+    // A live room must never rewind, pause or desynchronise either viewer.
+    capture(live: boolean, song?: AudioBuffer) {
+      const offset = start === null ? null : Math.max(0, (frozen ?? clock()) - start);
+      const segment = clip;
+      const paused = frozen !== null;
+      scene.setRecording(true, live);
+      if (!live) {
+        play(0, song);
+        scene.render(show, 0, clock(), soft);
       }
+      return () => {
+        scene.setRecording(false);
+        if (live) return false;
+        if (offset === null) {
+          stop();
+          progress(duration);
+          return false;
+        }
+        play(offset, song, segment);
+        toggle();
+        return !paused;
+      };
+    },
+    ambience(enabled: boolean) {
+      ambientOn = enabled;
     },
     fire(shot: Shot, age = 0) {
       const at = clock() + 0.9 - age;

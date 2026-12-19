@@ -1,5 +1,6 @@
 import { random } from './landscape';
 import { lettering } from './media';
+import { decodeParticles } from './particlesCodec';
 import type { Point, Show } from './show';
 
 type Ember = {
@@ -62,7 +63,11 @@ export function formations(show: Show, w: number, h: number) {
       true,
       letters.colors
     ),
-    images: show.outlines.map((points) => outlineStars(points, outlineWidth))
+    // Old links still carry simple two-dimensional contours.
+    images: show.outlines.map((points) =>
+      typeof points === 'string' ? decodeParticles(points) : outlineStars(points, outlineWidth)
+    ),
+    portraitWidth: Math.min(w * 0.975, h * 0.535)
   };
 }
 

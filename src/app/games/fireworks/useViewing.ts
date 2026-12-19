@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 type ScreenDocument = Document & {
   webkitFullscreenElement?: Element;
   webkitExitFullscreen?: () => void;
 };
 
-export function useViewing(paused: boolean) {
+export function useViewing(autoHide: boolean) {
   const [fullscreen, setFullscreen] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const [activity, setActivity] = useState(0);
   useEffect(() => {
     const doc = document as ScreenDocument;
     const sync = () => setFullscreen(!!(doc.fullscreenElement || doc.webkitFullscreenElement));
@@ -20,15 +21,15 @@ export function useViewing(paused: boolean) {
     };
   }, []);
   useEffect(() => {
-    if (!visible || paused) return;
-    const timer = window.setTimeout(() => setVisible(false), 2800);
+    if (!visible || !autoHide) return;
+    const timer = window.setTimeout(() => setVisible(false), 4200);
     return () => clearTimeout(timer);
-  }, [visible, paused]);
+  }, [visible, autoHide, activity]);
 
   // Fullscreen must start in the click handler. Embedded browsers may only
   // allow a viewport-sized stage, so playback never waits for this request.
   function enter() {
-    setVisible(false);
+    reveal();
     if (fullscreen) return;
     const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     try {
@@ -43,5 +44,9 @@ export function useViewing(paused: boolean) {
     if (doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
     else doc.webkitExitFullscreen?.();
   }
-  return { fullscreen, enter, exit, visible: visible || paused, toggle: () => setVisible((v) => !v) };
+  const reveal = useCallback(() => {
+    setVisible(true);
+    setActivity(v => v + 1);
+  }, []);
+  return { fullscreen, enter, exit, visible, reveal, toggle: () => setVisible(v => !v) };
 }

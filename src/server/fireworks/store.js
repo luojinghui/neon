@@ -11,6 +11,11 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const unit = z.number().min(0).max(1);
 const shot = z.strictObject({ x: unit, y: unit, color });
 const outline = z.array(z.tuple([unit, unit])).max(1400);
+// p1 encodes one 24-bit particle as four unpadded base64 characters.
+const particles = z.string().refine((value) => {
+  const count = (value.length - 3) / 4;
+  return Number.isInteger(count) && count >= 1 && count <= 24576 && /^p1:[A-Za-z0-9+/]+$/.test(value);
+});
 const creation = z.strictObject({
   kind: z.enum(['show', 'room']),
   show: z
@@ -21,7 +26,7 @@ const creation = z.strictObject({
       voice: z.boolean().optional(),
       // Accept existing single-image clients during rollout, never both formats.
       outline: outline.optional(),
-      outlines: z.array(outline.min(1)).max(3).optional(),
+      outlines: z.array(z.union([particles, outline.min(1)])).max(3).optional(),
       beats: z
         .array(z.number().min(0).lt(60))
         .max(300)

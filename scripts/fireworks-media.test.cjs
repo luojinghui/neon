@@ -103,3 +103,55 @@ test('right-only and phase-inverted stereo preserve transients and repeat to the
   assert.deepEqual(detect(signal, signal.map((x) => -x)), beats);
   assert.deepEqual(detect(silent, silent), []);
 });
+
+test('recording retries unsupported MP4 at startup and stops only the canvas and cloned mix tracks', async () => {
+  const attempts = [];
+  const track = () => ({ stopped: false, stop() { this.stopped = true; } });
+  const original = track(), clone = track(), video = track();
+  original.clone = () => clone;
+  class Canvas {
+    captureStream(fps) {
+      assert.equal(fps, 30);
+      return {
+        getVideoTracks: () => [video],
+        addTrack: (added) => assert.equal(added, clone)
+      };
+    }
+  }
+  class Encoder {
+    static isTypeSupported(type) {
+      return type === 'video/mp4' || type === 'video/webm';
+    }
+    constructor(_stream, { mimeType }) {
+      this.mimeType = mimeType;
+      attempts.push(mimeType);
+    }
+    start() {
+      this.state = 'recording';
+      if (this.mimeType === 'video/mp4') queueMicrotask(() => this.onerror());
+    }
+    stop() {
+      this.state = 'inactive';
+      if (this.mimeType === 'video/webm') {
+        this.ondataavailable({ data: new Blob(['frames'], { type: this.mimeType }) });
+        this.onstop();
+      }
+    }
+  }
+  const { SkyRecorder } = load('recording', {}, {
+    window: { HTMLCanvasElement: Canvas, MediaRecorder: Encoder, File, clearTimeout, setTimeout },
+    MediaRecorder: Encoder, Blob, File, performance
+  });
+  const recorder = new SkyRecorder(new Canvas(), { getAudioTracks: () => [original] });
+  const pending = recorder.start();
+  assert.throws(() => recorder.start(), /结束录制/);
+  await Promise.resolve();
+  recorder.stop();
+  recorder.stop();
+  const result = await pending;
+  assert.deepEqual(attempts, ['video/mp4', 'video/webm']);
+  assert.equal(result.withAudio, true);
+  assert.equal(result.file.type, 'video/webm');
+  assert.equal(await result.file.text(), 'frames');
+  assert.ok(video.stopped && clone.stopped && !original.stopped);
+});

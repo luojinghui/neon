@@ -15,7 +15,7 @@ export function thumbnail(
     w: 'naturalWidth' in image ? image.naturalWidth : image.width,
     h: 'naturalHeight' in image ? image.naturalHeight : image.height
   };
-  const scale = 240 / Math.max(region.w, region.h);
+  const scale = 480 / Math.max(region.w, region.h);
   const w = Math.max(1, Math.round(region.w * scale)),
     h = Math.max(1, Math.round(region.h * scale));
   const ctx = surface(w, h);
