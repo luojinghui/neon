@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
+import { TopBar, TopBarBack } from '@/components/topbar';
 import { Button, buttonClassName } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { Modal } from '@/components/ui/modal';
@@ -36,8 +37,8 @@ const seconds = (value: number) => Math.floor(value / 60) + ':' + String(Math.fl
 function SoundIcon({ on }: { on: boolean }) {
   return (
     <svg
-      width="20"
-      height="20"
+      width="16"
+      height="16"
       viewBox="2 2 20 20"
       fill="none"
       stroke="currentColor"
@@ -348,7 +349,6 @@ function Stage({ id }: { id: string }) {
   }
   const mute = (
     <Button
-      variant="ghost"
       aria-label={soundOn ? '静音' : '开启声音'}
       title={soundOn ? '静音' : '开启声音'}
       icon={<SoundIcon on={soundOn} />}
@@ -364,7 +364,7 @@ function Stage({ id }: { id: string }) {
   );
   const settings = (
     <Button
-      variant="ghost"
+      key="settings"
       title="观赏设置"
       aria-label="观赏设置"
       icon={<Icon name="setting" />}
@@ -373,10 +373,10 @@ function Stage({ id }: { id: string }) {
   );
   const center = shifted && (
     <Button
-      variant="ghost"
+      key="center"
       title="视角回正"
       aria-label="视角回正"
-      icon={<Icon name="aim" size="lg" />}
+      icon={<Icon name="aim" />}
       onClick={() => {
         engine.current?.center();
         setShifted(false);
@@ -405,10 +405,10 @@ function Stage({ id }: { id: string }) {
   const title = panel ? titles[panel] : '';
   const clear = (
     <Button
-      variant="ghost"
+      key="clear"
       aria-label="清屏"
       title="清屏"
-      icon={<Icon name="expand" size="lg" />}
+      icon={<Icon name="expand" />}
       onClick={() => {
         canvas.current?.focus({ preventScroll: true });
         viewer.toggle();
@@ -417,9 +417,9 @@ function Stage({ id }: { id: string }) {
   );
   const fullscreen = (
     <Button
-      variant="ghost"
+      title={viewer.fullscreen ? '退出全屏' : '全屏'}
       aria-label={viewer.fullscreen ? '退出全屏' : '全屏'}
-      icon={<Icon name={viewer.fullscreen ? 'fullscreen-exit' : 'fullscreen'} size="lg" />}
+      icon={<Icon name={viewer.fullscreen ? 'fullscreen-exit' : 'fullscreen'} />}
       onClick={viewer.fullscreen ? viewer.exit : viewer.enter}
     />
   );
@@ -548,44 +548,32 @@ function Stage({ id }: { id: string }) {
           <Icon name="aim" size="lg" />
         </span>
       )}
-      {!cover && !recording.capturing && !recording.result && (home || viewing) && (
-        <header
-          className={styles.head}
-          hidden={!controls || editing}
+      {!cover && !editing && controls && !recording.capturing && !recording.result && (home || viewing) && (
+        <div
           onPointerDown={reveal}
           onFocus={(e) => setFocusWithin(e.target.matches(':focus-visible'))}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
           }}
         >
-          {home ? (
-            <Link href="/games?from=fireworks" replace aria-label="返回星游" className={buttonClassName({ variant: 'ghost' })}>
-              <Icon name="left" />
-              <span className={styles.brand}>花火</span>
-            </Link>
-          ) : (
-            editable && (
-              <Button
-                aria-label="返回编辑"
-                variant="ghost"
-                icon={<Icon name="left" size="lg" />}
-                onClick={() => {
-                  reset();
-                  open('edit');
-                }}
-              />
-            )
-          )}
-          <div className={styles.actions}>
-            {mute}
-            {home ? settings : center}
-            {!editable && fullscreen}
-            {!finished && clear}
-            {editable && !home && (
-              <Button variant="ghost" aria-label="退出预览" icon={<Icon name="close" size="lg" />} onClick={reset} />
-            )}
-          </div>
-        </header>
+          <TopBar
+            middle="烟花"
+            backHref="/games?from=fireworks"
+            backLabel="星游"
+            leading={home ? undefined : editable ? (
+              <TopBarBack label="编辑" onBack={() => { reset(); open('edit'); }} />
+            ) : fullscreen}
+            primaryAction={mute}
+            inlineIcons
+            right={[
+              !finished && clear,
+              home ? settings : center,
+              editable && !home && (
+                <Button key="exit" aria-label="退出预览" title="退出预览" icon={<Icon name="close" />} onClick={reset} />
+              )
+            ]}
+          />
+        </div>
       )}
       {recording.capturing && (
         <div className={styles.capture}>
@@ -611,7 +599,7 @@ function Stage({ id }: { id: string }) {
             <p role="status">准备中…</p>
           ) : (
             <div className={styles.card}>
-              <h1 className="text-heading font-medium">{kind === 'show' ? '为你，放一场花火' : '一起看花火'}</h1>
+              <h1 className="text-heading font-medium">{kind === 'show' ? '为你，放一场烟花' : '一起看烟花'}</h1>
               <div className={styles.row}>
                 <Button
                   size="lg"

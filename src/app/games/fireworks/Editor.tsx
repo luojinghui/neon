@@ -722,7 +722,7 @@ export function Editor({
       className={page === 'main' ? styles.composer : styles.stack}
       tabIndex={-1}
       role="group"
-      aria-label={page === 'main' ? '花火编排' : pages[page]}
+      aria-label={page === 'main' ? '烟花编排' : pages[page]}
     >
       {page === 'main' && (
         <>
@@ -928,7 +928,7 @@ export function Editor({
         <>
           <Tabs
             data-mode="dark"
-            aria-label="花火主题"
+            aria-label="烟花主题"
             size="lg"
             block
             items={themes}

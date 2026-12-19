@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button, buttonClassName } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 type TopBarProps = {
   /**
@@ -18,6 +18,8 @@ type TopBarProps = {
   primaryAction?: ReactNode;
   /** 右侧区域：按钮/开关/业务操作区 */
   right?: ReactNode;
+  /** 右侧仅有标准尺寸的单图标按钮时，可按实际宽度展开。每个按钮作为 right 中的独立子项传入。 */
+  inlineIcons?: boolean;
   /** 返回按钮的明确去向，不依赖浏览器历史栈 */
   backHref?: string;
   /** 返回目的地名称 */
@@ -48,7 +50,8 @@ export function TopBarBack({ href = '/', label = '首页', className, onBack, di
 
 // Measure the space left by the title, independently of which actions are visible.
 // A shortcut can render multiple links, so pages explicitly nominate one action.
-export function TopBarActions({ primaryAction, right }: Pick<TopBarProps, 'primaryAction' | 'right'>) {
+export function TopBarActions({ primaryAction, right, inlineIcons }: Pick<TopBarProps, 'primaryAction' | 'right' | 'inlineIcons'>) {
+  const iconCount = inlineIcons ? Children.toArray(right).length + Number(!!primaryAction) : 0;
   const controls = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -58,10 +61,12 @@ export function TopBarActions({ primaryAction, right }: Pick<TopBarProps, 'prima
     const node = controls.current!;
     const mobile = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 640px)');
     const measure = () => {
-      // Two UIKit icons, their gap and clearance from the title.
-      const pairWidth = 5.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-      setLayout(!mobile.matches ? 'full' : node.clientWidth >= pairWidth ? 'pair' : 'more');
-      if (!mobile.matches) setOpen(false);
+      // A regular icon button is 2.25rem. Reserve the .5rem gap before
+      // each, including clearance from the title for the innermost icon.
+      const slot = 2.75 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const full = !mobile.matches || (iconCount > 0 && node.clientWidth >= iconCount * slot);
+      setLayout(full ? 'full' : node.clientWidth >= slot * 2 ? 'pair' : 'more');
+      if (full) setOpen(false);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -71,7 +76,7 @@ export function TopBarActions({ primaryAction, right }: Pick<TopBarProps, 'prima
       observer.disconnect();
       mobile.removeEventListener('change', measure);
     };
-  }, []);
+  }, [iconCount]);
 
   const foldPrimary = layout === 'more' && !!right;
   return (
@@ -114,7 +119,7 @@ export function TopBarActions({ primaryAction, right }: Pick<TopBarProps, 'prima
   );
 }
 
-export function TopBar({ middle, primaryAction, right, backHref = '/', backLabel = '首页', leading, position = 'fixed', className }: TopBarProps) {
+export function TopBar({ middle, primaryAction, right, inlineIcons, backHref = '/', backLabel = '首页', leading, position = 'fixed', className }: TopBarProps) {
   const middleNode = typeof middle === 'string' ? <span className="truncate text-base font-semibold">{middle}</span> : middle ?? <span className="text-base font-semibold">标题</span>;
 
   return (
@@ -127,7 +132,7 @@ export function TopBar({ middle, primaryAction, right, backHref = '/', backLabel
 
           <div className="app-topbar-title text-foreground">{middleNode}</div>
 
-          <TopBarActions primaryAction={primaryAction} right={right} />
+          <TopBarActions primaryAction={primaryAction} right={right} inlineIcons={inlineIcons} />
         </div>
       </div>
     </header>

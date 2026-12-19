@@ -1,4 +1,4 @@
-# 花火音效来源
+# 烟花音效来源
 
 以下 Wikimedia Commons 录音的文件页均标为 Public domain（公有领域），核对日期为 2026-12-12。
 

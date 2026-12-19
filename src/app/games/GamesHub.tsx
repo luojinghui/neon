@@ -76,7 +76,7 @@ export function GamesHub() {
                   </svg>
                 </div>
                 <div className={styles.cardBody}>
-                  <h2 id="title-fireworks" className={styles.cardTitle}>花火</h2>
+                  <h2 id="title-fireworks" className={styles.cardTitle}>烟花</h2>
                   <div className={styles.details}><p className={styles.cardTagline}>点亮夜空，把祝福送给你</p>
                     <span className={styles.cardBadge}>电子烟花</span>
                   </div>

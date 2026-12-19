@@ -23,29 +23,11 @@
   outline: 2px solid hsl(var(--ring));
   outline-offset: -3px;
 }
-.head {
-  position: absolute;
-  inset: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: max(1rem, env(safe-area-inset-top)) max(var(--app-page-gutter), env(safe-area-inset-right)) 2rem
-    max(var(--app-page-gutter), env(safe-area-inset-left));
-  background: linear-gradient(hsl(var(--shadow-color) / .28), transparent);
-  pointer-events: none;
-}
-.head button, .head a { pointer-events: auto; }
 .actions {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: .25rem;
-}
-.brand {
-  font-size: var(--font-size-heading);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: .21em;
-  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
 }
 .target,.count {
   position: absolute;
@@ -194,7 +176,6 @@
 .editor { overflow: clip; }
 .editor :global(.ui-modal-body) { scroll-padding-block: .5rem 4.5rem; }
 @media (max-width: 640px) {
-  .head { padding-inline: .65rem; }
   .dock { gap: .18rem; padding: .38rem; }
   .editor input[type='text'], .editor input:not([type]) { font-size: var(--font-size-body-lg); }
 }

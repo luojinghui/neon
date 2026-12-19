@@ -20,6 +20,16 @@ function btn(p, name) {
 function click(p, name) {
   return btn(p, name).click();
 }
+const topBar = (p) => p.locator('header.app-topbar');
+async function clickAction(p, name) {
+  const bar = topBar(p);
+  const direct = btn(bar, name);
+  await direct.or(btn(bar, '更多')).first().waitFor();
+  if (await direct.isVisible()) return direct.click();
+  // The extra pan reset action can push controls into a portal on narrow screens.
+  await click(bar, '更多');
+  await click(p, name);
+}
 const tab = (p, name) => p.getByRole('tab', { name, exact: true });
 const order = (p) => p.getByRole('list', { name: '出场顺序' });
 async function setDuration(p, seconds) {
@@ -28,7 +38,7 @@ async function setDuration(p, seconds) {
   assert.equal(await choice.getAttribute('aria-selected'), 'true');
 }
 async function returnToOrder(p) {
-  const main = p.getByRole('group', { name: '花火编排', exact: true });
+  const main = p.getByRole('group', { name: '烟花编排', exact: true });
   await main.or(btn(p, '完成')).first().waitFor();
   if (!(await main.isVisible())) await click(p, '完成');
   await main.waitFor();
@@ -81,6 +91,17 @@ function pulseTrack() {
     });
     await load(p, origin);
     await p.waitForTimeout(120);
+    assert.equal(await p.title(), '烟花 · 星游');
+    const bar = topBar(p);
+    const title = bar.locator('.app-topbar-title');
+    assert.equal(await title.innerText(), '烟花');
+    const actions = bar.locator('.app-topbar-controls');
+    for (const name of ['开启声音', '观赏设置', '清屏']) await btn(actions, name).waitFor();
+    assert.ok(await title.evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      return Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2 &&
+        box.right <= document.querySelector('.app-topbar-controls button').getBoundingClientRect().left;
+    }), 'The shared TopBar title stays centered and clear of actions');
     await shot(p, 'mobile');
     await p.mouse.move(125, 215);
     await p.mouse.down();
@@ -89,27 +110,29 @@ function pulseTrack() {
     await p.waitForTimeout(350);
     assert.equal(await p.evaluate(() => window.soundStarts), 0);
     await shot(p, 'moved');
-    await click(p, '观赏设置');
+    await clickAction(p, '观赏设置');
     assert.equal(await p.getByRole('switch', { name: '减少闪烁' }).isChecked(), true);
     assert.equal(await p.getByText('静态观赏').count(), 0);
     await click(p, '视角回正');
     await p.keyboard.press('Escape');
     await p.waitForTimeout(420);
-    assert.equal(await p.getByRole('link', { name: '返回星游' }).getAttribute('href'), '/games?from=fireworks');
+    assert.equal(await bar.getByRole('link', { name: '返回星游' }).getAttribute('href'), '/games?from=fireworks');
     assert.equal(await btn(p, '预览').count(), 0);
     assert.equal(await btn(p, '玫瑰粉').count(), 0);
-    await click(p, '清屏');
+    await clickAction(p, '清屏');
     await btn(p, '创作').waitFor({ state: 'hidden' });
+    await bar.waitFor({ state: 'hidden' });
     await sky(p).tap();
     await btn(p, '创作').waitFor();
-    await click(p, '开启声音');
+    await clickAction(p, '开启声音');
     await sky(p).tap({ position: { x: 110, y: 150 } });
     await p.waitForFunction(() => window.soundStarts > 0);
     await click(p, '创作');
     await click(p, '预览');
-    await click(p, '退出预览');
+    await btn(bar, '返回编辑').waitFor();
+    await clickAction(p, '退出预览');
     await click(p, '创作');
-    const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByRole('group', { name: '花火编排', exact: true }) });
+    const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByRole('group', { name: '烟花编排', exact: true }) });
     assert.equal(
       await sheet.evaluate((e) => {
         e.scrollTop = 100;
@@ -375,11 +398,13 @@ function pulseTrack() {
       };
     });
     await load(q, url);
+    await q.getByRole('heading', { name: '为你，放一场烟花', exact: true }).waitFor();
     assert.deepEqual(await q.evaluate(() => window.playedEffects), []);
     await shot(q, 'cover');
     await click(q, '开始观看');
     await q.waitForFunction(() => !!document.fullscreenElement);
     await btn(q, '暂停').waitFor({ state: 'hidden' });
+    await topBar(q).waitFor({ state: 'hidden' });
     await q.waitForTimeout(2100);
     const sounds = await q.evaluate(() => window.playedEffects);
     assert.ok(sounds.includes(3), 'filtered air noise played on launch');
@@ -397,7 +422,7 @@ function pulseTrack() {
     assert.equal(await btn(q, '观赏设置').count(), 0);
     assert.equal(await btn(q, '跳至收尾').count(), 0);
     assert.equal(await timeline(q).getAttribute('max'), '120');
-    await click(q, '视角回正');
+    await clickAction(q, '视角回正');
     await click(q, '暂停');
     await timeline(q).fill('115');
     assert.equal(Number(await timeline(q).inputValue()), 115);
@@ -425,9 +450,15 @@ function pulseTrack() {
       });
     });
     await reveal(q, '录制');
+    await q.mouse.move(120, 250);
+    await q.mouse.down();
+    await q.mouse.move(200, 380, { steps: 5 });
+    await q.mouse.up();
+    await clickAction(q, '视角回正');
     await click(q, '录制');
     await btn(q, '结束录制').waitFor();
     assert.equal(await btn(q, '暂停').isVisible(), false);
+    assert.equal(await topBar(q).isVisible(), false);
     await q.waitForTimeout(2400);
     await click(q, '结束录制');
     await btn(q, '保存').waitFor();
@@ -445,7 +476,7 @@ function pulseTrack() {
     await click(q, '系统分享');
     const [download] = await Promise.all([q.waitForEvent('download'), click(q, '保存')]);
     assert.equal(download.suggestedFilename(), await q.evaluate(() => window.sharedVideo));
-    assert.match(download.suggestedFilename(), /\.(mp4|webm)$/i);
+    assert.match(download.suggestedFilename(), /^烟花-\d+\.(mp4|webm)$/i);
     assert.equal(await download.failure(), null);
     console.log('recipient recording and local download OK');
     await load(p, origin);
@@ -461,6 +492,7 @@ function pulseTrack() {
     assert(await btn(p, '开始').isDisabled());
     await q.setViewportSize({ width: 752, height: 375 });
     await load(q, room);
+    await q.getByRole('heading', { name: '一起看烟花', exact: true }).waitFor();
     await click(q, '一起看');
     await q.getByText('等待对方开场').waitFor();
     await click(p, '开始');
@@ -474,7 +506,7 @@ function pulseTrack() {
     assert.equal(await btn(q, '暂停').count(), 0);
     assert.equal(await timeline(q).getAttribute('max'), '30');
     await load(p, origin);
-    await click(p, '观赏设置');
+    await clickAction(p, '观赏设置');
     await click(p, '分享记录');
     await btn(p, '删除分享记录').first().click();
     await click(p, '取消');
@@ -498,7 +530,7 @@ function pulseTrack() {
     const before = await frame();
     await q.waitForTimeout(450);
     assert.ok((await frame()) !== before, 'The sky stays animated when reduced motion is preferred');
-    await click(q, '观赏设置');
+    await clickAction(q, '观赏设置');
     assert.equal(await q.getByRole('switch', { name: '静态观赏' }).count(), 0);
     assert.equal(await q.getByRole('switch', { name: '减少闪烁' }).isChecked(), true);
     await q.keyboard.press('Escape');
@@ -506,6 +538,9 @@ function pulseTrack() {
     await sky(q).focus();
     await q.keyboard.press('ArrowLeft');
     assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await topBar(q).getByRole('link', { name: '返回星游' }).click();
+    await q.waitForURL((url) => url.pathname === '/games');
+    await q.locator('#game-fireworks').getByRole('heading', { name: '烟花', exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log('reduced motion and landscape OK');
   } catch (e) {

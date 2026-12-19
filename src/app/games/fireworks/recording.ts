@@ -67,7 +67,7 @@ async function makeFile(chunks: Blob[], mime: string, elapsed: number, withAudio
   const type = mp4 ? 'video/mp4' : 'video/webm';
   const data = new Blob(chunks, { type });
   const blob = mp4 ? data : await timedWebM(data, elapsed);
-  const file = new File([blob], '花火-' + Date.now() + (mp4 ? '.mp4' : '.webm'), { type });
+  const file = new File([blob], '烟花-' + Date.now() + (mp4 ? '.mp4' : '.webm'), { type });
   return { file, format: mp4 ? 'MP4' : 'WebM', withAudio };
 }
 
