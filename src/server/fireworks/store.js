@@ -17,6 +17,8 @@ const creation = z.strictObject({
     .strictObject({
       text: z.string().refine(validGreeting),
       color,
+      theme: z.enum(['birthday', 'anniversary', 'newyear']).optional(),
+      voice: z.boolean().optional(),
       // Accept existing single-image clients during rollout, never both formats.
       outline: outline.optional(),
       outlines: z.array(outline.min(1)).max(3).optional(),

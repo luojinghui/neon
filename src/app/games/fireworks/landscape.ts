@@ -22,26 +22,32 @@ export function glow(c: CanvasRenderingContext2D, x: number, y: number, r: numbe
 
 export const shore = 0.735;
 
+export function night(c: CanvasRenderingContext2D, horizon: number) {
+  const sky = c.createLinearGradient(0, 0, 0, horizon);
+  ['#050619', '#0d1433', '#1f254e', '#4e416b', '#bb7387'].forEach((color, i) =>
+    sky.addColorStop([0, 0.34, 0.68, 0.89, 1][i], color)
+  );
+  return sky;
+}
+
 // Pad each depth plane so that panning never exposes an unpainted edge.
 export function landscape(width: number, height: number, scale: number) {
   const w = width * 1.24,
     h = height * 1.24;
-  const layers: { canvas: HTMLCanvasElement; depth: number }[] = [];
-  function plane(depth: number) {
-    const layer = surface(w * scale, h * scale);
+  // Crop transparent bands from the mountain and waterfront textures.
+  const layers: { canvas: HTMLCanvasElement; depth: number; top: number; height: number }[] = [];
+  function plane(depth: number, top = 0, bottom = h) {
+    const layer = surface(w * scale, (bottom - top) * scale);
     layer.scale(scale, scale);
-    layers.push({ canvas: layer.canvas, depth });
+    layer.translate(0, -top);
+    layers.push({ canvas: layer.canvas, depth, top, height: bottom - top });
     return layer;
   }
   let c = plane(0.24);
   const rand = random(0.1987);
   const horizon = h * shore;
   const unit = Math.min(w, h);
-  const sky = c.createLinearGradient(0, 0, 0, horizon);
-  ['#050619', '#0d1433', '#1f254e', '#4e416b', '#bb7387'].forEach((color, i) =>
-    sky.addColorStop([0, 0.34, 0.68, 0.89, 1][i], color)
-  );
-  c.fillStyle = sky;
+  c.fillStyle = night(c, horizon);
   c.fillRect(0, 0, w, h);
   c.save();
   c.translate(w * 0.39, horizon);
@@ -93,7 +99,7 @@ export function landscape(width: number, height: number, scale: number) {
     glow(c, 0, 0, w * (0.02 + rand() * 0.15), '255,178,186', rand() * 0.085);
     c.restore();
   }
-  c = plane(0.68);
+  c = plane(0.68, Math.max(0, horizon - h * 0.28 - 16), horizon + 1);
   // Fractal mountain silhouettes. Flatten the central valley to frame the show.
   ['#57415d', '#352e50', '#1d203e', '#10152d', '#080e20'].forEach((color, layer) => {
     c.fillStyle = color;
@@ -112,7 +118,7 @@ export function landscape(width: number, height: number, scale: number) {
     c.lineTo(w, horizon);
     c.fill();
   });
-  c = plane(1.28);
+  c = plane(1.28, Math.max(0, horizon - h * 0.18 - 16));
   const lamp = (x: number, y: number, size: number) => {
     const warm = rand() > 0.14;
     glow(c, x, y, size * 7, warm ? '255,153,65' : '115,181,255', 0.36);
@@ -172,7 +178,7 @@ export function landscape(width: number, height: number, scale: number) {
     for (const layer of layers) {
       // The stars move more slowly. Keep the mountains and shoreline joined.
       const dy = layer === layers[0] ? y * layer.depth : y;
-      ctx.drawImage(layer.canvas, (width - w) / 2 + x * layer.depth, (height - h) * shore + dy, w, h);
+      ctx.drawImage(layer.canvas, (width - w) / 2 + x * layer.depth, (height - h) * shore + dy + layer.top, w, layer.height);
     }
   };
 }

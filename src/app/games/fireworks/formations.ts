@@ -28,12 +28,13 @@ function scatter(points: Point[], width: number, spacing: number, text: boolean,
     const key = Math.round(x / spacing) + ',' + Math.round(y / spacing);
     if (cells.has(key)) continue;
     cells.add(key);
-    const release = (text ? 5.12 : 3.12) + rand() * 0.46;
+    // Even the last glyph to arrive gets four clear seconds before release.
+    const release = (text ? 5.38 : 3.12) + rand() * 0.46;
     stars.push({
       pigment: colors?.[i],
-      x: x + (rand() - 0.5) * spacing * 0.59,
-      y: y + (rand() - 0.5) * spacing * 0.59,
-      delay: rand() * 0.18,
+      x: x + (rand() - 0.5) * spacing * 0.15,
+      y: y + (rand() - 0.5) * spacing * 0.15,
+      delay: text ? rand() * 0.18 : (i / points.length) * 0.55 + rand() * 0.035,
       heat: rand(),
       phase: rand() * Math.PI * 2,
       wind: rand() - 0.45,
@@ -43,6 +44,10 @@ function scatter(points: Point[], width: number, spacing: number, text: boolean,
     });
   }
   return stars;
+}
+
+export function outlineStars(points: Point[], width: number) {
+  return scatter(points, width, Math.max(2.4, width * 0.009), false);
 }
 
 export function formations(show: Show, w: number, h: number) {
@@ -57,7 +62,7 @@ export function formations(show: Show, w: number, h: number) {
       true,
       letters.colors
     ),
-    images: show.outlines.map((points) => scatter(points, outlineWidth, Math.max(2.9, outlineWidth * 0.011), false))
+    images: show.outlines.map((points) => outlineStars(points, outlineWidth))
   };
 }
 
@@ -72,35 +77,36 @@ export function drawFormation(
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
   pigment: (rgb: string) => HTMLCanvasElement,
-  soft: boolean
+  soft: boolean,
+  detail = 2
 ) {
-  if (t < 0 || t > (text ? 7.1 : 5.1)) return;
+  if (t < 0 || t > (text ? 7.3 : 5.5)) return;
   const size = Math.min(1.25, Math.max(0.78, unit / 650));
-  const jitter = text ? 0.54 : 0.8;
+  const jitter = text ? 0.2 : 0.32;
   const speed = unit * (text ? 0.084 : 0.11);
   for (const s of stars) {
     const age = t - s.delay;
     if (age <= 0 || age >= s.life) continue;
     const drift = Math.max(0, age - s.release);
     const flight = 1 - (1 - clamp(age / 0.94)) ** 3;
-    const spread = flight * (0.978 + 0.014 * Math.min(age, 3.4) + 0.15 * drift);
-    const shimmer = Math.sin(s.phase + age * (6 + s.heat * 6));
+    const spread = flight * (0.995 + 0.004 * Math.min(age, 3.4) + 0.15 * drift);
+    const shimmer = soft ? 0 : Math.sin(s.phase + age * (6 + s.heat * 6));
     const bright = soft ? 0.84 : 0.71 + 0.29 * shimmer;
     const alpha = clamp(age * 4) * clamp((s.life - age) * 2.4) * bright;
     const x = spread * s.x + Math.sin(s.phase + age * 2) * jitter + s.wind * speed * drift;
     const y =
       spread * s.y +
       Math.cos(s.phase + age * 2.2) * jitter +
-      unit * (text ? 0.0011 : 0.003) * (age * age - 4) +
+      unit * 0.003 * (age - 1.5) +
       speed * s.fall * drift * drift;
-    const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < 0.23 ? gold : sprite;
+    const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < (text ? 0.09 : 0.17) ? gold : sprite;
     // The faster the motion, the longer the luminous trail.
-    const prev = 1 - (1 - clamp((age - 0.14) / 0.94)) ** 3;
-    const dx = (flight - prev) * s.x + s.wind * speed * drift * 0.22;
-    const dy = (flight - prev) * s.y + speed * s.fall * drift * 0.27;
-    const radius = (text ? 3.64 : 5.8) * size * (0.62 + s.heat * 0.8);
-    if (age < 0.98 || drift > 0) {
-      c.globalAlpha = alpha * (text ? 0.13 : 0.42);
+    const radius = (text ? 3.6 : 6.8) * size * (0.62 + s.heat * 0.8);
+    if ((age < 0.98 || drift > 0) && (detail > 0 || s.heat > 0.6)) {
+      const prev = 1 - (1 - clamp((age - 0.14) / 0.94)) ** 3;
+      const dx = (flight - prev) * s.x + s.wind * speed * drift * 0.22;
+      const dy = (flight - prev) * s.y + speed * s.fall * drift * 0.27;
+      c.globalAlpha = alpha * (text ? 0.09 : 0.28);
       c.beginPath();
       c.moveTo(x - dx, y - dy);
       c.lineTo(x, y);
@@ -108,10 +114,11 @@ export function drawFormation(
     }
     c.globalAlpha = alpha;
     c.drawImage(image, x - radius, y - radius, radius * 2, radius * 2);
-    // Pieces break off and continue outward, independently of the main point.
-    if (s.heat > (text ? 0.68 : 0.13)) {
+    // Keep negative space clear until the silhouette dissolves. Frame
+    // budget only affects decoration, never the contour or the lettering.
+    if (detail > 0 && s.heat > (drift > 0 ? 0.4 : text ? 0.985 : 0.95)) {
       const spark = (s.phase * 0.73 + age * (0.94 + s.heat * 0.38)) % 1;
-      const sx = s.x * 0.115 + s.wind * 24;
+      const sx = s.x * 0.08 + s.wind * 15;
       const sy = s.y * 0.08;
       const gravity = unit * 0.095;
       const vx = sx * spark;
@@ -121,7 +128,7 @@ export function drawFormation(
       c.drawImage(gold, x + vx - k, y + vy - k, 2 * k, 2 * k);
       if (s.heat > (text ? 0.92 : 0.5)) {
         // Broken trails give the individual motes depth without outlining a stroke.
-        for (let j = 1; j <= 4; j++) {
+        for (let j = 1; j <= detail * 2; j++) {
           const u = spark - j * 0.033;
           if (u <= 0) break;
           const r = k * (1 - j * 0.13);

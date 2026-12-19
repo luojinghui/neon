@@ -24,21 +24,22 @@ const shot = async (p, name) => {
 };
 function pulseTrack() {
   const samples = 8000 * 20,
-    data = Buffer.alloc(44 + samples * 2);
+    data = Buffer.alloc(44 + samples * 4);
   data.write('RIFF');
   data.writeUInt32LE(data.length - 8, 4);
   data.write('WAVEfmt ', 8);
   data.writeUInt32LE(16, 16);
   data.writeUInt16LE(1, 20);
-  data.writeUInt16LE(1, 22);
+  data.writeUInt16LE(2, 22);
   data.writeUInt32LE(8000, 24);
-  data.writeUInt32LE(16000, 28);
-  data.writeUInt16LE(2, 32);
+  data.writeUInt32LE(32000, 28);
+  data.writeUInt16LE(4, 32);
   data.writeUInt16LE(16, 34);
   data.write('data', 36);
-  data.writeUInt32LE(samples * 2, 40);
+  data.writeUInt32LE(samples * 4, 40);
+  // A right-only track catches regressions to first-channel beat detection.
   for (let i = 0; i < samples; i++)
-    data.writeInt16LE(Math.round(12000 * Math.sin(i * 0.24) * Math.exp(-(i % 4000) * 0.003)), 44 + i * 2);
+    data.writeInt16LE(Math.round(12000 * Math.sin(i * 0.24) * Math.exp(-(i % 4000) * 0.003)), 46 + i * 4);
   return { name: 'pulse.wav', mimeType: 'audio/wav', buffer: data };
 }
 (async () => {
@@ -167,6 +168,15 @@ function pulseTrack() {
     await click(p, '照片 2');
     assert.equal(await p.getByLabel('轮廓细节').inputValue(), '70');
     await shot(p, 'photos');
+    await click(p, '播放这一段');
+    await p.waitForFunction(() => document.querySelector('progress')?.value >= 21);
+    assert.ok(await p.locator('progress').evaluate((progress) => progress.value < 27));
+    await btn(p, '照片 2').waitFor();
+    assert.equal(await p.getByLabel('轮廓细节').inputValue(), '70');
+    await p.getByRole('switch', { name: '祝福旁白' }).locator('..').click();
+    await click(p, '播放祝福片段');
+    await p.getByText('抬头，这一朵送给你。', { exact: true }).waitFor();
+    await click(p, '返回编辑');
     await p.setViewportSize({ width: 320, height: 374 });
     await p.waitForTimeout(350);
     const geometry = await sheet.evaluate((e) => {
@@ -189,7 +199,11 @@ function pulseTrack() {
     await p.waitForTimeout(700);
     await shot(p, 'preview');
     await click(p, '暂停');
+    await p.waitForTimeout(300);
+    const pausedSky = () => p.locator('main > canvas').evaluate((canvas) => canvas.toDataURL());
+    const frozen = await pausedSky();
     await p.waitForTimeout(600);
+    assert.ok(frozen === await pausedSky(), 'Pausing freezes water, sparks and quality');
     await click(p, '继续');
     assert.equal(await p.locator('progress').getAttribute('max'), '60');
     for (const [at, name] of [
@@ -207,12 +221,16 @@ function pulseTrack() {
     await click(p, '返回编辑');
     await btn(p, '照片 3').waitFor();
     await click(p, '分享');
+    await p.getByRole('img', { name: '分享轮廓 3' }).waitFor();
+    assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 3);
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     const snapshot = await (
       await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
     ).json();
     assert.equal(snapshot.show.outlines.length, 3);
+    assert.equal(snapshot.show.theme, 'anniversary');
+    assert.equal(snapshot.show.voice, true);
     assert.ok(snapshot.show.beats.at(-1) > 58);
     assert.equal(snapshot.show.text, '生日快乐🎂❤️');
     assert.equal(await btn(p, '复制').innerText(), '');
@@ -299,6 +317,7 @@ function pulseTrack() {
     await click(p, '确认删除');
     await q.getByText('邀请已撤销').waitFor();
     console.log('paired viewing OK');
+    await btn(p, '确认删除').waitFor({ state: 'hidden' });
     await click(p, '删除分享记录');
     await click(p, '确认删除');
     await p.getByText('暂无有效链接').waitFor();

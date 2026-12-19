@@ -1,16 +1,17 @@
 export type Point = [number, number];
-export type Show = { text: string; color: string; outlines: Point[][]; beats: number[] };
+type Theme = 'birthday' | 'anniversary' | 'newyear';
+export type Show = { theme?: Theme; voice?: boolean; text: string; color: string; outlines: Point[][]; beats: number[] };
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
-export type Shell = Shot & { size: number; formation?: 'image' | 'text' | 'willow'; photo?: number };
+export type Shell = Shot & { size: number; style?: 0 | 1 | 2 | 3; formation?: 'image' | 'text' | 'willow'; photo?: number };
 export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string };
 export const duration = 60;
 export const palette = ['#ffc270', '#ff7094', '#bf96ff', '#70ddff', '#88f2bd', '#fff3d9'];
 export const presets = [
-  { name: '生日', text: '生日快乐，愿你闪闪发光', color: palette[0] },
-  { name: '纪念日', text: '岁岁年年，与你共度', color: palette[1] },
-  { name: '跨年', text: '新年快乐，万事胜意', color: palette[3] }
-];
-export const initial: Show = { text: presets[0].text, color: palette[0], outlines: [], beats: [] };
+  { theme: 'birthday', name: '生日', text: '生日快乐，愿你闪闪发光', color: palette[0] },
+  { theme: 'anniversary', name: '纪念日', text: '岁岁年年，与你共度', color: palette[1] },
+  { theme: 'newyear', name: '跨年', text: '新年快乐，万事胜意', color: palette[3] }
+] as const;
+export const initial: Show = { theme: presets[0].theme, text: presets[0].text, color: palette[0], outlines: [], beats: [] };
 const melody = Array.from({ length: Math.ceil((duration - 1) / 0.6) }, (_, i) => 1 + i * 0.6);
 
 // Older links only carry beats from the first 20 seconds.
@@ -54,14 +55,28 @@ export function score(show: Show): Shell[] {
       photos.some((t) => time >= t - 1.25 && time < t + 4.8) ||
       (textAt && time >= textAt - 1.25 && time < textAt + 6.8)
     )
-      return { ...base, x: i % 2 ? 0.87 : 0.13, y: 0.57, size: 0.39 };
+      return { ...base, x: i % 2 ? 0.87 : 0.13, y: 0.57, size: 0.26, style: 0 };
+    // Keep legacy links on the original sequence. New scenes repeat an
+    // opening motif in the empty photo slots, always on the snapped beat.
+    if (show.theme && (time < 4 || [8.8, 22, 35.2].includes(time))) {
+      if (show.theme === 'anniversary') {
+        const side = i % 2 ? 1 : -1;
+        return { ...base, style: 2, x: time === 2.8 ? 0.5 : 0.5 + side * 0.155,
+          y: time === 2.8 ? 0.29 : 0.4, size: time === 2.8 ? 0.58 : 0.8,
+          color: side > 0 ? palette[5] : show.color };
+      }
+      if (show.theme === 'birthday')
+        return { ...base, style: i % 2 ? 2 : 3, x: i % 2 ? 0.68 : 0.34,
+          y: i % 2 ? 0.42 : 0.31, size: i % 2 ? 0.7 : 0.97 };
+      return { ...base, style: 1, x: [0.24, 0.76, 0.5][i % 3], y: 0.32, size: 0.86 };
+    }
     if (time >= 53.2)
       return {
         ...base,
         color: i % 2 ? palette[5] : show.color,
         x: i % 2 ? 0.84 : 0.16,
         y: time < 56.8 ? 0.42 : 0.51,
-        size: time < 56.8 ? 0.72 : 0.53
+        size: show.theme === 'newyear' ? 0.83 : time < 56.8 ? 0.72 : 0.53
       };
     if (time >= 40.6 && time <= 43) {
       const position = (time - 40.6) / 2.4;
@@ -75,3 +90,17 @@ export function score(show: Show): Shell[] {
     };
   });
 }
+
+// Editing previews and the voice cue follow the same beat-snapped timeline.
+export function clipRange(show: Show, segment: number | 'text') {
+  const shell = score(show).find((s) =>
+    segment === 'text' ? s.formation === 'text' : s.formation === 'image' && s.photo === segment
+  );
+  if (!shell) return;
+  return {
+    start: shell.at - (segment === 'text' && show.voice ? 2.8 : 1),
+    end: shell.at + (segment === 'text' ? 7.1 : 5.1)
+  };
+}
+
+export const dedication = '抬头，这一朵送给你。';

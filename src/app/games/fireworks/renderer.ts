@@ -1,6 +1,6 @@
-import { glow, landscape, random, shore, surface } from './landscape';
-import { formations, drawFormation } from './formations';
-import { duration, palette, score, type Show, type Shot, type Shell } from './show';
+import { glow, landscape, night, random, shore, surface } from './landscape';
+import { formations, drawFormation, outlineStars } from './formations';
+import { duration, palette, score, type Point, type Show, type Shot, type Shell } from './show';
 
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -19,6 +19,50 @@ function spark(color: string) {
   return c.canvas;
 }
 
+// Use the same spacing, motion and sprites as a paused phone-size show.
+export function paintOutline(canvas: HTMLCanvasElement, points: Point[], color: string): void {
+  if (canvas.width !== 640 || canvas.height !== 640) canvas.width = canvas.height = 640;
+  const c = canvas.getContext('2d')!;
+  c.save();
+  c.setTransform(2, 0, 0, 2, 0, 0);
+  c.fillStyle = night(c, 460);
+  c.fillRect(0, 0, 320, 320);
+  c.globalCompositeOperation = 'lighter';
+  c.translate(160, 160);
+  drawFormation(c, outlineStars(points, 272), 1.8, 368, false, spark(rgb(color)), spark(golden), spark, true);
+  c.restore();
+}
+
+// Reuse each seed's 3D velocities across frames, camera moves and resizes.
+function trajectories(shell: Shell) {
+  const rand = random(shell.seed);
+  const drift = (rand() - 0.5) * 0.14;
+  const style = shell.style ?? Math.floor(rand() * 4);
+  const finale = shell.formation === 'willow';
+  const patterned = !!shell.formation && !finale;
+  const willow = finale || style === 1;
+  const span = patterned ? 1.38 : willow ? 3.55 : 2.85;
+  const count = patterned ? 44 : finale ? 362 : shell.size > 0.65 ? 248 : shell.size < 0.3 ? 36 : 108;
+  const stars = Array.from({ length: count }, (_, i) => {
+    const theta = i * 2.39996 + rand() * 0.053;
+    const z = rand() * 2 - 1;
+    const ring = !finale && style === 2 && i % 3 === 0;
+    const speed =
+      (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) *
+      (!finale && style === 3 && i % 3 === 0 ? 0.52 : 1);
+    return {
+      theta,
+      sx: Math.cos(theta) * speed,
+      sy: Math.sin(theta) * speed,
+      sz: ring ? 0 : z,
+      life: span * (0.47 + rand() * 0.53),
+      twinkle: rand(),
+      hot: rand()
+    };
+  });
+  return { stars, drift, span, willow, finale, patterned, tint: rgb(shell.color) };
+}
+
 function bloom(
   c: CanvasRenderingContext2D,
   w: number,
@@ -27,24 +71,19 @@ function bloom(
   time: number,
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
-  quality: number,
+  paths: ReturnType<typeof trajectories>,
+  detail: number,
   soft: boolean,
   yaw: number,
   pitch: number
 ) {
   const age = time - shell.at;
-  const finale = shell.formation === 'willow';
-  const patterned = !!shell.formation && !finale;
-  if (age < -0.9 || age > 3.55) return;
-  const rand = random(shell.seed);
+  const { stars, span, willow, finale, patterned, tint } = paths;
   const x = shell.x * w,
     y = shell.y * h;
   const radius = Math.min(w * 0.355, h * (finale ? 0.29 : 0.255)) * shell.size;
-  const tint = rgb(shell.color);
-  const drift = (rand() - 0.5) * w * 0.14;
-  const style = Math.floor(rand() * 4);
-  const willow = finale || style === 1;
-  const span = willow ? 3.55 : 2.85;
+  const drift = paths.drift * w;
+  const intensity = shell.size < 0.3 ? 0.4 : 1;
   if (age > span) return;
   // A slowing ascent, curved by a little crosswind.
   if (age < 0.55) {
@@ -54,7 +93,7 @@ function bloom(
       if (u < 0 || u > 0.9) continue;
       const xt = x + drift * u + Math.sin(u * 6) * 2 + wake() * j * 0.07;
       const yt = y + (h * shore - y) * (0.28 * u + 0.92 * u * u) + wake() * j * 0.11;
-      c.globalAlpha = (1 - j / 53) * (wake() * 0.65 + 0.35);
+      c.globalAlpha = intensity * (1 - j / 53) * (wake() * 0.65 + 0.35);
       c.drawImage(gold, xt - 6, yt - 6, 12, 12);
       if (!j) glow(c, xt, yt, 21, golden, 0.9);
     }
@@ -63,12 +102,11 @@ function bloom(
   if (age < 0) return;
   const t = age;
   const fade = clamp(1 - t / span);
-  glow(c, x, y, radius * (0.62 + t * 0.66), tint, fade * fade * 0.44);
+  glow(c, x, y, radius * (0.62 + t * 0.66), tint, intensity * fade * fade * (patterned ? 0.15 : 0.37));
   if (!soft && t < 0.27) glow(c, x, y, radius * (0.24 + t), '255,235,198', 0.87 * (1 - t / 0.27));
-  // Project a spherical shell: particles heading towards the viewer travel less on screen.
   // Breaks illuminate small pockets of smoke that drift with the wind.
   const haze = random(shell.seed + 0.42);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < detail * 4 + 2; i++) {
     const a = haze() * tau,
       r = haze() * radius * 0.72 * clamp(t * 2);
     glow(
@@ -77,10 +115,11 @@ function bloom(
       y + Math.sin(a) * r + radius * 0.045 * t,
       radius * (0.1 + 0.27 * haze()),
       tint,
-      0.076 * fade * clamp(t * 6)
+      0.076 * intensity * fade * clamp(t * 6)
     );
   }
-  const count = Math.floor((patterned ? 94 : finale ? 362 : shell.size > 0.65 ? 248 : 108) * quality);
+  const samples = willow ? 2 ** detail : detail;
+  const count = detail ? stars.length : Math.floor(stars.length * 0.77);
   const drag = willow ? 1.48 : 1.94;
   const expansion = (v: number) => 1 - Math.exp(-drag * v);
   const gravity = (v: number) => radius * (willow ? 0.123 : 0.086) * v * v;
@@ -90,49 +129,50 @@ function bloom(
     cosX = Math.cos(pitch),
     sinX = Math.sin(pitch);
   for (let i = 0; i < count; i++) {
-    const theta = i * 2.39996 + rand() * 0.053;
-    const z = rand() * 2 - 1;
-    const ring = !finale && style === 2 && i % 3 === 0;
-    const speed =
-      (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) *
-      (!finale && style === 3 && i % 3 === 0 ? 0.52 : 1);
-    // Rotate the spherical particle field around the viewing axes, then
-    // project it. The near and far sparks shift at different rates.
-    const sx = Math.cos(theta) * speed,
-      sy = Math.sin(theta) * speed,
-      sz = ring ? 0 : z;
+    const { sx, sy, sz, life, theta, twinkle, hot } = stars[i];
+    if (t > life) continue;
+    // Rotate the spherical field, then project it onto the viewer's plane.
     const depth = sz * cosY - sx * sinY;
     const lens = radius / (1 - 0.15 * (depth * cosX - sy * sinX));
     const vx = (sx * cosY + sz * sinY) * lens,
       vy = (sy * cosX + depth * sinX) * lens;
-    const life = (patterned ? 1.38 : span) * (0.47 + rand() * 0.53),
-      twinkle = rand(),
-      hot = rand();
     const image = hot < 0.14 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : sprite;
-    if (t > life) continue;
-    const alpha = clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5));
+    const alpha = intensity * clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5));
     const dx = x + vx * length + t * t * radius * 0.026,
       dy = y + vy * length + gravity(t);
     const tail = Math.max(0, t - (finale ? 1.14 : willow ? 0.88 : 0.55) * (0.65 + hot * 0.5));
     const tx = x + vx * expansion(tail) + tail * tail * radius * 0.026,
       ty = y + vy * expansion(tail) + gravity(tail);
-    c.globalAlpha = alpha * (0.36 + hot * 0.38);
-    c.strokeStyle = hot < 0.14 ? '#ffd3a0' : shell.color;
-    c.lineWidth = 0.42 + hot * 0.56;
-    c.beginPath();
-    c.moveTo(tx, ty);
-    c.quadraticCurveTo((tx + dx) * 0.5, (ty + dy) * 0.5 - radius * 0.008, dx, dy);
-    c.stroke();
-    // Small fragments hang behind the hot tips, shimmering as they cool.
-    for (let j = 0; j < (willow ? 11 : 6); j++) {
-      const u = (j + twinkle) / (willow ? 11 : 6);
-      const v = tail * u + t * (1 - u);
-      c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
-      const px = x + vx * expansion(v) + v * v * radius * 0.026;
-      const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
-      c.drawImage(image, px - 4, py - 4, 8, 8);
+    // During ignition many tails overlap at the core. Start a trail only
+    // once the head has visibly cleared its origin.
+    if ((dx - tx) ** 2 + (dy - ty) ** 2 > 4) {
+      c.globalAlpha = alpha * (0.36 + hot * 0.38);
+      c.strokeStyle = hot < 0.14 ? '#ffd3a0' : shell.color;
+      c.lineWidth = 0.42 + hot * 0.56;
+      c.beginPath();
+      c.moveTo(tx, ty);
+      const mid = (t + tail) / 2;
+      const bend = expansion(mid);
+      // The curve passes through the actual half-time position. Gravity
+      // bends a long willow trail much more than a short spherical burst.
+      c.quadraticCurveTo(
+        2 * (x + vx * bend + mid * mid * radius * 0.026) - (tx + dx) * 0.5,
+        2 * (y + vy * bend + gravity(mid)) - (ty + dy) * 0.5,
+        dx,
+        dy
+      );
+      c.stroke();
+      // Small fragments hang behind the hot tips, shimmering as they cool.
+      for (let j = 0; j < samples; j++) {
+        const u = (j + twinkle) / samples;
+        const v = tail * u + t * (1 - u);
+        c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
+        const px = x + vx * expansion(v) + v * v * radius * 0.026;
+        const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
+        c.drawImage(image, px - 4, py - 4, 8, 8);
+      }
     }
-    if (finale && hot > 0.65 && t > 1 + twinkle) {
+    if (finale && hot > 0.85 - detail * 0.1 && t > 1 + twinkle && t < 2 + twinkle) {
       const elapsed = t - 1 - twinkle;
       const distance = radius * 0.096 * (1 - Math.exp(-3 * elapsed));
       for (let k = 0; k < 6; k++) {
@@ -173,13 +213,38 @@ export function createScene(canvas: HTMLCanvasElement) {
   let current: Show,
     patterns: ReturnType<typeof formations>,
     track: Shell[] = [];
+  const paths = new WeakMap<Shell, ReturnType<typeof trajectories>>();
   let last = 0,
-    quality = 1;
+    detail = 2,
+    frames = 0,
+    slow = 0,
+    steady = 0;
+  let frozen: { time: number | null; soft: boolean } | undefined;
+  // Drop decoration after sustained misses, restore it more gradually.
+  // Exclude first frame, paused frames, background gaps and resize work.
+  function adapt(dt: number) {
+    if (dt <= 0 || dt > 0.25) return;
+    if (dt > 0.028) slow++;
+    if (++frames < 24) return;
+    steady = slow <= 1 ? steady + 1 : 0;
+    if (slow >= 5) detail = Math.max(0, detail - 1);
+    if (steady >= 3) {
+      detail = Math.min(2, detail + 1);
+      steady = 0;
+    }
+    frames = slow = 0;
+  }
   const free: Shell[] = [];
   function resize() {
-    w = Math.max(1, canvas.clientWidth);
-    h = Math.max(1, canvas.clientHeight);
-    scale = Math.min(devicePixelRatio, 2, 1800 / Math.max(w, h));
+    const width = Math.max(1, canvas.clientWidth);
+    const height = Math.max(1, canvas.clientHeight);
+    const ratio = Math.min(devicePixelRatio, 2, 1800 / Math.max(width, height));
+    if (width === w && height === h && ratio === scale) return;
+    last = frames = slow = steady = 0;
+    frozen = undefined;
+    w = width;
+    h = height;
+    scale = ratio;
     canvas.width = Math.ceil(w * scale);
     canvas.height = Math.ceil(h * scale);
     c.setTransform(scale, 0, 0, scale, 0, 0);
@@ -201,41 +266,54 @@ export function createScene(canvas: HTMLCanvasElement) {
     [0.538, 0.292, 1.1, 5.44],
     [0.783, 0.471, 0.54, 6.2],
     [0.235, 0.38, 0.77, 7.28]
-  ];
-  function render(show: Show, time: number | null, clock: number, soft: boolean) {
+  ].map(([x, y, size, at], i) => ({
+    x,
+    y,
+    size,
+    at,
+    seed: (i + 1) * 0.137,
+    color: [palette[0], palette[1], palette[5], palette[2]][i % 4]
+  }));
+  function render(show: Show, time: number | null, clock: number, soft: boolean, paused = false) {
+    // Reuse the paused or covered frame until the camera or content changes.
+    if (paused && frozen?.time === time && frozen.soft === soft && current === show && viewX === targetX && viewY === targetY)
+      return;
+    frozen = paused ? { time, soft } : undefined;
     if (show !== current) {
+      if (show.text !== current?.text || show.outlines !== current?.outlines) patterns = formations(show, w, h);
       current = show;
-      patterns = formations(show, w, h);
       track = score(show);
+      for (let i = 0; i < ambient.length; i += 4) {
+        ambient[i].color = show.color;
+        paths.delete(ambient[i]);
+      }
     }
-    if (clock - last > 0.048 && last > 0) quality = Math.max(0.58, quality - 0.008);
-    else if (clock - last < 0.028) quality = Math.min(1, quality + 0.002);
-    const ease = 1 - Math.exp(-18 * (clock - last));
+    if (last && !paused) adapt(clock - last);
+    const ease = paused ? 1 : 1 - Math.exp(-18 * (clock - last));
     viewX += (targetX - viewX) * ease;
     viewY += (targetY - viewY) * ease;
     const offsetX = w * viewX,
       offsetY = h * viewY;
-    last = clock;
+    last = paused ? 0 : clock;
     sky.clearRect(0, 0, w, h);
     sky.save();
     sky.translate(offsetX, offsetY);
     sky.globalCompositeOperation = 'lighter';
-    const draw = (shell: Shell, t: number) =>
-      bloom(sky, w, h, shell, t, particle(shell.color), gold, quality, soft, viewX * 3.9, viewY * 3.9);
+    const draw = (shell: Shell, t: number) => {
+      if (t - shell.at < -0.9 || t - shell.at > 3.55) return;
+      let path = paths.get(shell);
+      if (!path) {
+        path = trajectories(shell);
+        paths.set(shell, path);
+      }
+      bloom(sky, w, h, shell, t, particle(shell.color), gold, path, detail, soft, viewX * 3.9, viewY * 3.9);
+    };
     const resting = time === null || time > duration + 1.95;
     // A new ambient ascent starts at the waterline only after the finale has faded.
     const idleTime = time === null ? clock % 8.55 : ((time - duration - 1.95) % 8.55) - 0.9;
     if (resting) {
       const t = idleTime;
-      ambient.forEach(([x, y, size, at], i) => {
-        const shell = {
-          x,
-          y,
-          at,
-          size,
-          seed: (i + 1) * 0.137,
-          color: [show.color, palette[1], palette[5], palette[2]][i % 4]
-        };
+      ambient.forEach((shell) => {
         draw(shell, t);
         if (time === null || time > duration + 1.95 + 8.55) draw(shell, t < 4 ? t + 8.55 : t - 8.55);
       });
@@ -256,7 +334,8 @@ export function createScene(canvas: HTMLCanvasElement) {
           particle(s.color),
           gold,
           pigment,
-          soft
+          soft,
+          detail
         );
         sky.restore();
       }
@@ -277,14 +356,7 @@ export function createScene(canvas: HTMLCanvasElement) {
 
     const t = clock;
     // Light pools under each burst, broken into horizontal glints by the surface.
-    const pools = resting
-      ? ambient.map(([x, , size, at], i) => ({
-          x,
-          size,
-          at,
-          color: [show.color, palette[1], palette[5], palette[2]][i % 4]
-        }))
-      : track;
+    const pools = resting ? ambient : track;
     const reflect = (s: Pick<Shell, 'x' | 'size' | 'at' | 'color'>, now: number) => {
       const age = now - s.at;
       if (age < 0 || age > 2.7) return;
@@ -295,8 +367,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       glow(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
       c.restore();
       c.fillStyle = s.color;
-      for (let j = 0; j < 70; j++) {
-        const v = j / 70;
+      const glints = 30 + detail * 20;
+      for (let j = 0; j < glints; j++) {
+        const v = j / glints;
         const x = w * s.x + offsetX + Math.sin(j * 74 + t * 2) * v * w * 0.07;
         c.globalAlpha = 0.35 * fade * (1 - v) * (0.5 + 0.5 * Math.sin(t * 3 + j * 14));
         c.fillRect(x - 4, line + (h - line) * v * v, 6 + 12 * v, 1);
@@ -305,7 +378,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     };
     pools.forEach((s) => reflect(s, resting ? idleTime : time));
     free.forEach((s) => reflect(s, clock));
-    for (let i = 0; i < h - line; i += 1.5) {
+    const strip = 4.5 - detail;
+    for (let i = 0; i < h - line; i += strip) {
       const v = i / (h - line);
       const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);
       c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85);
@@ -318,7 +392,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         shift,
         line + i,
         w,
-        1.6
+        strip + 0.1
       );
     }
     c.globalAlpha = 1;

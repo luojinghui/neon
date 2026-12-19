@@ -2,80 +2,111 @@ import { createScene } from './renderer';
 import { Sound } from './sound';
 import { duration, initial, rhythm, score, type Show, type Shot, type Shell } from './show';
 
+type Clip = { end: number; done: () => void };
+
 export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time: number | null) => void) {
   audio.preload();
   const scene = createScene(canvas);
-  const epoch = performance.now() / 1000 - 0.95;
+  let epoch = performance.now() / 1000 - 0.95;
   const clock = () => performance.now() / 1000 - epoch;
   let show = initial,
     beats = rhythm(show),
     track = score(show);
   let start: number | null = null,
-    paused: number | null = null,
-    previous = -1;
+    frozen: number | null = null,
+    scheduled = -1;
   let soft = true,
-    local: AudioBuffer | undefined;
+    covered = false,
+    local: AudioBuffer | undefined,
+    clip: Clip | undefined;
   let frame = 0,
     last = -1,
     reported = -1;
   let curtain: number | null = null;
   const bursts: Shell[] = [];
+  let timer: number | undefined;
+
+  // Audio nodes use the audio clock. Only schedule the next 100 ms so a
+  // late render can't delay a beat, and a background tab never queues a show.
+  function schedule() {
+    if (start === null || frozen !== null || !audio.context || audio.context.state !== 'running') return;
+    const time = clock() - start;
+    const until = Math.min(clip?.end ?? duration, time + 0.1);
+    const audioStart = audio.context.currentTime - time;
+    const due = (at: number) => scheduled < at && at <= until && time - at < 0.12;
+    if (!local)
+      beats.forEach((beat, i) => {
+        if (due(beat)) audio.note(i, beat, audioStart + beat);
+      });
+    for (const s of track) {
+      if (due(s.at - 0.9)) void audio.effect(true, s, audioStart + s.at - 0.9);
+      if (due(s.at)) void audio.effect(false, s, audioStart + s.at);
+    }
+    scheduled = until;
+  }
+  function resume(offset: number) {
+    scheduled = offset - 0.001;
+    audio.track(local, Math.max(0, offset));
+    schedule();
+    window.clearInterval(timer);
+    timer = window.setInterval(schedule, 25);
+  }
   function stop() {
+    window.clearInterval(timer);
     curtain = null;
     bursts.length = 0;
     audio.track();
+    local = undefined;
+    clip = undefined;
     start = null;
-    paused = null;
-    previous = -1;
+    frozen = null;
     reported = -1;
     progress(null);
   }
-  function play(offset = 0, song?: AudioBuffer) {
+  function play(offset = 0, song?: AudioBuffer, segment?: Clip) {
     curtain = null;
     bursts.length = 0;
     start = clock() - offset;
-    paused = null;
+    frozen = null;
     local = song;
-    previous = offset - 0.04;
-    audio.track(song, Math.max(0, offset));
+    clip = segment;
+    resume(offset);
     progress(offset);
   }
   function tick() {
     frame = requestAnimationFrame(tick);
-    const now = clock();
-    if (now - last < (paused !== null ? 0.12 : 1 / 60 - 0.002)) return;
-    last = now;
-    const time = start === null ? null : (paused ?? now - start);
+    const wall = clock();
+    if (wall - last < (frozen !== null || covered ? 0.12 : 1 / 60 - 0.002)) return;
+    last = wall;
+    const now = frozen ?? wall;
+    const time = start === null ? null : now - start;
     while (bursts.length && bursts[0].at <= now) {
       const burst = bursts.shift()!;
-      if (now - burst.at < 0.25 && paused === null) void audio.effect(false, burst);
+      if (now - burst.at < 0.25 && frozen === null) void audio.effect(false, burst);
+    }
+    if (clip && time !== null && time >= clip.end) {
+      const done = clip.done;
+      stop();
+      done();
+      return;
     }
     if (time !== null && time >= duration) {
       // Let the last sparks and echoes decay under the replay controls.
       curtain = start;
       start = null;
-      paused = null;
+      frozen = null;
+      window.clearInterval(timer);
       audio.finishMusic();
       progress(duration);
-    } else if (time !== null && time !== previous) {
+    } else if (time !== null && frozen === null) {
       const step = Math.floor(time * 10);
       if (step !== reported) {
         progress(time);
         reported = step;
       }
-      const due = (at: number) => previous < at && time >= at && time - at < 0.25;
-      if (!local)
-        beats.forEach((beat, i) => {
-          if (due(beat)) audio.note(i);
-        });
-      for (const s of track) {
-        if (due(s.at - 0.9)) void audio.effect(true, s);
-        if (due(s.at)) void audio.effect(false, s);
-      }
-      previous = time;
     }
     const afterglow = curtain === null ? null : now - curtain;
-    scene.render(show, afterglow ?? time, now, soft);
+    scene.render(show, covered ? -2 : afterglow ?? time, now, soft, frozen !== null || covered);
   }
   tick();
   return {
@@ -84,20 +115,30 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     pan: scene.pan,
     center: scene.center,
     toWorld: scene.toWorld,
-    set(showing: Show, reduce: boolean) {
+    set(showing: Show, reduce: boolean, cover = false) {
       if (showing !== show) {
         show = showing;
         track = score(show);
         beats = rhythm(show);
       }
+      if (covered !== cover) last = -1;
+      covered = cover;
       soft = reduce;
     },
     toggle() {
       if (start === null) return;
-      if (paused === null) {
-        paused = clock() - start;
+      if (frozen === null) {
+        frozen = clock();
+        window.clearInterval(timer);
         audio.track();
-      } else play(paused, local);
+      } else {
+        // Rebase the scene clock too, keeping water and free shots in sync.
+        epoch += clock() - frozen;
+        last = -1;
+        const offset = frozen - start;
+        frozen = null;
+        resume(offset);
+      }
     },
     fire(shot: Shot, age = 0) {
       const at = clock() + 0.9 - age;
@@ -108,6 +149,7 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       bursts.sort((a, b) => a.at - b.at);
     },
     dispose() {
+      window.clearInterval(timer);
       cancelAnimationFrame(frame);
       scene.dispose();
       audio.dispose();

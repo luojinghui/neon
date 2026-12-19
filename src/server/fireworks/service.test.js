@@ -49,7 +49,7 @@ test('a family emoji, a heart and skin tone modifiers each count as one characte
 test('gallery accepts three ordered outlines and a minute of beats, without mixing formats', async (t) => {
   const { store } = await fixture(t);
   const outlines = [[[0, 0]], [[0.5, 0.5]], [[1, 1]]];
-  const scene = { color: show.color, text: show.text, outlines, beats: Array.from({ length: 300 }, (_, i) => i / 5) };
+  const scene = { theme: 'anniversary', voice: true, color: show.color, text: show.text, outlines, beats: Array.from({ length: 300 }, (_, i) => i / 5) };
   const created = await store.create({ kind: 'show', show: scene });
   assert.deepEqual((await store.read(created.id)).show, scene);
   for (const extra of [
@@ -68,6 +68,8 @@ test('rejects malformed snapshots and does not persist source files', async (t) 
   for (const extra of [
     { text: '长'.repeat(25) },
     { audio: 'file' },
+    { theme: 'unknown' },
+    { voice: 'custom text' },
     { outline: [[1.1, 0]] },
     { beats: [1, 0.4] },
     { color: 'invalid' }
