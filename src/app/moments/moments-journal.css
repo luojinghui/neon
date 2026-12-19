@@ -70,26 +70,6 @@
   -webkit-mask-image: linear-gradient(to bottom, #000 76%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 76%, transparent 100%);
 }
-/* 展开/收起：纯文字链接 + 箭头，紧贴正文渐隐处，不用按钮外框。 */
-.moment-expand-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  margin-top: 0.25rem;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  background: none;
-  color: hsl(var(--primary));
-  font: inherit;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-.moment-expand-toggle > [data-ui-icon] { transition: transform 180ms ease; }
-.moment-expand-toggle[aria-expanded='true'] > [data-ui-icon] { transform: rotate(180deg); }
-.moment-expand-toggle:focus-visible { outline: 2px solid hsl(var(--ring) / 0.6); outline-offset: 2px; }
 .moments-screen .moment-media-view { --moment-media-max-height: min(26rem, 55dvh); margin: 0 0 0.5rem; }
 .moments-screen .moment-attachments { margin: 0 0 0.625rem; }
 .moment-card-voice { padding: 0.25rem 0 0.625rem; }

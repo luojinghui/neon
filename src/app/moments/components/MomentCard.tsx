@@ -8,7 +8,7 @@ import { DeleteOutlined, EnvironmentOutlined, LoadingOutlined, MoreOutlined } fr
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createProfileHref } from '@/app/profile/navigation';
 import { deleteMoment } from '../client';
 import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
@@ -16,6 +16,7 @@ import { readExpandedMomentIds, rememberMomentListScroll, setMomentExpanded } fr
 import type { Moment } from '../types';
 import { MomentAvatar } from './MomentAvatar';
 import { MomentActions, type MomentReactionPatch } from './MomentActions';
+import { useMomentCollapse } from './MomentFeed';
 import { MomentBody } from './MomentBody';
 import { MomentMediaView } from './MomentMedia';
 import { MomentVoicePlayer } from './MomentVoice';
@@ -45,6 +46,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   });
   const textRef = useRef<HTMLDivElement>(null);
   const textId = useId();
+  const expandRef = useRef<HTMLButtonElement>(null);
   const activeMoment = localMoment.id === moment.id && Date.parse(localMoment.updatedAt) >= Date.parse(moment.updatedAt) ? localMoment : moment;
   const { interleavedBlocks, trailingImages, hasInterleavedImages } = splitTrailingImages(activeMoment.blocks);
   const displayMedia = trailingImages.length > 0 ? [...trailingImages, ...activeMoment.media] : activeMoment.media;
@@ -77,8 +79,14 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
 
   useLayoutEffect(() => {
     setExpanded(readExpandedMomentIds().includes(activeMoment.id));
+  }, [activeMoment.id]);
+
+  useLayoutEffect(() => {
     const element = textRef.current;
-    if (!element) return;
+    if (!element) {
+      setCanExpand(false);
+      return;
+    }
     const measure = () => {
       const style = getComputedStyle(element);
       const lineHeight = parseFloat(style.lineHeight);
@@ -91,6 +99,27 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [activeMoment.id, activeMoment.text, activeMoment.blocks, hasInterleavedImages]);
+
+  const collapse = useCallback(() => {
+    setExpanded(false);
+    setMomentExpanded(activeMoment.id, false);
+    const card = textRef.current?.closest('.moment-card');
+    const scroller = card?.closest('[data-moment-list]');
+    requestAnimationFrame(() => {
+      expandRef.current?.focus({ preventScroll: true });
+      if (card && scroller && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+        card.scrollIntoView({ block: 'start' });
+      }
+    });
+  }, [activeMoment.id]);
+
+  const focusCollapse = useMomentCollapse(textRef, canExpand && expanded, collapse);
+  const showMore = canExpand && !expanded;
+  const expand = (event: MouseEvent<HTMLElement>) => {
+    focusCollapse.current = event.detail === 0;
+    setExpanded(true);
+    setMomentExpanded(activeMoment.id, true);
+  };
 
   useEffect(() => {
     if (!copied) return undefined;
@@ -182,37 +211,24 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
 
       <div className="moment-entry-content" onClick={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest('a, button, input, textarea, [role="menuitem"]')) return;
+        if (!event.currentTarget.contains(target) || target.closest('a, button, input, textarea, video, audio, [role="menuitem"]')) return;
         if (window.getSelection()?.toString()) return;
+        if (showMore && !target.closest('.moment-card-comments')) {
+          expand(event);
+          return;
+        }
         rememberMomentListScroll(event.currentTarget);
         router.push(`/moments/${activeMoment.id}`);
       }}>
         {hasBodyContent && (
           <div className="moment-post-copy">
-            <div ref={textRef} id={textId} className={`moment-card-text${!expanded ? ' is-collapsed' : ''}${hasInterleavedImages ? ' has-inline-images' : ''}${canExpand && !expanded ? ' has-overflow' : ''}`}>
+            <div ref={textRef} id={textId} className={`moment-card-text${!expanded ? ' is-collapsed' : ''}${hasInterleavedImages ? ' has-inline-images' : ''}${showMore ? ' has-overflow' : ''}`}>
               <MomentBody text={activeMoment.text} blocks={interleavedBlocks} />
             </div>
-            {canExpand && (
-              <button
-                type="button"
-                className="moment-expand-toggle"
-                aria-expanded={expanded}
-                aria-controls={textId}
-                onClick={() => {
-                  const next = !expanded;
-                  setExpanded(next);
-                  setMomentExpanded(activeMoment.id, next);
-                  // 收起长文时，若卡片顶部已滚出视口，把卡片拉回来，避免用户“迷路”。
-                  const card = textRef.current?.closest('.moment-card');
-                  const scroller = card?.closest('[data-moment-list]');
-                  if (!next && card && scroller && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
-                    requestAnimationFrame(() => card.scrollIntoView({ block: 'start' }));
-                  }
-                }}
-              >
-                <span>{expanded ? '收起' : '展开全文'}</span>
-                <Icon name="down" size="sm" />
-              </button>
+            {showMore && (
+              <Button ref={expandRef} variant="ghost" size="sm" aria-expanded={false} aria-controls={textId} onClick={expand}>
+                查看更多<Icon name="down" size="sm" />
+              </Button>
             )}
           </div>
         )}
