@@ -227,6 +227,7 @@ test('vision Service Worker ignores documents, API calls, photos and foreign ori
   const events = {}, cached = new Map(); let network = 0;
   const cache = { match: async key => cached.get(key.url), put: async (key, response) => cached.set(key.url, response) };
   vm.runInNewContext(readFileSync(path.join(__dirname, '../public/vision-sw.js'), 'utf8'), {
+    importScripts: url => assert.equal(url, '/push-worker.js'),
     self: { location: { origin: 'https://neon.test' }, addEventListener: (name, cb) => { events[name] = cb; } },
     URL, caches: { open: async () => cache }, fetch: async () => { network++; return { ok: true, headers: { get: () => 'application/wasm' }, clone() { return this; } }; }
   });

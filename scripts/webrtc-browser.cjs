@@ -315,22 +315,28 @@ async function waitFor(check, label, timeout = 30000) {
     await require('./clipboard-browser.cjs')(host, url, output);
     if (process.env.WEBRTC_EFFECTS_TEST_IMAGE) {
       await host.goto(`${url}/doodle`);
-      await host.locator('input[type=file]').setInputFiles(process.env.WEBRTC_EFFECTS_TEST_IMAGE);
-      await host.locator('.portrait-controls').waitFor({ timeout: 120000 });
-      assert.match(await host.locator('.portrait-hint').innerText(), /已找到 1 张脸/);
-      await host.getByRole('button', { name: '兔兔冒泡', exact: true }).click();
+      await host.getByRole('button', { name: '换图', exact: true }).click();
+      const [chooser] = await Promise.all([
+        host.waitForEvent('filechooser'),
+        host.getByRole('button', { name: '从相册选择', exact: true }).click()
+      ]);
+      await chooser.setFiles(process.env.WEBRTC_EFFECTS_TEST_IMAGE);
+      await host.locator('button[aria-label="撤销"]:disabled').waitFor();
+      await host.getByRole('button', { name: '美颜', exact: true }).click();
+      await host.getByRole('button', { name: '人像特效', exact: true }).click();
+      await host.getByRole('button', { name: '兔兔冒泡', exact: true }).click({ timeout: 120000 });
+      await host.getByRole('tab', { name: '贴贴' }).click();
+      const portrait = host.locator('[aria-label="人像特效预览"] canvas');
+      const snapshot = () => portrait.evaluate(canvas => canvas.toDataURL('image/jpeg', .92));
+      let previous = await snapshot();
       for (const [name, id] of [['小狐探头', 'fox'], ['熊猫抱抱', 'panda'], ['独角兽之梦', 'unicorn']]) {
-        const previous = await host.locator('.doodle-result-image').getAttribute('src');
         await host.getByRole('button', { name, exact: true }).click();
-        await host.waitForFunction(before => {
-          const result = document.querySelector('.doodle-result-image');
-          return result?.src !== before && result?.complete && result?.naturalWidth === 1080 && document.querySelector('.doodle-live-preview')?.style.opacity !== '1';
-        }, previous);
-        const data = await host.evaluate(async () => {
-          const blob = await (await fetch(document.querySelector('.doodle-result-image').src)).blob();
-          return new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result.split(',')[1]); reader.readAsDataURL(blob); });
-        });
-        fs.writeFileSync(path.join(output, `portrait-${id}.jpg`), Buffer.from(data, 'base64'));
+        const preview = await waitFor(async () => {
+          const next = await snapshot();
+          return next !== previous && next;
+        }, name);
+        fs.writeFileSync(path.join(output, `portrait-${id}.jpg`), Buffer.from(preview.split(',')[1], 'base64'));
+        previous = preview;
       }
       await host.screenshot({ path: path.join(output, 'portrait-settings.png') });
       console.log('PASS static portrait editor remains unchanged by the independent call renderer');

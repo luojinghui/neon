@@ -115,6 +115,7 @@ nextApp
       .get('/healthz', (_req, res) =>
         res.status(200).json({ status: 'ok', releaseId })
       )
+      .use('/uploads/doodle', express.static(doodleShareRepository.uploadDirectory, { index: false, redirect: false, maxAge: 0 }))
       .use('/uploads/moments', express.static(momentRepository.uploadDirectory, { fallthrough: true, maxAge: '1h' }))
       .use('/uploads/islands', express.static(islandRepository.uploadDirectory, { fallthrough: true, maxAge: '1h' }))
       .use(express.static('public'))

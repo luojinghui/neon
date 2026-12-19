@@ -1,0 +1,77 @@
+.camera {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.view {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: hsl(var(--surface-inset));
+}
+.view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.view video[data-mirror='true'] {
+  transform: scaleX(-1);
+}
+.error,
+.controls {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  align-content: center;
+}
+.error {
+  padding: 8px;
+  text-align: center;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+}
+.count,
+.hint {
+  position: absolute;
+  border-radius: 9999px;
+  font-size: var(--font-size-display);
+  line-height: var(--line-height-display);
+  font-weight: var(--font-weight-semibold);
+  color: hsl(var(--foreground));
+  background: hsl(var(--surface) / 0.92);
+}
+.count {
+  width: 72px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+.hint {
+  bottom: 12px;
+  padding: 6px 12px;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-medium);
+}
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 480px) {
+  .camera {
+    flex-direction: row;
+  }
+  .row {
+    gap: 6px;
+  }
+}

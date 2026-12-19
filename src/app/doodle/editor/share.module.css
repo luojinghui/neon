@@ -1,0 +1,41 @@
+.share {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid hsl(var(--border));
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.info {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  font-weight: var(--font-weight-medium);
+}
+
+.expiry,
+.error {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-regular);
+  color: hsl(var(--foreground-secondary));
+}
+
+.error {
+  color: hsl(var(--danger));
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
