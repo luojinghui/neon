@@ -7,7 +7,8 @@ import { Modal } from '@/components/ui/modal';
 import { Tabs } from '@/components/ui/tabs';
 import { analyzePortrait, type PortraitAnalysis } from '../portrait/analyze';
 import { BACKGROUNDS, DEFAULT_PORTRAIT, FACE_EFFECTS, STICKERS, STICKER_COLORS, type PortraitSettings } from '../portrait/settings';
-import { loadImage, surface } from './image';
+import { loadImage } from './loadImage';
+import { surface } from './image';
 import s from './portraitLab.module.css';
 
 type Props = {
@@ -215,8 +216,8 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
             <Button variant="ghost" onClick={() => setSettings(plain)} disabled={!active}>
               重置
             </Button>
-            <Button icon={<Icon name="thunderbolt" />} onClick={shuffle}>
-              随机变身
+            <Button aria-label="随机变身" icon={<Icon name="thunderbolt" />} onClick={shuffle}>
+              随机
             </Button>
             <OkBtn />
           </div>
@@ -293,7 +294,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
                       </Button>
                     ))}
                   </div>
-                  <Range name="人物描边" value={settings.outline} change={(outline) => patch({ outline })} />
+                  <Range name="描边" value={settings.outline} change={(outline) => patch({ outline })} />
                 </>
               ) : (
                 <>
@@ -301,6 +302,8 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
                     {(tab === 'hair' ? STICKERS : FACE_EFFECTS).map((item) => (
                       <Button
                         key={item.id}
+                        aria-label={item.name}
+                        title={item.name}
                         variant="outline"
                         size="sm"
                         aria-pressed={(tab === 'hair' ? settings.sticker : settings.faceEffect) === item.id}
@@ -312,14 +315,11 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
                           )
                         }
                       >
-                        <span className={s.item}>
-                          {item.preview ? (
-                            <span aria-hidden className={s.thumbnail} style={{ backgroundImage: 'url(' + item.preview + ')' }} />
-                          ) : (
-                            <Icon name="stop" size={28} />
-                          )}
-                          {item.name}
-                        </span>
+                        {item.preview ? (
+                          <span aria-hidden className={s.thumbnail} style={{ backgroundImage: 'url(' + item.preview + ')' }} />
+                        ) : (
+                          <Icon name="stop" size={28} />
+                        )}
                       </Button>
                     ))}
                   </div>
@@ -359,7 +359,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
                     </div>
                   ) : (
                     <Range
-                      name="贴贴浓度"
+                      name="浓度"
                       value={settings.faceEffectStrength}
                       disabled={settings.faceEffect === 'none'}
                       change={(faceEffectStrength) => patch({ faceEffectStrength })}

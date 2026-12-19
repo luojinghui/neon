@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Studio from './editor/Studio';
+import PhotoEntry from './editor/PhotoEntry';
 
 export const metadata: Metadata = {
   title: '画镜 · Soul 星球',
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function DoodlePage() {
-  return <Studio />;
+  return <PhotoEntry />;
 }

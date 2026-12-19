@@ -38,8 +38,13 @@ export default function CardSettings({ edit, close, apply }: { edit: Edit; close
             </Button>
           ))}
         </div>
-        <Button variant="outline" aria-pressed={captioned} onClick={() => enable(!captioned)}>
-          {captioned ? '移除心情签名' : '添加心情签名'}
+        <Button
+          variant="outline"
+          aria-label={captioned ? '移除心情签名' : '添加心情签名'}
+          aria-pressed={captioned}
+          onClick={() => enable(!captioned)}
+        >
+          {captioned ? '− 心情签名' : '＋ 心情签名'}
         </Button>
         {captioned && (
           <>
@@ -60,7 +65,7 @@ export default function CardSettings({ edit, close, apply }: { edit: Edit; close
             />
             <Input
               aria-label="签名"
-              placeholder="你的签名"
+              placeholder="签名"
               maxLength={12}
               allowClear
               value={draft.signature}

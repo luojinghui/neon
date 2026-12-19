@@ -315,22 +315,33 @@ async function waitFor(check, label, timeout = 30000) {
     await require('./clipboard-browser.cjs')(host, url, output);
     if (process.env.WEBRTC_EFFECTS_TEST_IMAGE) {
       await host.goto(`${url}/doodle`);
-      await host.getByRole('button', { name: '换图', exact: true }).click();
-      const [chooser] = await Promise.all([
-        host.waitForEvent('filechooser'),
-        host.getByRole('button', { name: '从相册选择', exact: true }).click()
-      ]);
-      await chooser.setFiles(process.env.WEBRTC_EFFECTS_TEST_IMAGE);
-      await host.locator('button[aria-label="撤销"]:disabled').waitFor();
-      await host.getByRole('button', { name: '美颜', exact: true }).click();
-      await host.getByRole('button', { name: '人像特效', exact: true }).click();
-      await host.getByRole('button', { name: '兔兔冒泡', exact: true }).click({ timeout: 120000 });
+      const button = name => host.getByRole('button', { name, exact: true });
+      const pick = async files => {
+        const [chooser] = await Promise.all([host.waitForEvent('filechooser'), button('选图').click()]);
+        await chooser.setFiles(files);
+      };
+      await button('选图').waitFor();
+      await button('拍照').waitFor();
+      assert.equal(await host.evaluate(() => window.__captures.length), 0, 'entry must not open the camera');
+      assert.equal(await button('换图').isVisible(), false, 'entry must not show an editor with a default photo');
+      await pick([]);
+      await button('拍照').click();
+      await host.getByRole('dialog').getByRole('button', { name: '拍照', exact: true }).click();
+      await button('换图').waitFor();
+      await waitFor(() => host.evaluate(() => window.__tracks.length && window.__tracks.every(track => track.readyState === 'ended')), 'camera release after taking a photo');
+      await host.reload();
+      await pick(process.env.WEBRTC_EFFECTS_TEST_IMAGE);
+      await button('换图').waitFor();
+      assert.ok(await button('撤销').isDisabled(), 'a selected photo starts with an empty history');
+      await button('美颜').click();
+      await button('人像特效').click();
+      await button('兔兔冒泡').click({ timeout: 120000 });
       await host.getByRole('tab', { name: '贴贴' }).click();
       const portrait = host.locator('[aria-label="人像特效预览"] canvas');
       const snapshot = () => portrait.evaluate(canvas => canvas.toDataURL('image/jpeg', .92));
       let previous = await snapshot();
       for (const [name, id] of [['小狐探头', 'fox'], ['熊猫抱抱', 'panda'], ['独角兽之梦', 'unicorn']]) {
-        await host.getByRole('button', { name, exact: true }).click();
+        await button(name).click();
         const preview = await waitFor(async () => {
           const next = await snapshot();
           return next !== previous && next;

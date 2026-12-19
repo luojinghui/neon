@@ -37,9 +37,21 @@ const adjustNames = {
 };
 const beautyNames = { smooth: '磨皮', whiten: '美白', blush: '红润', glow: '柔光' };
 const keys = <T extends object>(data: T) => Object.keys(data) as (keyof T)[];
-function Choice({ label, selected, onClick, children }: { label: string; selected: boolean; onClick: () => void; children: ReactNode }) {
+function Choice({
+  label,
+  caption = label,
+  selected,
+  onClick,
+  children
+}: {
+  label: string;
+  caption?: string;
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <Button data-ui-surface="" variant="ghost" aria-label={label} aria-pressed={selected} className={s.option} onClick={onClick}>
+    <Button data-ui-surface="" variant="ghost" aria-label={label} title={label} aria-pressed={selected} className={s.option} onClick={onClick}>
       <span className={s.tile}>
         {children}
         {selected && (
@@ -48,7 +60,7 @@ function Choice({ label, selected, onClick, children }: { label: string; selecte
           </span>
         )}
       </span>
-      <span className={s.label}>{label}</span>
+      {caption && <span className={s.label}>{caption}</span>}
     </Button>
   );
 }
@@ -58,7 +70,8 @@ function Slider({
   set,
   min = 0,
   max = 100,
-  disabled = false
+  disabled = false,
+  compact = false
 }: {
   label: string;
   value: number;
@@ -66,13 +79,14 @@ function Slider({
   min?: number;
   max?: number;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const percent = (n: number) => ((n - min) / (max - min)) * 100 + '%';
   const start = percent(Math.max(min, Math.min(0, value))),
     end = percent(Math.max(0, value));
   return (
     <label className={s.range} data-inactive={disabled}>
-      <span>{label}</span>
+      {!compact && <span>{label}</span>}
       <input
         type="range"
         aria-label={label}
@@ -184,6 +198,7 @@ export default function Panel({
             ))}
           </div>
           <Slider
+            compact
             label={adjustNames[param]}
             min={['grain', 'vignette', 'sharpen'].includes(param) ? 0 : -100}
             value={adjustments[param]}
@@ -196,7 +211,7 @@ export default function Panel({
       content = (
         <>
           <div className={s.track} ref={track}>
-            <Choice label="人像特效" selected={!!edit.portrait} onClick={onPortrait}>
+            <Choice caption="特效" label="人像特效" selected={!!edit.portrait} onClick={onPortrait}>
               <Icon name="smile" size={26} />
             </Choice>
             {keys(beautyNames).map((key) => (
@@ -207,10 +222,16 @@ export default function Panel({
             ))}
           </div>
           <div className={s.transforms}>
-            <Button variant="ghost" size="sm" aria-pressed={beautified} onClick={() => update({ beauty: beautified ? clean.beauty : natural })}>
-              一键美颜
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="一键美颜"
+              aria-pressed={beautified}
+              onClick={() => update({ beauty: beautified ? clean.beauty : natural })}
+            >
+              自动
             </Button>
-            <Slider label={beautyNames[face]} value={beauty[face]} set={(n) => update({ beauty: { ...beauty, [face]: n } }, face)} />
+            <Slider compact label={beautyNames[face]} value={beauty[face]} set={(n) => update({ beauty: { ...beauty, [face]: n } }, face)} />
           </div>
         </>
       );
@@ -254,7 +275,7 @@ export default function Panel({
         <>
           <div className={s.track} ref={track} data-grid="brushes">
             {brushes.map((kind) => (
-              <Choice key={kind} selected={pen.kind === kind} label={kind} onClick={() => setPen({ ...pen, kind })}>
+              <Choice key={kind} selected={pen.kind === kind} caption="" label={kind} onClick={() => setPen({ ...pen, kind })}>
                 {kind === '橡皮' ? (
                   <Icon name="clear" size={25} />
                 ) : (
@@ -291,7 +312,7 @@ export default function Panel({
                 onChange={(e) => setPen({ ...pen, color: e.target.value, kind: ['彩虹', '橡皮'].includes(pen.kind) ? '画笔' : pen.kind })}
               />
             </label>
-            <Slider label="笔触大小" min={1} max={14} value={pen.size} set={(size) => setPen({ ...pen, size })} />
+            <Slider compact label="笔触大小" min={1} max={14} value={pen.size} set={(size) => setPen({ ...pen, size })} />
             <Button
               variant="ghost"
               disabled={!edit.strokes.length}
@@ -308,11 +329,17 @@ export default function Panel({
         <>
           {framing ? (
             <div key="frames" className={s.track} ref={track} data-grid="stickers">
-              <Choice label="无画框" selected={!edit.doodle} onClick={() => update({ doodle: null })}>
+              <Choice caption="" label="无画框" selected={!edit.doodle} onClick={() => update({ doodle: null })}>
                 <Art name="none" />
               </Choice>
               {stamps.map(({ id, name }, i) => (
-                <Choice key={id} label={name} selected={id === edit.doodle} onClick={() => update({ doodle: edit.doodle === id ? null : id })}>
+                <Choice
+                  key={id}
+                  caption=""
+                  label={name}
+                  selected={id === edit.doodle}
+                  onClick={() => update({ doodle: edit.doodle === id ? null : id })}
+                >
                   {frames[i] && (
                     <span
                       className={s.preview}
@@ -324,7 +351,7 @@ export default function Panel({
             </div>
           ) : (
             <div key="stickers" className={s.track} ref={track} data-grid="stickers">
-              <Choice label="清除" selected={!sticker.id && !edit.doodle} onClick={reset}>
+              <Choice caption="" label="清除" selected={!sticker.id && !edit.doodle} onClick={reset}>
                 <Art name="none" />
               </Choice>
               {stickers.map(([id, label]) => (
@@ -332,6 +359,7 @@ export default function Panel({
                   key={id}
                   selected={sticker.id === id}
                   label={label}
+                  caption=""
                   onClick={() => update({ sticker: { ...sticker, id: sticker.id === id ? '' : id } })}
                 >
                   <span className={s.asset} style={{ backgroundImage: 'url(' + stickerSrc(id) + ')' }} />
@@ -343,13 +371,14 @@ export default function Panel({
             <Button variant="outline" size="sm" icon={<Icon name={framing ? 'smile' : 'picture'} />} onClick={() => setFraming(!framing)}>
               {framing ? '贴纸' : '画框'}
             </Button>
-            {sticker.id && !framing ? (
+            {sticker.id && !framing && (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setRotate(!rotate)}>
                   {rotate ? '角度' : '大小'}
                   <Icon name="swap" />
                 </Button>
                 <Slider
+                  compact
                   label={rotate ? '角度' : '大小'}
                   min={rotate ? -180 : 8}
                   max={rotate ? 180 : 72}
@@ -357,8 +386,6 @@ export default function Panel({
                   set={(n) => update({ sticker: { ...sticker, [rotate ? 'rotation' : 'size']: n } }, 'sticker')}
                 />
               </>
-            ) : (
-              <div className={s.tip}>{framing ? '选一款手绘画框' : '点选贴纸，拖动调整位置'}</div>
             )}
           </div>
         </>
@@ -369,7 +396,7 @@ export default function Panel({
         <div className={s.textTools}>
           <Input
             aria-label="照片文字"
-            placeholder="写一句话，拖到喜欢的位置"
+            placeholder="输入文字"
             maxLength={24}
             allowClear
             value={text.value}
@@ -398,16 +425,16 @@ export default function Panel({
       content = (
         <>
           <div className={s.track} ref={track} data-grid="poster">
-            <Choice label="无海报" selected={edit.poster === -1} onClick={() => update({ poster: -1 })}>
+            <Choice caption="" label="无海报" selected={edit.poster === -1} onClick={() => update({ poster: -1 })}>
               <Art name="none" />
             </Choice>
             {DOODLE_TEMPLATES.map(({ id, name }, index) => (
-              <Choice key={id} label={name} selected={edit.poster === index} onClick={() => update({ poster: index })}>
+              <Choice key={id} caption="" label={name} selected={edit.poster === index} onClick={() => update({ poster: index })}>
                 {posters[index] && <span className={s.preview} style={{ backgroundImage: 'url(' + posters[index] + ')' }} />}
               </Choice>
             ))}
           </div>
-          {edit.poster !== -1 ? (
+          {edit.poster !== -1 && (
             <div className={s.inline}>
               <Input
                 aria-label="海报称号"
@@ -434,8 +461,6 @@ export default function Panel({
                 设置
               </Button>
             </div>
-          ) : (
-            <div className={s.tip}>选一款海报，自定义称号和配色</div>
           )}
         </>
       );
@@ -455,30 +480,15 @@ export default function Panel({
         {keys(tools).map((t) => (
           <Button key={t} variant="ghost" data-ui-surface="" aria-pressed={tool === t} onClick={() => select(t)}>
             <span className={s.tool}>
-              <Art name={t} size={25} />
+              <Art name={t} size={23} />
               {t}
             </span>
           </Button>
         ))}
       </nav>
       <div className={s.panelTitle}>
-        <h2>
-          {
-            {
-              风格: '风格滤镜',
-              调节: '画面调节',
-              美颜: '人像美颜',
-              贴纸: framing ? '手绘画框' : '趣味贴纸',
-              涂鸦: '魔法画笔',
-              文字: '添加文字',
-              裁剪: '裁剪旋转',
-              海报: '角色海报'
-            }[tool]
-          }
-        </h2>
-        <Button variant="ghost" size="sm" icon={<Art name="reset" size={15} />} onClick={reset}>
-          重置
-        </Button>
+        <h2>{tool === '贴纸' && framing ? '画框' : tool}</h2>
+        <Button variant="ghost" aria-label={'重置' + tool} title="重置" icon={<Art name="reset" size={17} />} onClick={reset} />
       </div>
       <div key={tool} className={s.contents} data-range={canReset}>
         {content}

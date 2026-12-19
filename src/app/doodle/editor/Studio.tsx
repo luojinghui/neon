@@ -1,9 +1,10 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import dynamic from 'next/dynamic';
-import { TopBarBack } from '@/components/topbar';
+import { useConfirm } from '@/components/ui/confirm';
+import { loadImage } from './loadImage';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { Popover } from '@/components/ui/popover';
@@ -15,12 +16,9 @@ import { Art, Mark, type Tool } from './art';
 import Panel from './Panel';
 import {
   clean,
-  demo,
-  sample,
   composite,
   getFrame,
   frameThumbnails,
-  loadImage,
   photoCanvas,
   stickerSrc,
   surface,
@@ -31,11 +29,10 @@ import {
 } from './image';
 import s from './studio.module.css';
 
-const Camera = dynamic(() => import('./Camera'));
 const PortraitLab = dynamic(() => import('./PortraitLab'));
 const Share = dynamic(() => import('./Share'));
 const CardSettings = dynamic(() => import('./CardSettings'));
-const initial = { list: [clean, demo], cursor: 1 };
+const initial = { list: [clean], cursor: 0 };
 function useEdits() {
   const [history, change] = useState(initial);
   const { list, cursor } = history;
@@ -69,28 +66,32 @@ function useEdits() {
       return { list: items, cursor: items.length - 1 };
     });
   }
-  function restart(isSample: boolean) {
-    finish();
-    change(isSample ? initial : { list: [clean], cursor: 0 });
-  }
-  return { edit: list[cursor], update, step, finish, restart, canUndo: cursor > 0, canRedo: cursor < list.length - 1 };
+  return { edit: list[cursor], update, step, finish, canUndo: cursor > 0, canRedo: cursor < list.length - 1 };
 }
 
 type Export = { edit: Edit; url: string; file: File; width: number; height: number };
 type Move = { pointer: number; start: Point; origin: Point; layer: 'text' | 'sticker' | 'crop' };
 const descriptions: Partial<Record<Tool, string>> = {
-  涂鸦: '在照片上画一画',
+  涂鸦: '在照片上绘制',
   裁剪: '双指缩放，拖动调整构图',
   贴纸: '拖动贴纸调整位置',
   文字: '拖动文字调整位置'
 };
 const limit = (n: number) => Math.min(0.96, Math.max(0.04, n));
 
-export default function Studio() {
-  const { edit, update, step, finish, restart, canUndo, canRedo } = useEdits();
+type StudioProps = {
+  image: HTMLImageElement;
+  captured: boolean;
+  picking: boolean;
+  onBack: () => void;
+  onReplace: () => void;
+};
+
+export default function Studio({ image, captured, picking, onBack, onReplace }: StudioProps) {
+  const modal = useConfirm();
+  const { edit, update, step, finish, canUndo, canRedo } = useEdits();
   const [tool, select] = useState<Tool>('风格');
-  const [dialog, open] = useState<'load' | 'save' | 'camera' | 'portrait' | 'card' | null>(null);
-  const [image, setImage] = useState<HTMLImageElement>();
+  const [dialog, open] = useState<'save' | 'portrait' | 'card' | null>(null);
   const source = edit.portrait || image;
   const [publishing, setPublishing] = useState(false);
   const [frames, setFrames] = useState<string[]>([]);
@@ -100,11 +101,10 @@ export default function Studio() {
   const [large, expand] = useState(false);
   const [busy, loading] = useState(false);
   const [result, setResult] = useState<Export>();
+  const exported = useRef<Edit | null>(null);
   const [notice, notify] = useState('');
   const canvas = useRef<HTMLCanvasElement>(null);
   const base = useRef<{ key: string; image: HTMLImageElement; canvas: HTMLCanvasElement } | null>(null);
-  const album = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
   const drag = useRef<Move | null>(null);
   const fingers = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; center: Point; initial: Edit['crop'] } | null>(null);
@@ -120,9 +120,9 @@ export default function Studio() {
   const brush = useBrush(drawing, edit.strokes, (strokes) => update({ strokes }));
   const movable = tool === '裁剪' || (tool === '贴纸' && !!sticker.id) || (tool === '文字' && !!text.value);
   const editingLayer = (movable || drawing) && !large && edit.poster >= 0;
-  const frameRatio = source ? getFrame(source, crop).ratio : 3 / 4;
+  const frameRatio = getFrame(source, crop).ratio;
   const showPoster = edit.poster >= 0 && !editingLayer;
-  const ratio = comparing && image ? image.width / image.height : showPoster ? 3 / 4 : frameRatio;
+  const ratio = comparing ? image.width / image.height : showPoster ? 3 / 4 : frameRatio;
   const [interactive, interact] = useState(false);
   const overlay = useCallback(async (id: string) => {
     if (!id) return;
@@ -130,18 +130,6 @@ export default function Studio() {
     return stamp.current.get(id);
   }, []);
   useEffect(() => {
-    let active = true;
-    loadImage(sample)
-      .then((img) => {
-        if (active) setImage((previous) => previous || img);
-      })
-      .catch(() => notify('样片加载失败，请选择照片'));
-    return () => {
-      active = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!source) return;
     const id = requestAnimationFrame(() => {
       setThumbs(thumbnails(source));
       setPosters([]);
@@ -150,12 +138,12 @@ export default function Studio() {
     return () => cancelAnimationFrame(id);
   }, [source]);
   useEffect(() => {
-    if (tool !== '贴纸' || !source || frames.length) return;
+    if (tool !== '贴纸' || frames.length) return;
     const id = requestAnimationFrame(() => setFrames(frameThumbnails(source)));
     return () => cancelAnimationFrame(id);
   }, [tool, source, frames.length]);
   useEffect(() => {
-    if (tool !== '海报' || !source || posters.length) return;
+    if (tool !== '海报' || posters.length) return;
     const id = requestAnimationFrame(() => setPosters(templates(photoCanvas(source, clean, 480))));
     return () => cancelAnimationFrame(id);
   }, [tool, source, posters.length]);
@@ -172,7 +160,6 @@ export default function Studio() {
   );
   useEffect(() => {
     const current = comparing ? image : source;
-    if (!current) return;
     let valid = true;
     const id = requestAnimationFrame(async () => {
       try {
@@ -212,7 +199,8 @@ export default function Studio() {
   ]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (dialog || e.target instanceof HTMLInputElement) return;
+      if (dialog || picking || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest('[aria-modal="true"]')))
+        return;
       if (e.key === 'Escape') {
         compare(false);
         expand(false);
@@ -224,7 +212,7 @@ export default function Studio() {
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [dialog, step]);
+  }, [dialog, picking, step]);
   useEffect(() => {
     if (!large) return;
     closeLarge.current?.focus();
@@ -275,7 +263,6 @@ export default function Studio() {
     if (layer === 'crop') interact(true);
   }
   function move(dx: number, dy: number, origin: Point, layer: Move['layer']) {
-    if (!source) return;
     const x = origin.x + dx,
       y = origin.y + dy;
     if (layer === 'crop') {
@@ -286,7 +273,7 @@ export default function Studio() {
   function onMove(e: PointerEvent<HTMLCanvasElement>) {
     if (!fingers.current.has(e.pointerId)) return;
     fingers.current.set(e.pointerId, position(e));
-    if (pinch.current && source) {
+    if (pinch.current) {
       const { initial, distance, center } = pinch.current;
       const next = span(e.currentTarget);
       const zoom = Math.min(300, Math.max(100, Math.round((initial.zoom * next.distance) / distance)));
@@ -314,34 +301,18 @@ export default function Studio() {
     finish();
     interact(false);
   }
-  async function replace(file?: File) {
-    if (busy) return;
-    open(null);
-    loading(true);
-    const src = file ? URL.createObjectURL(file) : sample;
-    try {
-      const img = await loadImage(src);
-      if (file && !file.size) throw new Error();
-      setImage(img);
-      setResult(undefined);
-      setPosters([]);
-      restart(!file);
-      select('风格');
-      compare(false);
-    } catch {
-      notify('无法读取图片，请换一张 JPG 或 PNG 照片');
-    } finally {
-      loading(false);
-      if (file) URL.revokeObjectURL(src);
-    }
-  }
-  function pick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file) void replace(file);
+  function leave() {
+    if ((!captured && edit === clean) || edit === exported.current) return onBack();
+    modal.confirm({
+      title: '退出编辑？',
+      content: '未保存的内容将丢失。',
+      okText: '退出',
+      cancelText: '继续编辑',
+      onOk: onBack
+    });
   }
   async function render(work: Edit, qr?: CanvasImageSource) {
-    const input = work.portrait || image!;
+    const input = work.portrait || image;
     const output = surface(1, 1);
     const edge = work.poster >= 0 ? 1440 : Math.min(2048, Math.max(input.width, input.height));
     const photo = photoCanvas(input, work, edge);
@@ -350,7 +321,7 @@ export default function Studio() {
     return { blob, width: output.width, height: output.height };
   }
   async function save() {
-    if (!image || busy) return;
+    if (picking || busy) return;
     compare(false);
     loading(true);
     try {
@@ -369,6 +340,7 @@ export default function Studio() {
     if (!result) return;
     try {
       await navigator.share({ files: [result.file] });
+      exported.current = result.edit;
     } catch (error) {
       if ((error as Error).name !== 'AbortError') notify('无法分享，请长按图片保存');
     }
@@ -394,12 +366,10 @@ export default function Studio() {
     compare(false);
   }
   return (
-    <main ref={root} className={s.studio} data-large={large}>
-      <input ref={album} hidden type="file" accept="image/*" onChange={pick} />
-      <input ref={camera} hidden type="file" capture="user" accept="image/*" onChange={pick} />
+    <main ref={root} className={s.studio} data-large={large} inert={picking}>
       <header className={s.header}>
         <div className={s.brand}>
-          <TopBarBack />
+          <Button aria-label="返回选图" title="返回选图" icon={<Icon name="left" />} disabled={busy || picking} onClick={leave} />
           <h1>
             <Mark />
             画镜
@@ -414,12 +384,14 @@ export default function Studio() {
                 <ThemeToggle />
                 <Button
                   variant="ghost"
+                  size="sm"
+                  aria-label="还原原图"
                   onClick={() => {
                     update({ ...clean, card: undefined, portrait: undefined, portraitSettings: undefined });
                     compare(false);
                   }}
                 >
-                  还原原图
+                  还原
                 </Button>
               </div>
             }
@@ -428,11 +400,17 @@ export default function Studio() {
           </Popover>
         </div>
         <div className={s.actions}>
-          <Button variant="ghost" icon={<Art name="album" size={20} />} disabled={busy} onClick={() => open('load')}>
-            换图
-          </Button>
-          <Button variant="primary" data-pill="" icon={<Art name="save" size={18} />} disabled={!image} loading={busy} onClick={save}>
-            保存
+          <Button
+            variant="ghost"
+            size="lg"
+            icon={<Art name="album" size={21} />}
+            aria-label="换图"
+            title="换图"
+            disabled={busy || picking}
+            onClick={onReplace}
+          />
+          <Button variant="primary" data-pill="" icon={<Art name="save" size={16} />} disabled={picking} loading={busy} onClick={save}>
+            <span className="text-caption">保存</span>
           </Button>
         </div>
       </header>
@@ -444,6 +422,7 @@ export default function Studio() {
                 ref={canvas}
                 data-draw={drawing}
                 aria-label="画镜照片预览"
+                aria-description={movable || drawing ? descriptions[tool] : undefined}
                 data-movable={movable && !large}
                 tabIndex={movable && !large ? 0 : undefined}
                 onKeyDown={(e) => {
@@ -473,22 +452,13 @@ export default function Studio() {
               )}
               {editingLayer && !comparing && (
                 <div className={s.back}>
-                  <Button size="sm" onClick={() => select('海报')}>
-                    查看海报
+                  <Button size="sm" aria-label="查看海报" onClick={() => select('海报')}>
+                    海报
                   </Button>
                 </div>
               )}
-              {!image && (
-                <span className={s.wait}>
-                  <Icon name="loading" size={32} />
-                </span>
-              )}
               {tool === '裁剪' && !large && !comparing && <span className={s.grid} />}
-              {((movable && !large) || comparing || (drawing && !edit.strokes.length)) && (
-                <span key={comparing ? '原图' : tool} className={s.hint} data-tip={!comparing}>
-                  {comparing ? '原图' : descriptions[tool]}
-                </span>
-              )}
+              {comparing && <span className={s.hint}>原图</span>}
             </div>
           </div>
           <div className={s.bar}>
@@ -518,10 +488,10 @@ export default function Studio() {
                 }}
               />
             </div>
-            <Button data-ui-surface="" variant="ghost" onClick={randomize}>
+            <Button data-ui-surface="" variant="ghost" aria-label="随机灵感" title="随机灵感" onClick={randomize}>
               <span className={s.lucky}>
                 <Art name="dice" size={19} />
-                随机灵感
+                随机
               </span>
             </Button>
             <div>
@@ -586,7 +556,7 @@ export default function Studio() {
               frames,
               pen: brush.pen,
               setPen: brush.setPen,
-              onPortrait: () => image && open('portrait'),
+              onPortrait: () => open('portrait'),
               onCard: () => open('card')
             }}
           />
@@ -597,35 +567,7 @@ export default function Studio() {
           {notice}
         </div>
       )}
-      <Modal open={dialog === 'load'} centered width={394} title="更换照片" footer={null} onCancel={() => open(null)}>
-        <div className={s.sheet}>
-          <Button size="lg" variant="primary" icon={<Art name="album" size={20} />} onClick={() => album.current?.click()}>
-            从相册选择
-          </Button>
-          <Button size="lg" icon={<Icon name="camera" size={20} />} onClick={() => open('camera')}>
-            拍一张
-          </Button>
-          <Button variant="ghost" onClick={() => replace()}>
-            使用示例照片
-          </Button>
-          <p>换图会清空当前编辑。编辑和下载均在本机完成。</p>
-        </div>
-      </Modal>
-      {dialog === 'camera' && (
-        <Camera
-          onCapture={replace}
-          onClose={() => open(null)}
-          onAlbum={() => {
-            open(null);
-            album.current?.click();
-          }}
-          onNative={() => {
-            open(null);
-            camera.current?.click();
-          }}
-        />
-      )}
-      {image && dialog === 'portrait' && (
+      {dialog === 'portrait' && (
         <PortraitLab
           image={image}
           initial={edit.portraitSettings}
@@ -650,7 +592,7 @@ export default function Studio() {
         open={dialog === 'save'}
         centered
         width={410}
-        title="保存作品"
+        title="保存"
         footer={null}
         closable={!publishing}
         onCancel={() => !publishing && open(null)}
@@ -661,10 +603,11 @@ export default function Studio() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={result.url} alt="画镜导出作品" data-selectable="" />
             <p>
-              JPG · {result.width} × {result.height}　也可长按图片保存
+              JPG · {result.width} × {result.height} · 可长按保存
             </p>
             <Button
               size="lg"
+              aria-label="下载图片"
               variant="primary"
               icon={<Art name="save" size={18} />}
               onClick={() => {
@@ -673,25 +616,24 @@ export default function Studio() {
                 a.download = result.file.name;
                 document.body.append(a);
                 a.click();
+                exported.current = result.edit;
                 a.remove();
               }}
             >
-              下载图片
+              下载
             </Button>
             {navigator.canShare?.({ files: [result.file] }) && (
               <Button icon={<Icon name="share" />} onClick={share}>
                 系统分享
               </Button>
             )}
-            {image && (
-              <Share
-                image={image}
-                file={result.file}
-                edit={result.edit}
-                renderQR={async (qr) => (await render(result.edit, qr)).blob}
-                onPublishingChange={setPublishing}
-              />
-            )}
+            <Share
+              image={image}
+              file={result.file}
+              edit={result.edit}
+              renderQR={async (qr) => (await render(result.edit, qr)).blob}
+              onPublishingChange={setPublishing}
+            />
           </div>
         )}
       </Modal>

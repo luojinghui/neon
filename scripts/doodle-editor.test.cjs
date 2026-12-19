@@ -16,7 +16,7 @@ function load(name, dependencies = {}, document) {
 
 const effects = load('effects');
 const beauty = load('beauty');
-const { getFrame, photoCanvas, clean, ratios, filters, sample } = load('image', { './effects': effects, './beauty': beauty }, {
+const { getFrame, photoCanvas, clean, ratios, filters } = load('image', { './effects': effects, './beauty': beauty }, {
   createElement: () => {
     const calls = [];
     const context = { calls, getContext: () => context, fillRect() {}, save() {}, restore() {} };
@@ -26,13 +26,23 @@ const { getFrame, photoCanvas, clean, ratios, filters, sample } = load('image', 
   }
 });
 
-test('the sample exists and the static file server cannot redirect the editor route to a directory', () => {
-  const root = path.join(__dirname, '../public');
-  assert.equal(existsSync(path.join(root, 'doodle')), false);
-  assert.ok(existsSync(path.join(root, sample)));
+test('the static file server cannot redirect the editor route to a directory', () => {
+  assert.equal(existsSync(path.join(__dirname, '../public/doodle')), false);
 });
 
 const photo = { width: 800, height: 400 };
+test('new photos keep their full frame without a default filter, poster or decoration', () => {
+  const canvas = photoCanvas(photo, clean, 800);
+  assert.deepEqual([canvas.width, canvas.height], [photo.width, photo.height]);
+  assert.deepEqual(canvas.calls.at(-1), ['drawImage', photo, -400, -200, 800, 400]);
+  assert.equal(clean.style, 'original');
+  assert.equal(clean.poster, -1);
+  assert.equal(clean.doodle, null);
+  assert.equal(clean.sticker.id, '');
+  assert.equal(clean.text.value, '');
+  assert.deepEqual(clean.strokes, []);
+});
+
 test('dragging to the limit keeps every crop covered and preserves the photo aspect ratio', () => {
   for (const angle of [0, 90, 180, 270]) for (const ratio of Object.keys(ratios)) {
     const frame = getFrame(photo, { ...clean.crop, ratio, angle, zoom: 150, x: 99, y: -99 });

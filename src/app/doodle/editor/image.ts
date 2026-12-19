@@ -66,19 +66,9 @@ export const clean: Edit = {
   theme: 0,
   title: '不赶时间探险家'
 };
-export const demo: Edit = { ...clean, style: 'cool', intensity: 75, doodle: 'summer' };
-export const sample = '/doodle-assets/sea.jpg';
 export function stickerSrc(id: string) {
   return '/portrait-stickers/' + id + '.png';
 }
-export async function loadImage(src: string) {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
-  if (!image.naturalWidth || !image.naturalHeight) throw new Error();
-  return image;
-}
-
 export function surface(width: number, height: number) {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(width));

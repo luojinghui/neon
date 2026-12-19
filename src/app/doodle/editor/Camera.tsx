@@ -187,7 +187,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
     <Modal
       open
       centered
-      title="画镜相机"
+      title="拍照"
       onCancel={onClose}
       footer={null}
       draggable={false}
