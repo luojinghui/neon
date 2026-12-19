@@ -137,7 +137,7 @@ function buildParticles(photo: Source, regions: Region[], person?: Uint8Array) {
   const { width: w, height: h } = photo;
   const mask = person ?? cutout(photo);
   const { light, sum, coverage, area, left, top, right, bottom, count, centre, span } = exposure(photo, mask);
-  if (!count) return new Float32Array();
+  if (!count) return;
   let side = Math.max(w, h), cx = w / 2, cy = h / 2;
   if (person) {
     side = Math.max(right - left + 1, bottom - top + 1) * 1.065;
@@ -158,6 +158,7 @@ function buildParticles(photo: Source, regions: Region[], person?: Uint8Array) {
   // reveals a longer prefix of this same field, without moving existing dots.
   const steps = 369;
   const priorities = new Float32Array(steps * steps);
+  const retention = new Uint8Array(priorities.length);
   const candidates = new Float32Array(5 * priorities.length);
   const order: number[] = [];
   let seed = 1297557;
@@ -211,6 +212,12 @@ function buildParticles(photo: Source, regions: Region[], person?: Uint8Array) {
       if (chance >= weight * 0.75) continue;
       const n = order.length;
       const rank = chance / weight;
+      // Keep the silhouette and feature centres intact. Thin broad, bright
+      // areas more than folds or hair, especially when landmarks are reliable.
+      const core = clamp(Math.max(edge * 3.5, face * 0.68 + features, features * 3));
+      const texture = clamp((Math.abs(coarse) + Math.abs(fine)) / span * 2.5);
+      const fill = (regions.length ? 0.43 : 0.58) + 0.17 * texture;
+      retention[n] = Math.round(255 * (fill + (1 - fill) * core));
       // Reserve more of the sparsest setting for eyes, brows and lips.
       priorities[n] = rank * (1 - 0.6 * emphasis * clamp(1 - rank / 0.5));
       order.push(n);
@@ -221,25 +228,37 @@ function buildParticles(photo: Source, regions: Region[], person?: Uint8Array) {
       candidates[n * 5 + 4] = emphasis;
     }
   }
-  if (order.length < 20) return new Float32Array();
+  if (order.length < 20) return;
   order.sort((a, b) => priorities[a] - priorities[b]);
-  const points = new Float32Array(5 * Math.min(PARTICLE_LIMIT, order.length));
-  for (let i = 0; i < points.length / 5; i++) {
-    for (let j = 0; j < 5; j++) points[5 * i + j] = candidates[5 * order[i] + j];
+  // Thin only after applying the cap. Otherwise lower-ranked fill would
+  // replace every removed point in dense photos. Map each original slider
+  // prefix to its retained length so protected stars never move or disappear.
+  const limit = Math.min(PARTICLE_LIMIT, order.length);
+  const retained = new Uint16Array(limit + 1);
+  const points = new Float32Array(5 * limit);
+  let kept = 0;
+  for (let i = 0; i < limit; i++) {
+    const index = order[i];
+    if (rand() * 255 < retention[index]) {
+      for (let j = 0; j < 5; j++) points[5 * kept + j] = candidates[5 * index + j];
+      kept++;
+    }
+    retained[i + 1] = kept;
   }
-  return points;
+  return { points, retained, limit };
 }
 
 export function prepareSampling(source: Source) {
   const regions = (source.faces ?? []).filter((f) => f.length >= 468).map((face) => faceRegion(face, source.width, source.height));
   const person = people(source, regions);
-  const points = buildParticles(source, regions, person);
+  const field = buildParticles(source, regions, person);
   return {
     detected: !!person || regions.length > 0,
     sample(detail: number) {
+      if (!field) return new Float32Array();
       const q = clamp(detail / 100);
       const density = 0.25 + 0.75 * q * (1.82 - 0.82 * q);
-      return points.subarray(0, 5 * Math.round(points.length / 5 * density));
+      return field.points.subarray(0, 5 * field.retained[Math.round(field.limit * density)]);
     }
   };
 }

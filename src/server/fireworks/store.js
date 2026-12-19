@@ -1,4 +1,4 @@
-const { validGreeting } = require('../../lib/fireworksText');
+const { validGreeting, validSign, validEmoji } = require('../../lib/fireworksText');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
@@ -16,24 +16,50 @@ const particles = z.string().refine((value) => {
   const count = (value.length - 3) / 4;
   return Number.isInteger(count) && count >= 1 && count <= 24576 && /^p1:[A-Za-z0-9+/]+$/.test(value);
 });
-const creation = z.strictObject({
-  kind: z.enum(['show', 'room']),
-  show: z
-    .strictObject({
-      text: z.string().refine(validGreeting),
-      color,
-      theme: z.enum(['birthday', 'anniversary', 'newyear']).optional(),
-      voice: z.boolean().optional(),
-      // Accept existing single-image clients during rollout, never both formats.
-      outline: outline.optional(),
-      outlines: z.array(z.union([particles, outline.min(1)])).max(3).optional(),
-      beats: z
-        .array(z.number().min(0).lt(60))
-        .max(300)
-        .refine((values) => values.every((v, i) => !i || v - values[i - 1] >= 0.19))
-    })
-    .refine((s) => (s.outline === undefined) !== (s.outlines === undefined))
-});
+const gallery = z.array(z.union([particles, outline.min(1)]));
+const common = {
+  text: z.string().refine(validGreeting),
+  color,
+  theme: z.enum(['birthday', 'anniversary', 'newyear']).optional(),
+  voice: z.boolean().optional()
+};
+const beats = z.array(z.number().min(0)).refine((values) => values.every((v, i) => !i || v - values[i - 1] >= 0.19));
+
+// Older clients send a single outline or a gallery on the original minute-long score.
+const legacy = z
+  .strictObject({
+    ...common,
+    outline: outline.optional(),
+    outlines: gallery.max(3).optional(),
+    beats: beats.max(300).refine((values) => values.every((v) => v < 60))
+  })
+  .refine((s) => (s.outline === undefined) !== (s.outlines === undefined));
+
+const story = z
+  .strictObject({
+    ...common,
+    outlines: gallery.max(6),
+    beats: beats.max(600),
+    duration: z.literal([30, 60, 90, 120]),
+    ending: z.enum(['heart', 'rain', 'stars', 'butterfly', 'flower', 'rings', 'emoji', 'none']),
+    sign: z.string().refine(validSign),
+    emoji: z.string().refine(validEmoji),
+    sequence: z.array(z.union([common.text.refine((s) => !!s.trim()), z.int().min(0).max(5)])).max(12)
+  })
+  .refine(({ sequence, outlines, beats, duration, text }) => {
+    const messages = sequence.filter((item) => typeof item === 'string');
+    const photos = sequence.filter((item) => typeof item === 'number');
+    // Every photo appears exactly once. A stale index must never retarget a different portrait.
+    return (
+      messages.length <= 6 &&
+      text === (messages[0] ?? '') &&
+      photos.length === outlines.length &&
+      new Set(photos).size === photos.length &&
+      photos.every((index) => index < outlines.length) &&
+      beats.every((v) => v < duration)
+    );
+  });
+const creation = z.strictObject({ kind: z.enum(['show', 'room']), show: z.union([story, legacy]) });
 
 function digest(key) {
   return createHash('sha256').update(key).digest('hex');

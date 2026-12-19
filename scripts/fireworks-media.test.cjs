@@ -78,9 +78,9 @@ test('mobile greetings prefer a pause, preserve combined emoji and avoid a one-c
   assert.ok(rows.every((row) => text.characters(row).length >= 2));
 });
 
-const timeline = load('show');
+const timeline = load('show', { '../../../lib/fireworksText': text });
 test('short previews use the snapped photo and text times, including the optional voice lead-in', () => {
-  const show = { ...timeline.initial, outlines: [[[0, 0]], [[0.1, 0.2]]], beats: [8.9, 21.9, 46.1], voice: true };
+  const show = { text: '生日快乐', color: '#ffccaa', outlines: [[[0, 0]], [[0.1, 0.2]]], beats: [8.9, 21.9, 46.1], voice: true };
   assert.equal(timeline.clipRange(show, 1).start, 21.9 - 1);
   assert.equal(timeline.clipRange(show, 'text').start, 46.1 - 2.8);
   assert.equal(timeline.clipRange(show, 2), undefined);
@@ -98,10 +98,87 @@ test('right-only and phase-inverted stereo preserve transients and repeat to the
     sampleRate: rate, numberOfChannels: 2, duration: 6, length: signal.length,
     getChannelData: (channel) => channel ? right : left
   }));
-  const beats = Array.from({ length: 60 }, (_, i) => i);
+  const beats = Array.from({ length: 120 }, (_, i) => i);
   assert.deepEqual(detect(silent, signal), beats);
   assert.deepEqual(detect(signal, signal.map((x) => -x)), beats);
   assert.deepEqual(detect(silent, silent), []);
+});
+
+const sound = load('sound', { './show': timeline });
+test('the score follows all four show lengths, the shared rhythm and the closing shell', () => {
+  const sequence = ['遇见', 0, '你', 1, '以后', 2, '每个', 3, '夜晚', 4, '✨', 5];
+  const outlines = Array(6).fill('p1:AAAA');
+  for (const duration of [30, 60, 90, 120]) {
+    for (const ending of ['butterfly', 'none']) {
+      const show = { ...timeline.initial, sequence, outlines, duration, ending, beats: [0.91] };
+      const plan = timeline.sequenceFor(show);
+      const notes = sound.arrange(show, plan);
+      assert.equal(notes[1].at, 0.91);
+      assert.ok(notes.every(({ at }, i) => at >= 0 && at < duration && (!i || at > notes[i - 1].at)));
+      assert.ok(notes.every(({ at }, i) => !i || at - notes[i - 1].at < 2.3));
+      assert.ok(notes.at(-1).at > duration - 3);
+      const cadence = plan.finale?.at ?? duration - 4.2;
+      assert.deepEqual(Array.from(notes.find(n => n.at === cadence).pitches), [50, 57, 64, 66]);
+    }
+  }
+  const legacy = { text: '旧版', color: '#ffccaa', outlines: [], beats: [1.45, 1.67] };
+  const notes = sound.arrange(legacy, timeline.sequenceFor(legacy));
+  assert.deepEqual(Array.from(notes[0].pitches), [50, 57, 64]);
+  assert.equal(notes[0].at, 1.45);
+  assert.ok(notes[1].at > 2);
+});
+
+test('silent editor stills, seeks, capture and replay use the current show duration', () => {
+  let now = 0, frame, schedule, rendered;
+  const progress = [], notes = [], tracks = [];
+  const audio = {
+    context: { get currentTime() { return now; }, state: 'running' },
+    preload() {}, effect() {}, finishMusic() {}, dispose() {},
+    track: (...args) => tracks.push(args),
+    note: (note, when, duration) => notes.push({ note, when, duration })
+  };
+  const scene = { render: (_, time) => { rendered = time; }, setRecording() {}, dispose() {} };
+  const { player } = load('player', {
+    './show': timeline, './sound': sound, './renderer': { createScene: () => scene }
+  }, {
+    performance: { now: () => now * 1000 },
+    window: { setInterval(fn) { schedule = fn; }, clearInterval() { schedule = null; } },
+    requestAnimationFrame(fn) { frame = fn; }, cancelAnimationFrame() {}
+  });
+  const engine = player({}, audio, t => progress.push(t));
+  const advance = seconds => { now += seconds; schedule?.(); frame(); };
+  for (const duration of [30, 60, 90, 120]) {
+    const show = { ...timeline.initial, sequence: ['✨'], duration, ending: 'heart' };
+    engine.set(show, false);
+    const count = progress.length;
+    engine.still(8);
+    advance(0.4);
+    assert.equal(rendered, 8);
+    assert.equal(progress.length, count);
+    engine.play(0);
+    advance(0.2);
+    assert.equal(notes.at(-1).duration, duration);
+    assert.equal(notes.at(-1).note.at, 0.26);
+    engine.toggle();
+    const paused = progress.at(-1);
+    advance(1);
+    assert.equal(progress.at(-1), paused);
+    engine.toggle();
+    const song = {};
+    engine.seek(duration - 0.5, song);
+    assert.deepEqual(tracks.at(-1), [song, duration - 0.5, duration]);
+    const restore = engine.capture(false, song);
+    assert.equal(rendered, 0);
+    advance(duration + 0.1);
+    assert.equal(progress.at(-1), duration);
+    assert.ok(restore());
+    assert.ok(Math.abs(progress.at(-1) - (duration - 0.5)) < 0.001);
+    engine.toggle();
+    advance(0.6);
+    assert.equal(progress.at(-1), duration);
+    engine.stop();
+  }
+  engine.dispose();
 });
 
 test('recording retries unsupported MP4 at startup and stops only the canvas and cloned mix tracks', async () => {
@@ -154,4 +231,40 @@ test('recording retries unsupported MP4 at startup and stops only the canvas and
   assert.equal(result.file.type, 'video/webm');
   assert.equal(await result.file.text(), 'frames');
   assert.ok(video.stopped && clone.stopped && !original.stopped);
+});
+
+test('cue windows, gallery references and clip jumps agree on short and sparse shows', () => {
+  const order = ['✨', 4, '春'.repeat(24), 2, 0, '🧑🏽‍🚀', 3, '夏', '秋', 5, 1, '冬'];
+  for (const duration of timeline.showLengths) {
+    for (const ending of Object.keys(timeline.endings)) {
+      for (let count = 0; count <= 12; count++) {
+        const sequence = order.slice(0, count);
+        const show = {
+          ...timeline.initial, duration, ending, sequence,
+          outlines: Array(6).fill('p1:AAAA'),
+          beats: Array.from({ length: duration * 2 }, (_, i) => 0.17 + i * 0.5)
+        };
+        const { track, slots, finale } = timeline.sequenceFor(show);
+        assert.equal(slots.length, count);
+        assert.equal(finale?.end ?? null, ending === 'none' ? null : duration);
+        assert.equal(timeline.clipRange(show, 'end')?.start, finale?.start);
+        assert.ok(track.every((s,i) => s.at >= 0 && s.at < duration && (!i || s.at >= track[i-1].at)));
+        for (const s of slots) {
+          const item = sequence[s.index];
+          const shell = track.find(r => r.index === s.index);
+          assert.equal(shell.at,s.at);
+          assert.equal(shell.formation,typeof item === 'number'?'image':'text');
+          assert.equal(shell.photo,typeof item==='number'?item:undefined);
+          assert.ok(0 <= s.start && s.start < s.at && s.at+s.fly < s.still && s.still < s.fall && s.fall < s.end);
+          assert.ok(s.end <= (slots[s.index+1]?.at ?? finale?.at ?? duration));
+          assert.ok(s.fall - s.at - s.fly > 0.96);
+          const phase = timeline.waveAge(s,s.still);
+          assert.ok(s.photo?phase >= 1.5 && phase <= 3.3:phase >= 1.14 && phase <= 5.36);
+          const clip = timeline.clipRange(show, typeof item === 'number'? item : { index:s.index });
+          assert.equal(clip.start,s.start);
+          assert.equal(clip.end,s.end);
+        }
+      }
+    }
+  }
 });

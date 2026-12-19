@@ -1,6 +1,6 @@
 import { createScene } from './renderer';
-import { Sound } from './sound';
-import { duration, initial, rhythm, score, type Show, type Shot, type Shell } from './show';
+import { arrange, type Sound } from './sound';
+import { initial, sequenceFor, type Show, type Shot, type Shell } from './show';
 
 type Clip = { end: number; done: () => void };
 
@@ -10,9 +10,10 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   let epoch = performance.now() / 1000 - 0.95;
   const clock = () => performance.now() / 1000 - epoch;
   let show = initial,
-    beats = rhythm(show),
-    track = score(show);
+    plan = sequenceFor(show),
+    notes = arrange(show, plan);
   let start: number | null = null,
+    still: number | null = null,
     frozen: number | null = null,
     scheduled = -1;
   let soft = true,
@@ -31,14 +32,14 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   function schedule() {
     if (start === null || frozen !== null || !audio.context || audio.context.state !== 'running') return;
     const time = clock() - start;
-    const until = Math.min(clip?.end ?? duration, time + 0.1);
+    const until = Math.min(clip?.end ?? plan.duration, time + 0.1);
     const audioStart = audio.context.currentTime - time;
     const due = (at: number) => scheduled < at && at <= until && time - at < 0.12;
     if (!local)
-      beats.forEach((beat, i) => {
-        if (due(beat)) audio.note(i, beat, audioStart + beat);
+      notes.forEach(note => {
+        if (due(note.at)) audio.note(note, audioStart + note.at, plan.duration);
       });
-    for (const s of track) {
+    for (const s of plan.track) {
       if (due(s.at - 0.9)) void audio.effect(true, s, audioStart + s.at - 0.9);
       if (due(s.at)) void audio.effect(false, s, audioStart + s.at);
     }
@@ -46,13 +47,14 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   }
   function resume(offset: number) {
     scheduled = offset - 0.001;
-    audio.track(local, Math.max(0, offset));
+    audio.track(local, Math.max(0, offset), plan.duration);
     schedule();
     window.clearInterval(timer);
     timer = window.setInterval(schedule, 25);
   }
   function stop() {
     window.clearInterval(timer);
+    still = null;
     curtain = null;
     bursts.length = 0;
     audio.track();
@@ -64,6 +66,7 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     progress(null);
   }
   function play(offset = 0, song?: AudioBuffer, segment?: Clip) {
+    still = null;
     curtain = null;
     bursts.length = 0;
     start = clock() - offset;
@@ -104,7 +107,12 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   function tick() {
     frame = requestAnimationFrame(tick);
     const wall = clock();
-    if (wall - last < (frozen !== null || covered ? 0.12 : 1 / 60 - 0.002)) return;
+    if (wall - last < (frozen !== null || covered || still !== null ? 0.12 : 1 / 60 - 0.002)) return;
+    if (still !== null) {
+      last = wall;
+      scene.render(show, covered ? -2 : still, wall, soft, true);
+      return;
+    }
     ambientSound(wall, last);
     last = wall;
     const now = frozen ?? wall;
@@ -119,14 +127,14 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       done();
       return;
     }
-    if (time !== null && time >= duration) {
+    if (time !== null && time >= plan.duration) {
       // Let the last sparks and echoes decay under the replay controls.
       curtain = start;
       start = null;
       frozen = null;
       window.clearInterval(timer);
       audio.finishMusic();
-      progress(duration);
+      progress(plan.duration);
     } else if (time !== null && frozen === null) {
       const step = Math.floor(time * 10);
       if (step !== reported) {
@@ -147,17 +155,29 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     set(showing: Show, reduce: boolean, cover = false) {
       if (showing !== show) {
         show = showing;
-        track = score(show);
-        beats = rhythm(show);
+        plan = sequenceFor(show);
+        notes = arrange(show, plan);
+        last = -1;
       }
       if (covered !== cover) last = -1;
       covered = cover;
       soft = reduce;
     },
+    // Editor snapshots never advance the playhead, schedule sound or trigger
+    // the recorder's end-of-show handling. Playback takes priority.
+    still(offset: number | null) {
+      if (start !== null || still === offset) return;
+      if (still === null) {
+        bursts.length = 0;
+        audio.track();
+      }
+      still = offset;
+      last = -1;
+    },
     toggle,
     seek(offset: number, song?: AudioBuffer) {
       const paused = frozen !== null;
-      play(Math.min(offset, duration - 0.01), song);
+      play(Math.min(offset, plan.duration - 0.01), song);
       if (paused) toggle();
     },
     // A solo capture starts at the opening and returns to the old playhead.
@@ -176,7 +196,7 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
         if (live) return false;
         if (offset === null) {
           stop();
-          progress(duration);
+          progress(plan.duration);
           return false;
         }
         play(offset, song, segment);

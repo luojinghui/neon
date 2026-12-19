@@ -20,8 +20,8 @@ function mountFireworks(app, io, store = createStore()) {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  // Three packed portraits occupy 288 KiB plus prefixes, greeting and beats.
-  api.post('/', express.json({ limit: '304kb' }), async (req, res, next) => {
+  // Six full packed portraits occupy 576 KiB, plus messages, signature and beats.
+  api.post('/', express.json({ limit: '640kb' }), async (req, res, next) => {
     try {
       const current = Date.now();
       const limit = limits.get(req.ip);

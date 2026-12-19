@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { SkyRecorder } from './recording';
-import { duration } from './show';
 import type { player } from './player';
 import type { Sound } from './sound';
 
@@ -10,7 +9,8 @@ export function useRecording(
   canvas: RefObject<HTMLCanvasElement | null>,
   engine: RefObject<ReturnType<typeof player> | null>,
   audio: Sound,
-  time: number | null
+  time: number | null,
+  duration: number
 ) {
   const active = useRef<SkyRecorder | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -31,7 +31,7 @@ export function useRecording(
   }, []);
   useEffect(() => {
     if (time === duration || time === null) active.current?.stop();
-  }, [time]);
+  }, [time, duration]);
   useEffect(() => {
     if (!result) return;
     return () => URL.revokeObjectURL(result.url);

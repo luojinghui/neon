@@ -1,4 +1,7 @@
-import { duration } from './show';
+import { showLengths } from './show';
+
+// Keep the whole beat map so changing the duration never reanalyses the song.
+const duration = Math.max(...showLengths);
 
 // Analyse 10 ms slices once. Sum channel powers, not samples: a stereo track
 // with a hard-panned kick or opposite polarities must keep its transients.

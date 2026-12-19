@@ -29,12 +29,13 @@ function scatter(points: Point[], width: number, spacing: number, text: boolean,
     const key = Math.round(x / spacing) + ',' + Math.round(y / spacing);
     if (cells.has(key)) continue;
     cells.add(key);
-    // Even the last glyph to arrive gets four clear seconds before release.
+    // Use the same local time scale across all show lengths.
     const release = (text ? 5.38 : 3.12) + rand() * 0.46;
+    const offset = spacing * (text ? 0.61 : 0.15);
     stars.push({
       pigment: colors?.[i],
-      x: x + (rand() - 0.5) * spacing * 0.15,
-      y: y + (rand() - 0.5) * spacing * 0.15,
+      x: x + (rand() - 0.5) * offset,
+      y: y + (rand() - 0.5) * offset,
       delay: text ? rand() * 0.18 : (i / points.length) * 0.55 + rand() * 0.035,
       heat: rand(),
       phase: rand() * Math.PI * 2,
@@ -51,24 +52,39 @@ export function outlineStars(points: Point[], width: number) {
   return scatter(points, width, Math.max(2.4, width * 0.009), false);
 }
 
-export function formations(show: Show, w: number, h: number) {
-  const letters = lettering(show.text, w < 620);
-  const width = Math.min(w * 0.86, letters.w * 1.4, (h * 0.32 * letters.w) / letters.h);
+type FormationCache = {
+  w: number;
+  h: number;
+  lines: Map<string, Ember[]>;
+  portraits: Map<string, Float32Array>;
+};
+
+// Carry only assets still in this scene between edits. Reordering six words
+// and six photos should require no canvas readbacks or portrait decoding.
+export function formations(show: Show, w: number, h: number, previous?: FormationCache) {
+  const cache: FormationCache = { w, h, lines: new Map(), portraits: new Map() };
+  const oldLines = previous?.w === w && previous.h === h ? previous.lines : undefined;
+  const lines = (show.sequence ?? [show.text]).map((value) => {
+    if (typeof value !== 'string' || !value.trim()) return;
+    let stars = cache.lines.get(value) ?? oldLines?.get(value);
+    if (!stars) {
+      const letters = lettering(value, w < 620);
+      const width = Math.min(w * 0.862, letters.w * 1.3, (h * 0.315 * letters.w) / letters.h);
+      const spacing = Math.min(3.8, Math.max(1.43, (width / letters.w) * 3.12));
+      stars = scatter(letters.points, width, spacing, true, letters.colors);
+    }
+    cache.lines.set(value, stars);
+    return stars;
+  });
   const outlineWidth = Math.min(w * 0.74, h * 0.48);
-  return {
-    text: scatter(
-      letters.points,
-      width,
-      Math.min(3.65, Math.max(1.45, (width / letters.w) * 3.1)),
-      true,
-      letters.colors
-    ),
+  const images = show.outlines.map((points) => {
     // Old links still carry simple two-dimensional contours.
-    images: show.outlines.map((points) =>
-      typeof points === 'string' ? decodeParticles(points) : outlineStars(points, outlineWidth)
-    ),
-    portraitWidth: Math.min(w * 0.975, h * 0.535)
-  };
+    if (typeof points !== 'string') return outlineStars(points, outlineWidth);
+    const data = cache.portraits.get(points) ?? previous?.portraits.get(points) ?? decodeParticles(points);
+    cache.portraits.set(points, data);
+    return data;
+  });
+  return { lines, images, cache, portraitWidth: Math.min(w * 0.975, h * 0.535) };
 }
 
 // All stars start at the same break. A drag-limited flight first fans them
@@ -87,7 +103,7 @@ export function drawFormation(
 ) {
   if (t < 0 || t > (text ? 7.3 : 5.5)) return;
   const size = Math.min(1.25, Math.max(0.78, unit / 650));
-  const jitter = text ? 0.2 : 0.32;
+  const jitter = text ? 0.075 : 0.32;
   const speed = unit * (text ? 0.084 : 0.11);
   for (const s of stars) {
     const age = t - s.delay;
@@ -96,7 +112,7 @@ export function drawFormation(
     const flight = 1 - (1 - clamp(age / 0.94)) ** 3;
     const spread = flight * (0.995 + 0.004 * Math.min(age, 3.4) + 0.15 * drift);
     const shimmer = soft ? 0 : Math.sin(s.phase + age * (6 + s.heat * 6));
-    const bright = soft ? 0.84 : 0.71 + 0.29 * shimmer;
+    const bright = text ? 0.86 + 0.1 * shimmer : soft ? 0.84 : 0.71 + 0.29 * shimmer;
     const alpha = clamp(age * 4) * clamp((s.life - age) * 2.4) * bright;
     const x = spread * s.x + Math.sin(s.phase + age * 2) * jitter + s.wind * speed * drift;
     const y =
@@ -104,9 +120,9 @@ export function drawFormation(
       Math.cos(s.phase + age * 2.2) * jitter +
       unit * 0.003 * (age - 1.5) +
       speed * s.fall * drift * drift;
-    const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < (text ? 0.09 : 0.17) ? gold : sprite;
+    const image = drift > 0.52 ? gold : s.pigment ? pigment(s.pigment) : s.heat < (text ? 0.155 : 0.17) ? gold : sprite;
     // The faster the motion, the longer the luminous trail.
-    const radius = (text ? 3.6 : 6.8) * size * (0.62 + s.heat * 0.8);
+    const radius = size * (text ? 3.98 * (0.64 + s.heat * 0.75) : 6.8 * (0.62 + s.heat * 0.8));
     if ((age < 0.98 || drift > 0) && (detail > 0 || s.heat > 0.6)) {
       const prev = 1 - (1 - clamp((age - 0.14) / 0.94)) ** 3;
       const dx = (flight - prev) * s.x + s.wind * speed * drift * 0.22;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
@@ -12,13 +12,13 @@ import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Sound } from './sound';
 import { player } from './player';
-import { Editor, OutlinePreview } from './Editor';
+import { Editor, OutlinePreview, pages, type Page } from './Editor';
 import { historyItems, link, publish, read, revoke } from './links';
-import { validGreeting } from '@/lib/fireworksText';
+import { characters, validGreeting } from '@/lib/fireworksText';
 import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
-import { initial, clipRange, duration, type Show, type LinkRecord, type Shot } from './show';
+import { initial, clipRange, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
 import styles from './fireworks.module.css';
 
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
@@ -77,6 +77,53 @@ function Invitation({ id }: { id: string }) {
   );
 }
 
+function Chapters({ show, time, jump, thumbs }: { thumbs: string[]; show: Show; time: number; jump: (at: number) => void }) {
+  const plan = useMemo(() => sequenceFor(show), [show]);
+  const bar = useRef<HTMLDivElement>(null);
+  const active =
+    plan.finale && time >= plan.finale.start ? 'end' : plan.slots.findLast((s) => time >= s.start && time < s.end)?.index;
+  useEffect(() => {
+    const host = bar.current;
+    const item = host?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (host && item) host.scrollLeft = item.offsetLeft - (host.clientWidth - item.offsetWidth) / 2;
+  }, [active]);
+  return (
+    <div className={styles.chapters} ref={bar} role="group" aria-label="片段跳转">
+      {plan.slots.map((slot) => {
+        const item = show.sequence![slot.index];
+        return (
+          <Button
+            key={slot.index}
+            size="sm"
+            variant="ghost"
+            aria-pressed={active === slot.index}
+            aria-label={'跳至第 ' + (slot.index + 1) + ' 段'}
+            title={typeof item === 'string' ? item : '照片 ' + (item + 1)}
+            onClick={() => jump(slot.start)}
+          >
+            {typeof item === 'string' ? (
+              characters(item).slice(0, 2).join('')
+            ) : (
+              <span className={styles.chapterImage} style={{ backgroundImage: 'url(' + thumbs[item] + ')' }} />
+            )}
+          </Button>
+        );
+      })}
+      {plan.finale && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={active === 'end'}
+          aria-label="跳至收尾"
+          onClick={() => jump(plan.finale!.start)}
+        >
+          收尾
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function Fireworks() {
   const id = useSearchParams().get('invite') || '';
   return <Stage key={id} id={id} />;
@@ -87,6 +134,9 @@ function Stage({ id }: { id: string }) {
   const [audio] = useState(() => new Sound());
   const [song, setSong] = useState<AudioBuffer>();
   const [show, setShow] = useState<Show>(initial);
+  const duration = showDuration(show);
+  const [page, changePage] = useState<Page>('main');
+  const [thumbs, setThumbs] = useState<string[]>([]);
   const [sync, setSync] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [time, setTime] = useState<number | null>(null);
@@ -96,7 +146,7 @@ function Stage({ id }: { id: string }) {
     [music, setMusic] = useState(true);
   const [silenced, setMuted] = useState<boolean>();
   const muted = silenced ?? (!id && time === null);
-  const recording = useRecording(canvas, engine, audio, time);
+  const recording = useRecording(canvas, engine, audio, time, duration);
   const hasVoice = !!show.voice && !!show.text.trim();
   const soundOn = !muted && (fx || music || hasVoice);
   const caption = useDedication(show, time, audio, !muted && !paused && !recording.capturing && !recording.result);
@@ -137,9 +187,9 @@ function Stage({ id }: { id: string }) {
     setPanel(next);
   }
   useEffect(() => {
-    const instance = player(canvas.current!, audio, value => {
+    const instance = player(canvas.current!, audio, (value) => {
       setTime(value);
-      if (value === duration || value === null) reveal();
+      if (value === null) reveal();
     });
     engine.current = instance;
     const localRecords = historyItems();
@@ -163,9 +213,29 @@ function Stage({ id }: { id: string }) {
     };
   }, [id, audio, reveal]);
 
+  const editing = panel === 'edit';
+  const still = useCallback(
+    (model: Show, offset: number) => {
+      engine.current?.set(model, soft);
+      engine.current?.still(offset);
+    },
+    [soft]
+  );
+  const fit = useCallback((height: number) => {
+    canvas.current?.style.setProperty('--sheet-height', height + 'px');
+  }, []);
   useEffect(() => {
+    if (editing) {
+      engine.current?.center();
+      setShifted(false);
+      return;
+    }
+    engine.current?.still(null);
     engine.current?.set(cover ? initial : show, soft, cover);
-  }, [show, cover, soft]);
+  }, [show, cover, soft, editing]);
+  useEffect(() => {
+    if (finished) reveal();
+  }, [finished, reveal]);
   useEffect(() => {
     engine.current?.ambience(home && !panel && !muted && fx);
   }, [home, panel, muted, fx]);
@@ -209,10 +279,10 @@ function Stage({ id }: { id: string }) {
       client.disconnect();
       socket.current = null;
     };
-  }, [id, together, invite?.key]);
+  }, [id, together, invite?.key, duration]);
 
-  function preview(shared = false, segment?: number | 'text') {
-    const range = segment === undefined ? undefined : clipRange(show, segment);
+  function preview(shared = false, segment?: Segment, model = show) {
+    const range = segment === undefined ? undefined : clipRange(model, segment);
     if (kind === 'show') {
       setFocusWithin(false);
       viewer.enter();
@@ -223,9 +293,17 @@ function Stage({ id }: { id: string }) {
     setAsShared(shared);
     open(null);
     setPaused(false);
-    engine.current?.set(show, soft);
-    engine.current?.play(range?.start ?? 0, shared ? undefined : song,
-      range && { end: range.end, done: () => { setPaused(false); open('edit'); } }
+    engine.current?.set(model, soft);
+    engine.current?.play(
+      range?.start ?? 0,
+      shared ? undefined : song,
+      range && {
+        end: range.end,
+        done: () => {
+          setPaused(false);
+          open('edit');
+        }
+      }
     );
   }
   function fire(x: number, y: number) {
@@ -348,13 +426,18 @@ function Stage({ id }: { id: string }) {
   const timeline = (
     <div
       className={styles.dock}
-      onFocus={e => setFocusWithin(e.target.matches(':focus-visible'))}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false); }}
+      onFocus={(e) => setFocusWithin(e.target.matches(':focus-visible'))}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
+      }}
       onPointerDown={reveal}
     >
-      {!together && (finished ? (
-        <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
-      ) : pause)}
+      {!together &&
+        (finished ? (
+          <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
+        ) : (
+          pause
+        ))}
       <input
         type="range"
         aria-label="播放进度"
@@ -363,7 +446,7 @@ function Stage({ id }: { id: string }) {
         step={0.1}
         value={Math.max(0, time ?? 0)}
         disabled={together}
-        onChange={e => {
+        onChange={(e) => {
           reveal();
           engine.current?.seek(e.currentTarget.valueAsNumber, playbackSong);
         }}
@@ -374,10 +457,19 @@ function Stage({ id }: { id: string }) {
         title={together ? '录制当前画面' : '从头录制'}
         icon={<Icon name="video-camera" />}
         onClick={() => void recording.start(together, !muted && (fx || music), playbackSong)}
-      >录制</Button>
+      >
+        录制
+      </Button>
       {editable && (
-        <Button variant="ghost" aria-label="分享" icon={<Icon name="share" size="lg" />}
-          onClick={() => { reset(); open('show'); }} />
+        <Button
+          variant="ghost"
+          aria-label="分享"
+          icon={<Icon name="share" size="lg" />}
+          onClick={() => {
+            reset();
+            open('show');
+          }}
+        />
       )}
     </div>
   );
@@ -386,6 +478,7 @@ function Stage({ id }: { id: string }) {
       <canvas
         ref={canvas}
         className={styles.sky}
+        data-editing={editing || undefined}
         tabIndex={cover || recording.capturing ? -1 : 0}
         aria-label={
           viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
@@ -426,7 +519,10 @@ function Stage({ id }: { id: string }) {
         onBlur={() => setCursor(undefined)}
         onKeyDown={(e) => {
           if (recording.capturing) return;
-          if (e.key === 'Escape' && !controls) { reveal(); return; }
+          if (e.key === 'Escape' && !controls) {
+            reveal();
+            return;
+          }
           if (!controls || (viewing && !finished)) {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
@@ -453,17 +549,32 @@ function Stage({ id }: { id: string }) {
         </span>
       )}
       {!cover && !recording.capturing && !recording.result && (home || viewing) && (
-        <header className={styles.head} hidden={!controls} onPointerDown={reveal}
-          onFocus={e => setFocusWithin(e.target.matches(':focus-visible'))}
-          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false); }}>
+        <header
+          className={styles.head}
+          hidden={!controls || editing}
+          onPointerDown={reveal}
+          onFocus={(e) => setFocusWithin(e.target.matches(':focus-visible'))}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
+          }}
+        >
           {home ? (
             <Link href="/games?from=fireworks" replace aria-label="返回星游" className={buttonClassName({ variant: 'ghost' })}>
               <Icon name="left" />
               <span className={styles.brand}>花火</span>
             </Link>
-          ) : editable && (
-            <Button aria-label="返回编辑" variant="ghost" icon={<Icon name="left" size="lg" />}
-              onClick={() => { reset(); open('edit'); }} />
+          ) : (
+            editable && (
+              <Button
+                aria-label="返回编辑"
+                variant="ghost"
+                icon={<Icon name="left" size="lg" />}
+                onClick={() => {
+                  reset();
+                  open('edit');
+                }}
+              />
+            )
           )}
           <div className={styles.actions}>
             {mute}
@@ -484,7 +595,11 @@ function Stage({ id }: { id: string }) {
           </Button>
         </div>
       )}
-      {recording.error && !recording.result && <div className={styles.notice} role="alert">{recording.error}</div>}
+      {recording.error && !recording.result && (
+        <div className={styles.notice} role="alert">
+          {recording.error}
+        </div>
+      )}
       {cover ? (
         <div className={styles.invitation}>
           {failure ? (
@@ -528,17 +643,41 @@ function Stage({ id }: { id: string }) {
                 </Button>
               </div>
             )}
-            {viewing && <div className={styles.timeline} hidden={!controls}>{timeline}</div>}
+            {viewing && (
+              <div className={styles.timeline} hidden={!controls}>
+                {editable && show.sequence && (show.sequence.length > 0 || show.ending !== 'none') && (
+                  <Chapters
+                    show={show}
+                    thumbs={thumbs}
+                    time={time ?? 0}
+                    jump={(at) => {
+                      reveal();
+                      engine.current?.play(at, playbackSong);
+                      setPaused(false);
+                    }}
+                  />
+                )}
+                {timeline}
+              </div>
+            )}
             {together && !playing && (
               <>
                 <p role="status" className={styles.hint}>
                   {pairStatus()}
                 </p>
                 <div className={styles.dock}>
-                  <Link href="/games/fireworks" replace className={buttonClassName({ variant: 'ghost' })}>离开</Link>
+                  <Link href="/games/fireworks" replace className={buttonClassName({ variant: 'ghost' })}>
+                    离开
+                  </Link>
                   {host && (
                     <>
-                      <Button variant="ghost" aria-label="邀请" title="邀请" icon={<Icon name="share" />} onClick={() => open('invite')} />
+                      <Button
+                        variant="ghost"
+                        aria-label="邀请"
+                        title="邀请"
+                        icon={<Icon name="share" />}
+                        onClick={() => open('invite')}
+                      />
                       <Button
                         variant="primary"
                         disabled={!paired}
@@ -561,16 +700,33 @@ function Stage({ id }: { id: string }) {
           </div>
         </>
       )}
-      <Modal open={!!recording.result} aria-label="录制完成" width={420} draggable={false} footer={null}
-        onCancel={recording.close} destroyOnHidden>
+      <Modal
+        open={!!recording.result}
+        aria-label="录制完成"
+        width={420}
+        draggable={false}
+        footer={null}
+        onCancel={recording.close}
+        destroyOnHidden
+      >
         {recording.result && (
           <div className={styles.stack}>
             <video src={recording.result.url} className={styles.movie} controls playsInline preload="metadata" />
             <div className={styles.exportActions}>
-              <Button block data-pill="" size="lg" variant="primary" icon={<Icon name="download" />} onClick={recording.save}>保存</Button>
+              <Button block data-pill="" size="lg" variant="primary" icon={<Icon name="download" />} onClick={recording.save}>
+                保存
+              </Button>
               {recording.canShare && (
-                <Button block data-pill="" size="lg" icon={<Icon name="share" />} loading={recording.sharing}
-                  onClick={recording.share}>系统分享</Button>
+                <Button
+                  block
+                  data-pill=""
+                  size="lg"
+                  icon={<Icon name="share" />}
+                  loading={recording.sharing}
+                  onClick={recording.share}
+                >
+                  系统分享
+                </Button>
               )}
             </div>
             {recording.error && <p role="alert">{recording.error}</p>}
@@ -584,23 +740,64 @@ function Stage({ id }: { id: string }) {
           header: { touchAction: 'none' },
           body: { overflowX: 'hidden', overscrollBehavior: 'none' }
         }}
+        rootClassName={styles.composerRoot}
         className={styles.editor}
-        open={panel === 'edit'}
-        title={titles.edit}
-        width={450}
+        open={editing}
+        aria-label={pages[page]}
+        title={
+          <span className={styles.editorTitle}>
+            {pages[page]}
+            {page === 'main' && (
+              <span className={styles.actions}>
+                <Button
+                  variant="ghost"
+                  aria-label="主题与配色"
+                  title="主题与配色"
+                  icon={<Icon name="palette" size="lg" />}
+                  onClick={() => changePage('look')}
+                />
+                <Button
+                  variant="ghost"
+                  aria-label="声音"
+                  title="声音"
+                  icon={<Icon name="headphones" size="lg" />}
+                  onClick={() => changePage('sound')}
+                />
+              </span>
+            )}
+          </span>
+        }
+        width={416}
         footer={null}
-        onCancel={() => open(null)}
+        onCancel={() => (page === 'main' ? open(null) : changePage('main'))}
       >
         <Editor
           show={show}
+          page={page}
+          changePage={changePage}
+          active={editing}
+          thumbnails={setThumbs}
+          still={still}
+          fit={fit}
           update={setShow}
           audio={audio}
           song={song}
           setSong={setSong}
           settings={{
-            fx, music, soft, setSoft,
-            setFx: v => { audio.unlock(); setMuted(false); setFx(v); },
-            setMusic: v => { audio.unlock(); setMuted(false); setMusic(v); }
+            fx,
+            music,
+            soft,
+            setSoft,
+            setFx: (v) => {
+              audio.unlock();
+              setMuted(false);
+              setFx(v);
+            },
+            setMusic: (v) => {
+              audio.unlock();
+              setMuted(false);
+              setMusic(v);
+            }
           }}
           preview={preview}
           share={() => open('show')}
@@ -648,21 +845,27 @@ function Stage({ id }: { id: string }) {
               </div>
               {shifted && <div className={styles.between}>视角回正{center}</div>}
               <div className={styles.between}>
-                <Button variant="ghost" icon={<Icon name="history" />} onClick={() => open('history')}>分享记录</Button>
+                <Button variant="ghost" icon={<Icon name="history" />} onClick={() => open('history')}>
+                  分享记录
+                </Button>
                 {fullscreen}
               </div>
             </>
           )}
           {panel === 'show' && (
             <>
-              <p className={styles.quote}>{show.text || '自由烟花秀'}</p>
+              <p className={styles.quote}>
+                {show.sequence?.filter((item) => typeof item === 'string').join(' · ') || show.text || '自由烟花秀'}
+              </p>
               {show.outlines.length > 0 && (
-                <div className={styles.row}>
-                  {show.outlines.map((points, i) => (
-                    <div key={i} className="w-24 min-w-0">
-                      <OutlinePreview points={points} color={show.color} label={'分享轮廓 ' + (i + 1)} />
-                    </div>
-                  ))}
+                <div className={styles.gallery}>
+                  {(show.sequence?.filter((item) => typeof item === 'number') ?? show.outlines.map((_, i) => i)).map(
+                    (photo, i) => (
+                      <div key={i} className="w-24 min-w-0">
+                        <OutlinePreview points={show.outlines[photo]} color={show.color} label={'分享轮廓 ' + (i + 1)} />
+                      </div>
+                    )
+                  )}
                 </div>
               )}
               <div className={styles.between}>
@@ -673,7 +876,6 @@ function Stage({ id }: { id: string }) {
                 {sync && '限两人，由你开场。'}链接 30 天内有效。
                 {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
-
               </small>
               <div className={styles.row}>
                 <Button
@@ -698,8 +900,7 @@ function Stage({ id }: { id: string }) {
           {panel === 'copy' && record && (
             <>
               <p>
-                {record.kind === 'room' ? '双人邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()}{' '}
-                到期
+                {record.kind === 'room' ? '双人邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()} 到期
               </p>
               <Invitation id={record.id} />
               {record.kind === 'room' && (
@@ -716,8 +917,7 @@ function Stage({ id }: { id: string }) {
                 <div key={item.id} className={styles.section}>
                   <div className={styles.between}>
                     <Link href={link(item.id)}>
-                      {item.kind === 'room' ? '双人同看' : '查看祝福'} · {new Date(item.expires).toLocaleDateString()}{' '}
-                      到期
+                      {item.kind === 'room' ? '双人同看' : '查看祝福'} · {new Date(item.expires).toLocaleDateString()} 到期
                     </Link>
                     <Button
                       size="sm"

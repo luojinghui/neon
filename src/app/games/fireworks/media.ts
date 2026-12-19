@@ -60,7 +60,7 @@ function wrap(c: CanvasRenderingContext2D, text: string, limit: number) {
 
 export function lettering(text: string, narrow: boolean) {
   const c = surface(1, 1);
-  const font = `600 60px ${getComputedStyle(document.body).fontFamily}`;
+  const font = '600 60px "Kaiti SC", "STKaiti", "Songti SC", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   c.font = font;
   const rows = wrap(c, text, narrow ? 8 : 12);
   const w = Math.ceil(Math.max(60, ...rows.map((line) => c.measureText(line).width))) + 24;

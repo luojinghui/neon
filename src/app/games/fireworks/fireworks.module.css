@@ -204,3 +204,70 @@
   .invitation { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .card { gap: .45rem; }
 }
+
+.composerRoot :global(.ui-modal-mask) { background: none; }
+.composerRoot :global(.ui-modal-wrap) {
+  padding: 0;
+  align-items: flex-end;
+}
+.composerRoot .editor {
+  max-height: calc(var(--dialog-viewport-height, 100dvh) - 1rem);
+  background: linear-gradient(155deg, hsl(var(--info) / .075), transparent 65%), hsl(var(--background));
+}
+.editor :global(.ui-modal-header) { margin-bottom: .5rem; gap: .375rem; }
+.editorTitle { display: flex; align-items: center; letter-spacing: .125em; }
+.sky[data-editing] {
+  height: max(7rem, calc(100% - var(--sheet-height, 0px) + 1.125rem));
+}
+.bottom > .timeline { min-width: 0; }
+.chapters {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: .375rem;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  padding: .375rem .25rem;
+  margin-bottom: .375rem;
+  scrollbar-width: none;
+  font-variant-numeric: tabular-nums;
+}
+.chapters > button:first-child { margin-inline-start: auto; }
+.chapters > button:last-child { margin-inline-end: auto; }
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(4.875rem,1fr));
+  gap: .625rem;
+  justify-items: center;
+}
+.gallery > div { max-width: 100%; }
+.stack .quote { font-size: var(--font-size-body-lg); line-height: var(--line-height-body-lg); }
+@media (min-width: 741px) {
+  .composerRoot :global(.ui-modal-wrap) {
+    align-items: center;
+    justify-content: flex-end;
+    padding-inline: 4vw;
+  }
+  .composerRoot .editor { max-width: min(416px,43vw); max-height: calc(100dvh - 3rem); }
+  .sky[data-editing] {
+    width: calc(100% - min(416px, 43vw) - 4vw);
+    height: 100%;
+    mask-image: linear-gradient(to left,transparent,black 7%);
+  }
+}
+@media (max-height: 750px) {
+  .editor :global(.ui-modal-header) { margin-bottom: .25rem; }
+}
+
+.chapterImage {
+  width: 1.625rem;
+  aspect-ratio: 1;
+  background: hsl(var(--surface)) center 25% / cover no-repeat;
+  border-radius: var(--radius-sm);
+}
+.chapters [aria-pressed='true'] .chapterImage {
+  outline: 1px solid hsl(var(--primary));
+  outline-offset: 1px;
+}

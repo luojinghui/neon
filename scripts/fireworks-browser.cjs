@@ -20,6 +20,19 @@ function btn(p, name) {
 function click(p, name) {
   return btn(p, name).click();
 }
+const tab = (p, name) => p.getByRole('tab', { name, exact: true });
+const order = (p) => p.getByRole('list', { name: '出场顺序' });
+async function setDuration(p, seconds) {
+  const choice = tab(p, seconds + ' 秒');
+  await choice.click();
+  assert.equal(await choice.getAttribute('aria-selected'), 'true');
+}
+async function returnToOrder(p) {
+  const main = p.getByRole('group', { name: '花火编排', exact: true });
+  await main.or(btn(p, '完成')).first().waitFor();
+  if (!(await main.isVisible())) await click(p, '完成');
+  await main.waitFor();
+}
 const sky = (p) => p.locator('main > canvas');
 const timeline = (p) => p.getByLabel('播放进度', { exact: true });
 async function waitForTime(p, at, timeout = 22000) {
@@ -96,7 +109,7 @@ function pulseTrack() {
     await click(p, '预览');
     await click(p, '退出预览');
     await click(p, '创作');
-    const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByLabel('想说的话') });
+    const sheet = p.locator('.ui-modal-wrap').filter({ has: p.getByRole('group', { name: '花火编排', exact: true }) });
     assert.equal(
       await sheet.evaluate((e) => {
         e.scrollTop = 100;
@@ -109,17 +122,24 @@ function pulseTrack() {
       await sheet.evaluate((e) => e.querySelector('.ui-modal-container').getBoundingClientRect().bottom),
       844
     );
-    assert.equal(await p.getByLabel('常用表情').count(), 0);
+    assert.equal(await tab(p, '60 秒').getAttribute('aria-selected'), 'true');
+    assert.equal(await order(p).getByRole('listitem').count(), 3);
     await shot(p, 'editor');
-    await p.getByRole('tab', { name: '纪念日' }).click();
-    assert.equal(await p.getByLabel('想说的话').inputValue(), '岁岁年年，与你共度');
+    await click(p, '主题与配色');
+    await tab(p, '生日').click();
+    await tab(p, '纪念日').click();
     await click(p, '玫瑰粉');
+    await click(p, '完成');
+    await click(p, '编辑文字 1');
+    assert.equal(await p.getByLabel('想说的话').inputValue(), '遇见你以后');
     await p.getByLabel('想说的话').fill('花'.repeat(25));
-    assert.equal(await btn(p, '分享').isDisabled(), true);
-    await p.getByLabel('想说的话').fill('👨‍👩‍👧‍👦'.repeat(24));
-    assert.equal(await btn(p, '分享').isEnabled(), true);
+    assert.equal(await btn(p, '完成').isDisabled(), true);
+    const family = '👨‍👩‍👧‍👦';
+    await p.getByLabel('想说的话').fill(family.repeat(24));
+    assert.equal(await btn(p, '完成').isEnabled(), true);
     await p.getByLabel('想说的话').fill('生日快乐🎂❤️');
     assert.equal(await p.getByLabel('想说的话').inputValue(), '生日快乐🎂❤️');
+    await click(p, '完成');
     await click(p, '照片');
     const png = await p.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -191,20 +211,56 @@ function pulseTrack() {
     assert.equal(await density.inputValue(), '70');
     await shot(p, 'photos');
     await click(p, '预览照片');
-    await waitForTime(p, 21);
-    assert.ok(Number(await timeline(p).inputValue()) < 27);
+    await timeline(p).waitFor();
+    // The second photo now follows three messages and one photo.
+    const photoStart = Number(await timeline(p).inputValue());
+    assert.ok(photoStart > 0 && photoStart < Number(await timeline(p).getAttribute('max')));
     await btn(p, '照片 2').waitFor();
     assert.equal(await density.inputValue(), '70');
+    await photos.setInputFiles(files);
+    await btn(p, '照片 6').waitFor();
     await click(p, '完成');
+    assert.equal(await btn(p, '照片').isDisabled(), true);
     await click(p, '声音');
     const starts = await p.evaluate(() => window.soundStarts);
     await click(p, '试听升空声');
     await p.waitForFunction((before) => window.soundStarts > before, starts);
     await p.getByRole('switch', { name: '祝福旁白' }).locator('..').click();
     await click(p, '完成');
+    await click(p, '编辑文字 1');
     await click(p, '播放祝福片段');
     await p.getByText('抬头，这一朵送给你。', { exact: true }).waitFor();
     await click(p, '返回编辑');
+    await returnToOrder(p);
+    const extra = ['晚风 🌙', '遇见美好', '永远爱你 🫶🏽'];
+    for (const message of extra) {
+      await click(p, '添加文字');
+      await p.getByLabel('想说的话').fill(message);
+      await click(p, '完成');
+    }
+    assert.equal(await btn(p, '添加文字').isDisabled(), true);
+    assert.equal(await order(p).getByRole('listitem').count(), 12);
+    await click(p, '排序 4');
+    await click(p, '移到第 2 位');
+    await click(p, '排序 12');
+    await click(p, '移到第 7 位');
+    const rows = order(p).getByRole('listitem');
+    await rows.nth(1).getByRole('button', { name: '编辑照片 1', exact: true }).waitFor();
+    assert.ok((await rows.nth(6).innerText()).includes(extra[2]));
+    await shot(p, 'full-order');
+    await click(p, '收尾');
+    for (const effect of ['无', '心动', '金雨', '流星', '翩蝶', '花开', '双环', 'Emoji']) {
+      await click(p, effect);
+      assert.equal(await btn(p, effect).getAttribute('aria-pressed'), 'true');
+    }
+    await p.getByLabel('输入一个表情').fill(family);
+    await p.getByLabel('落款', { exact: true }).fill('一起看烟花 🎆');
+    await shot(p, 'emoji-picker');
+    await click(p, '试看收尾');
+    await timeline(p).waitFor();
+    assert.ok(Number(await timeline(p).inputValue()) > 0);
+    await click(p, '返回编辑');
+    await returnToOrder(p);
     await p.setViewportSize({ width: 320, height: 374 });
     await p.waitForTimeout(350);
     const geometry = await sheet.evaluate((e) => {
@@ -225,6 +281,20 @@ function pulseTrack() {
     await p.getByLabel('本机音乐', { exact: true }).setInputFiles(pulseTrack());
     await p.getByRole('tab', { name: '本机原曲' }).waitFor();
     await click(p, '完成');
+    // Switch after choosing local music to exercise both trimming and restoring beats.
+    for (const duration of [30, 90]) {
+      await setDuration(p, duration);
+      await click(p, '预览');
+      await timeline(p).waitFor();
+      assert.equal(await timeline(p).getAttribute('max'), String(duration));
+      await click(p, '跳至第 12 段');
+      const last = Number(await timeline(p).inputValue());
+      assert.ok(last > duration / 2 && last < duration);
+      await click(p, '跳至第 1 段');
+      assert.ok(Number(await timeline(p).inputValue()) < last);
+      await click(p, '返回编辑');
+    }
+    await setDuration(p, 60);
     await sheet.getByRole('button', { name: '预览', exact: true }).click();
     await p.waitForTimeout(700);
     await shot(p, 'preview');
@@ -238,31 +308,45 @@ function pulseTrack() {
     assert.equal(Number(await timeline(p).inputValue()), 4);
     await click(p, '继续');
     assert.equal(await timeline(p).getAttribute('max'), '60');
-    for (const [at, name] of [
-      [10.3, 'heart-preview'],
-      [23.5, 'circle'],
-      [36.7, 'star'],
-      [47.5, 'letters'],
-      [50.7, 'extended'],
-      [57.3, 'willow']
+    // Follow cue links, so the assertions do not rely on legacy fixed timings.
+    let previous = -1;
+    for (const [target, name] of [
+      ['跳至第 1 段', 'letters'],
+      ['跳至第 2 段', 'heart-preview'],
+      ['跳至第 5 段', 'circle'],
+      ['跳至第 6 段', 'star'],
+      ['跳至第 7 段', 'extended'],
+      ['跳至收尾', 'emoji']
     ]) {
-      await waitForTime(p, at);
+      await reveal(p, target);
+      await click(p, target);
+      const start = Number(await timeline(p).inputValue());
+      assert.ok(start > previous, target + ' should advance the playhead');
+      previous = start;
+      await waitForTime(p, start + 2.25);
       await shot(p, name);
     }
     await btn(p, '再看一次').waitFor();
     await click(p, '返回编辑');
-    await click(p, '照片');
-    await btn(p, '照片 3').waitFor();
+    await click(p, '编辑照片 1');
+    await btn(p, '照片 6').waitFor();
     await click(p, '完成');
+    await setDuration(p, 120);
+    await click(p, '预览');
+    await timeline(p).waitFor();
+    assert.equal(await timeline(p).getAttribute('max'), '120');
+    await click(p, '跳至收尾');
+    assert.ok(Number(await timeline(p).inputValue()) > 90);
+    await click(p, '返回编辑');
     await click(p, '分享');
-    await p.getByRole('img', { name: '分享轮廓 3' }).waitFor();
-    assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 3);
+    await p.getByRole('img', { name: '分享轮廓 6' }).waitFor();
+    assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 6);
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     const snapshot = await (
       await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
     ).json();
-    assert.equal(snapshot.show.outlines.length, 3);
+    assert.equal(snapshot.show.outlines.length, 6);
     for (const points of snapshot.show.outlines) {
       assert.match(points, /^p1:[A-Za-z0-9+/]+$/);
       assert.equal((points.length - 3) % 4, 0);
@@ -270,10 +354,17 @@ function pulseTrack() {
     }
     assert.equal(snapshot.show.theme, 'anniversary');
     assert.equal(snapshot.show.voice, true);
-    assert.ok(snapshot.show.beats.at(-1) > 58);
+    assert.ok(snapshot.show.beats.at(-1) > 118 && snapshot.show.beats.at(-1) < 120);
     assert.equal(snapshot.show.text, '生日快乐🎂❤️');
+    assert.equal(snapshot.show.duration, 120);
+    assert.equal(snapshot.show.ending, 'emoji');
+    assert.equal(snapshot.show.emoji, family);
+    assert.equal(snapshot.show.sign, '一起看烟花 🎆');
+    assert.deepEqual(snapshot.show.sequence, [
+      '生日快乐🎂❤️', 0, '所有平凡的夜晚', '都亮了起来 ✨', 1, 2, extra[2], 3, 4, 5, extra[0], extra[1]
+    ]);
     assert.equal(await btn(p, '复制').innerText(), '');
-    console.log('60s, three photos, emoji, preview, share OK');
+    console.log('4 durations, 6 + 6 mixed cues, emoji ending, preview, share OK');
     // Check decoded, actually scheduled sounds rather than just asset URLs.
     await q.addInitScript(() => {
       window.playedEffects = [];
@@ -304,8 +395,15 @@ function pulseTrack() {
     assert.equal(await btn(q, '暂停').isVisible(), false);
     await sky(q).click();
     assert.equal(await btn(q, '观赏设置').count(), 0);
+    assert.equal(await btn(q, '跳至收尾').count(), 0);
+    assert.equal(await timeline(q).getAttribute('max'), '120');
     await click(q, '视角回正');
     await click(q, '暂停');
+    await timeline(q).fill('115');
+    assert.equal(Number(await timeline(q).inputValue()), 115);
+    await q.waitForTimeout(300);
+    await shot(q, 'shared-emoji');
+    await timeline(q).fill('0');
     await click(q, '继续');
     await btn(q, '暂停').waitFor({ state: 'hidden' });
     await reveal(q, '退出全屏');
@@ -352,6 +450,7 @@ function pulseTrack() {
     console.log('recipient recording and local download OK');
     await load(p, origin);
     await click(p, '创作');
+    await setDuration(p, 30);
     await click(p, '分享');
     await p.getByRole('switch', { name: /双人/ }).locator('..').click();
     await click(p, '生成链接');
@@ -373,6 +472,7 @@ function pulseTrack() {
     await sky(q).click();
     await q.getByRole('button', { name: /^(?:全部)?静音$/ }).waitFor();
     assert.equal(await btn(q, '暂停').count(), 0);
+    assert.equal(await timeline(q).getAttribute('max'), '30');
     await load(p, origin);
     await click(p, '观赏设置');
     await click(p, '分享记录');

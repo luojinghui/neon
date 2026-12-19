@@ -39,6 +39,36 @@ test('the density slider reveals more of the same stars, with the sparse end wel
   assert.deepEqual(normal, prepareSampling(input).sample(45));
 });
 
+test('a bright outfit keeps some texture without crowding out the silhouette or facial features', () => {
+  // A broad uniform subject fills the old 24,576-point budget. The outer
+  // column on each side maps to |u| > 0.46 after the subject is centred.
+  const source = photo((x, y) => [180, 255, +(x >= 15 && x < 105 && y >= 15 && y < 105)]);
+  const face = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.35 }));
+  face[234] = { x: 0.36, y: 0.35 };
+  face[454] = { x: 0.64, y: 0.35 };
+  face[10] = { x: 0.5, y: 0.2 };
+  face[152] = { x: 0.5, y: 0.5 };
+  const { sample } = prepareSampling({ ...source, faces: [face] });
+  // Baseline counts for the same seeded field before thinning.
+  for (const [detail, features, edges, fill] of [
+    [0, 199, 116, 3309],
+    [45, 488, 415, 10520],
+    [100, 636, 587, 14779]
+  ]) {
+    const points = sample(detail);
+    let landmarks = 0, outline = 0, interior = 0;
+    for (let i = 0; i < points.length; i += 5) {
+      const emphasis = points[i + 4];
+      if (emphasis > 0.82) landmarks++;
+      if (emphasis > 0.1) continue;
+      if (Math.abs(points[i]) > 0.46) outline++;
+      else interior++;
+    }
+    assert.ok(landmarks >= features * 0.95 && outline >= edges * 0.95);
+    assert.ok(interior > fill * 0.3 && interior < fill * 0.65);
+  }
+});
+
 test('a disconnected false positive and a change in background colour cannot alter a person’s lights', () => {
   const subject = (background, leak) => photo((x, y) => {
     if (Math.hypot(x - 60, y - 58) < 35) return [x + y, 255, 0.97];

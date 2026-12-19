@@ -75,7 +75,7 @@ export function landscape(width: number, height: number, scale: number) {
     }
   }
   const mx = w * 0.76,
-    my = h * 0.28,
+    my = h * (height > width * 1.25 ? 0.233 : 0.28),
     mr = Math.max(10, unit * 0.018);
   glow(c, mx, my, mr * 7, '255,214,167', 0.21);
   const moon = surface(mr * 6, mr * 6);

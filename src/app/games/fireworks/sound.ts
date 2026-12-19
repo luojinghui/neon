@@ -1,4 +1,4 @@
-import { duration, type Shell } from './show';
+import { duration as legacyDuration, rhythm, type sequenceFor, type Shell, type Show } from './show';
 
 const clips = ['bloom-0', 'bloom-1', 'bloom-2', 'bloom-3'] as const;
 type Clip = (typeof clips)[number];
@@ -22,6 +22,81 @@ const bells: Record<number, number[]> = {
   87: [43, 50, 59], 88: [64], 89: [66], 90: [69], 91: [76],
   92: [50, 57, 64, 66], 93: [62], 95: [69], 97: [74]
 };
+
+// A six-pulse bar in D major. Alternate the right-hand phrases so the
+// two-minute arrangement has a development and a return before the cadence.
+const harmony = {
+  D: [50, 57, 64, 66], A: [45, 52, 59, 61], Bm: [47, 54, 62],
+  G: [43, 50, 59, 62], Em: [40, 47, 55, 62], Fsm: [42, 49, 57, 61]
+};
+type Bar = [keyof typeof harmony, [pulse: number, pitch: number][]];
+type Chord = { at: number; pitches: number[]; pan: number };
+const phrases: Bar[] = [
+  ['D',   [[1, 62], [3, 69], [4, 66]]],
+  ['G',   [[1, 64], [3, 62], [5, 69]]],
+  ['Bm',  [[1, 71], [3, 74], [4, 69]]],
+  ['A',   [[1, 66], [3, 64], [5, 61]]],
+  ['D',   [[1, 74], [2, 76], [3, 81], [5, 78]]],
+  ['Fsm', [[1, 76], [3, 73], [4, 69]]],
+  ['G',   [[1, 71], [3, 74], [4, 76], [5, 74]]],
+  ['A',   [[1, 69], [2, 71], [3, 73], [5, 76]]],
+  ['Bm',  [[1, 74], [3, 69], [5, 66]]],
+  ['G',   [[1, 62], [3, 64], [4, 67]]],
+  ['D',   [[1, 69], [2, 66], [3, 64], [5, 62]]],
+  ['A',   [[1, 61], [3, 64], [5, 69]]],
+  ['G',   [[1, 74], [2, 76], [3, 79], [5, 78]]],
+  ['Fsm', [[1, 76], [3, 73], [5, 69]]],
+  ['Em',  [[1, 67], [2, 69], [3, 71], [5, 74]]],
+  ['A',   [[1, 76], [2, 73], [3, 69], [4, 71], [5, 73]]]
+];
+const turnaround: Bar[] = [
+  ['G', [[1, 69], [3, 71], [4, 74]]],
+  ['A', [[1, 71], [2, 69], [3, 64], [5, 61]]]
+];
+
+export function arrange(show: Show, { duration, finale, slots }: ReturnType<typeof sequenceFor>) {
+  const notes: Chord[] = [];
+  function add(at: number, pitches: number[], side = pitches[0]) {
+    notes.push({ at, pitches, pan: side % 2 ? -0.24 : 0.24 });
+  }
+  if (!show.sequence) {
+    // Older shared songs can supply multiple onsets per slot. Keep the first.
+    let last = -1;
+    for (const at of rhythm(show)) {
+      const beat = Math.round((at - 1) / 0.6);
+      if (beat !== last && bells[beat]) add(at, bells[beat], beat);
+      last = beat;
+    }
+    return notes;
+  }
+
+  const cadence = finale?.at ?? duration - 4.2;
+  const opening = 0.26;
+  const bars = Math.max(2, Math.round((cadence - opening) / 3.6));
+  const beat = (cadence - opening) / (6 * bars);
+  for (let i = 0; i < bars; i++) {
+    const [chord, tune] = i < bars - 2 ? phrases[i % phrases.length] : turnaround[i - bars + 2];
+    const start = opening + 6 * i * beat;
+    add(start, harmony[chord]);
+    for (const [step, pitch] of tune) {
+      const at = start + step * beat;
+      // Align treble accents with the subjects or the shared song's attacks.
+      // The fixed bass pulse keeps tight sequences from changing tempo.
+      const cue = slots.find(s => Math.abs(s.at - at) < beat * 0.28);
+      const attack = show.beats.find(t => Math.abs(t - at) < beat * 0.28);
+      add(cue?.at ?? attack ?? at, [pitch]);
+    }
+  }
+
+  // The last chord lands on the final shell, even on a compressed timeline.
+  const tail = duration - cadence;
+  add(cadence, harmony.D);
+  add(cadence + tail * 0.13, [69]);
+  add(cadence + tail * 0.32, [74]);
+  if (tail >= 5.5) add(cadence + tail * 0.48, [81]);
+  add(cadence + tail * 0.65, [62, 69, 74]);
+  return notes;
+}
 
 // Shared early reflections. Disconnect the return on a seek or pause so no
 // echoes from the old timeline can bleed into a new scene.
@@ -55,7 +130,6 @@ export class Sound {
   private samples = new Map<Clip, Promise<AudioBuffer | null>>();
   private voices = new Map<AudioScheduledSourceNode, Effect | undefined>();
   private keys?: ReturnType<typeof instrument>;
-  private beat = -1;
   private speaking = false;
   private generation = 0;
 
@@ -147,9 +221,8 @@ export class Sound {
     this.music = undefined;
   }
 
-  track(buffer?: AudioBuffer, offset = 0) {
+  track(buffer?: AudioBuffer, offset = 0, duration: number = legacyDuration) {
     this.generation++;
-    this.beat = -1;
     this.keys?.room.disconnect();
     this.keys = undefined;
     for (const source of this.voices.keys()) source.stop();
@@ -173,17 +246,12 @@ export class Sound {
     this.music.stop(end);
   }
 
-  note(i: number, at = 1 + i * 0.6, when?: number) {
+  note({ at, pitches, pan: side }: Chord, when: number, duration: number) {
     const c = this.context;
     if (!c || !this.tune) return;
-    // Shared songs can supply several onsets per slot. Use the actual onset
-    // time, but only voice the corresponding phrase once.
-    const beat = Math.round((at - 1) / 0.6);
-    if (beat === this.beat || !bells[beat]) return;
-    this.beat = beat;
     const keys = (this.keys ??= instrument(c, this.notes!));
-    const start = Math.max(c.currentTime, when ?? c.currentTime);
-    bells[beat].forEach((pitch, index, chord) => {
+    const start = Math.max(c.currentTime, when);
+    pitches.forEach((pitch, index, chord) => {
       const onset = start + 0.045 * index;
       const hz = 440 * 2 ** ((pitch - 69) / 12);
       const source = c.createOscillator();
@@ -202,7 +270,7 @@ export class Sound {
       gain.gain.linearRampToValueAtTime(level, onset + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.0001, onset + release);
       const pan = c.createStereoPanner();
-      pan.pan.value = chord.length > 1 ? (index - 1) * 0.2 : beat % 2 ? -0.24 : 0.24;
+      pan.pan.value = chord.length > 1 ? (index - 1) * 0.2 : side;
       source.connect(filter).connect(pan).connect(gain).connect(keys.input);
       this.remember(source);
       source.start(onset);

@@ -1,8 +1,9 @@
 import { glow, landscape, night, random, shore, surface } from './landscape';
 import { formations, drawFormation, outlineStars } from './formations';
+import { drawStoryEnding, signOff } from './finales';
 import { createPortraitPainter } from './particles';
 import { decodeParticles } from './particlesCodec';
-import { duration, palette, score, type Outline, type Show, type Shot, type Shell } from './show';
+import { palette, sequenceFor, waveAge, type Outline, type Show, type Shot, type Shell } from './show';
 
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -21,7 +22,7 @@ function spark(color: string) {
   return c.canvas;
 }
 
-const previews = new WeakMap<HTMLCanvasElement, ReturnType<typeof createPortraitPainter>>();
+const previews = new WeakMap<Element, ReturnType<typeof createPortraitPainter>>();
 
 // Use the same spacing, motion and sprites as a paused phone-size show.
 export function paintOutline(canvas: HTMLCanvasElement, points: Outline, color: string): void {
@@ -34,10 +35,12 @@ export function paintOutline(canvas: HTMLCanvasElement, points: Outline, color: 
   c.globalCompositeOperation = 'lighter';
   c.translate(160, 160);
   if (typeof points === 'string') {
-    let paint = previews.get(canvas);
+    // The six static previews in the share dialog need only one rasterizer.
+    const owner = canvas.closest?.('[role="dialog"]') ?? canvas;
+    let paint = previews.get(owner);
     if (!paint) {
       paint = createPortraitPainter();
-      previews.set(canvas, paint);
+      previews.set(owner, paint);
     }
     paint(c, decodeParticles(points), 2, 312, color);
   } else {
@@ -46,25 +49,34 @@ export function paintOutline(canvas: HTMLCanvasElement, points: Outline, color: 
   c.restore();
 }
 
+function opening({ color, theme }: Show): Shell[] {
+  const accent = theme === 'anniversary' ? '#e0acff' : theme === 'newyear' ? '#ffc473' : '#b3b7ff';
+  return [
+    { x: 0.345, y: 0.292, at: -1.03, seed: 0.413, size: 1.08, style: 1, color },
+    { x: 0.686, y: 0.394, at: -0.83, seed: 0.517, size: 0.78, style: 3, color: accent },
+    { x: 0.221, y: 0.475, at: -0.69, seed: 0.637, size: 0.469, style: 2, color: '#ffe4bc' }
+  ];
+}
+
 // Reuse each seed's 3D velocities across frames, camera moves and resizes.
 function trajectories(shell: Shell) {
   const rand = random(shell.seed);
-  const drift = (rand() - 0.5) * 0.14;
+  const drift = (rand() - 0.5) * 0.105;
   const style = shell.style ?? Math.floor(rand() * 4);
   const finale = shell.formation === 'willow';
   const patterned = !!shell.formation && !finale;
   const willow = finale || style === 1;
-  const span = patterned ? 1.38 : willow ? 3.55 : 2.85;
-  const count = patterned ? 44 : finale ? 362 : shell.size > 0.65 ? 248 : shell.size < 0.3 ? 36 : 108;
+  const span = patterned ? 1.38 : willow ? 3.85 : 2.85;
+  const count = patterned ? 36 : finale ? 342 : shell.size > 0.65 ? 214 : shell.size < 0.3 ? 36 : 99;
   const stars = Array.from({ length: count }, (_, i) => {
     const theta = i * 2.39996 + rand() * 0.053;
     const z = rand() * 2 - 1;
     const ring = !finale && style === 2 && i % 3 === 0;
-    const speed =
-      (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) *
-      (!finale && style === 3 && i % 3 === 0 ? 0.52 : 1);
+    const inner = !finale && style === 3 && i % 3 === 0;
+    const speed = (ring ? 1.09 : Math.sqrt(1 - z * z) * (0.74 + rand() * 0.33)) * (inner ? 0.55 : 1);
     return {
       theta,
+      delay: patterned ? 0 : ring ? 0.11 : inner ? 0.19 : 0.045 * (z + 1),
       sx: Math.cos(theta) * speed,
       sy: Math.sin(theta) * speed,
       sz: ring ? 0 : z,
@@ -81,7 +93,7 @@ function bloom(
   w: number,
   h: number,
   shell: Shell,
-  time: number,
+  age: number,
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
   paths: ReturnType<typeof trajectories>,
@@ -90,14 +102,13 @@ function bloom(
   yaw: number,
   pitch: number
 ) {
-  const age = time - shell.at;
   const { stars, span, willow, finale, patterned, tint } = paths;
   const x = shell.x * w,
     y = shell.y * h;
-  const radius = Math.min(w * 0.355, h * (finale ? 0.29 : 0.255)) * shell.size;
+  const radius = Math.min(w * 0.377, h * (finale ? 0.293 : 0.255)) * shell.size;
   const drift = paths.drift * w;
-  const intensity = shell.size < 0.3 ? 0.4 : 1;
-  if (age > span) return;
+  const intensity = shell.size < 0.3 ? 0.43 : Math.min(1, 0.55 + 0.5 * shell.size);
+  if (age > span + 0.2) return;
   // A slowing ascent, curved by a little crosswind.
   if (age < 0.55) {
     const wake = random(shell.seed + 0.35);
@@ -113,22 +124,21 @@ function bloom(
   }
   c.globalAlpha = 1;
   if (age < 0) return;
-  const t = age;
-  const fade = clamp(1 - t / span);
-  glow(c, x, y, radius * (0.62 + t * 0.66), tint, intensity * fade * fade * (patterned ? 0.15 : 0.37));
-  if (!soft && t < 0.27) glow(c, x, y, radius * (0.24 + t), '255,235,198', 0.87 * (1 - t / 0.27));
+  const fade = clamp(1 - age / span);
+  glow(c, x, y, radius * (0.62 + age * 0.66), tint, intensity * fade * fade * (patterned ? 0.15 : 0.37));
+  if (!soft && age < 0.27) glow(c, x, y, radius * (0.24 + age), '255,235,198', 0.43 * (1 - age / 0.27));
   // Breaks illuminate small pockets of smoke that drift with the wind.
   const haze = random(shell.seed + 0.42);
   for (let i = 0; i < detail * 4 + 2; i++) {
     const a = haze() * tau,
-      r = haze() * radius * 0.72 * clamp(t * 2);
+      r = haze() * radius * 0.72 * clamp(age * 2);
     glow(
       c,
-      x + Math.cos(a) * r + radius * 0.06 * t,
-      y + Math.sin(a) * r + radius * 0.045 * t,
+      x + Math.cos(a) * r + radius * 0.06 * age,
+      y + Math.sin(a) * r + radius * 0.045 * age,
       radius * (0.1 + 0.27 * haze()),
       tint,
-      0.076 * intensity * fade * clamp(t * 6)
+      0.076 * intensity * fade * clamp(age * 6)
     );
   }
   const samples = willow ? 2 ** detail : detail;
@@ -136,20 +146,21 @@ function bloom(
   const drag = willow ? 1.48 : 1.94;
   const expansion = (v: number) => 1 - Math.exp(-drag * v);
   const gravity = (v: number) => radius * (willow ? 0.123 : 0.086) * v * v;
-  const length = expansion(t);
   const cosY = Math.cos(yaw),
     sinY = Math.sin(yaw),
     cosX = Math.cos(pitch),
     sinX = Math.sin(pitch);
   for (let i = 0; i < count; i++) {
-    const { sx, sy, sz, life, theta, twinkle, hot } = stars[i];
-    if (t > life) continue;
+    const { sx, sy, sz, life, theta, twinkle, hot, delay } = stars[i];
+    const t = age - delay;
+    if (t < 0 || t > life) continue;
+    const length = expansion(t);
     // Rotate the spherical field, then project it onto the viewer's plane.
     const depth = sz * cosY - sx * sinY;
     const lens = radius / (1 - 0.15 * (depth * cosX - sy * sinX));
     const vx = (sx * cosY + sz * sinY) * lens,
       vy = (sy * cosX + depth * sinX) * lens;
-    const image = hot < 0.14 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : sprite;
+    const image = hot < 0.21 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : sprite;
     const alpha = intensity * clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5));
     const dx = x + vx * length + t * t * radius * 0.026,
       dy = y + vy * length + gravity(t);
@@ -159,8 +170,8 @@ function bloom(
     // During ignition many tails overlap at the core. Start a trail only
     // once the head has visibly cleared its origin.
     if ((dx - tx) ** 2 + (dy - ty) ** 2 > 4) {
-      c.globalAlpha = alpha * (0.36 + hot * 0.38);
-      c.strokeStyle = hot < 0.14 ? '#ffd3a0' : shell.color;
+      c.globalAlpha = alpha * (0.36 + hot * 0.3);
+      c.strokeStyle = hot < (willow ? 0.45 : 0.2) ? '#ffd3a0' : shell.color;
       c.lineWidth = 0.42 + hot * 0.56;
       c.beginPath();
       c.moveTo(tx, ty);
@@ -179,7 +190,7 @@ function bloom(
       for (let j = 0; j < samples; j++) {
         const u = (j + twinkle) / samples;
         const v = tail * u + t * (1 - u);
-        c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(55 * t + i + j * 17));
+        c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(8 * t + i + j * 17));
         const px = x + vx * expansion(v) + v * v * radius * 0.026;
         const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
         c.drawImage(image, px - 4, py - 4, 8, 8);
@@ -190,14 +201,40 @@ function bloom(
       const distance = radius * 0.096 * (1 - Math.exp(-3 * elapsed));
       for (let k = 0; k < 6; k++) {
         const a = theta + (k * tau) / 6;
-        c.globalAlpha = alpha * clamp(1 - elapsed) * (soft ? 0.56 : 0.56 + 0.42 * Math.cos(k + elapsed * 28));
+        c.globalAlpha = alpha * clamp(1 - elapsed) * (soft ? 0.56 : 0.56 + 0.42 * Math.cos(k + elapsed * 9));
         c.drawImage(gold, dx + distance * Math.cos(a) - 4, dy + distance * Math.sin(a) - 4, 8, 8);
       }
     }
-    const r = (4.4 + hot * 5.9) * (0.6 + 0.4 * alpha);
-    c.globalAlpha = alpha * (soft ? 0.83 : 0.83 + 0.17 * Math.sin(t * 28 + twinkle * 67));
+    const r = (4.2 + hot * 5.65) * (0.6 + 0.4 * alpha);
+    c.globalAlpha = alpha * (soft ? 0.83 : 0.83 + 0.17 * Math.sin(t * 6 + twinkle * 67));
     c.drawImage(image, dx - r, dy - r, r * 2, r * 2);
   }
+  c.globalAlpha = 1;
+}
+
+function starlight(c: CanvasRenderingContext2D, time: number, w: number, h: number, sprite: HTMLCanvasElement) {
+  const rng = random(0.489);
+  for (let i = 0; i < 65; i++) {
+    const x = rng() * w, y = rng() * h * 0.56, r = 1.8 + rng() * 4;
+    c.globalAlpha = (0.14 + 0.13 * Math.sin(time * (1.05 + rng()) + i * 4.5)) * (1 - y / h);
+    c.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  }
+  c.globalAlpha = 1;
+  const t = (time + 0.22) % 14;
+  if (t > 1.2) return;
+  const x = w * (0.68 - t * 0.32), y = h * (0.04 + 0.12 * t);
+  const dx = w * 0.12, dy = -h * 0.045;
+  const light = c.createLinearGradient(x, y, x + dx, y + dy);
+  light.addColorStop(0, '#fff1d2');
+  light.addColorStop(1, 'rgba(152,197,255,0)');
+  c.globalAlpha = 0.6 * Math.sin((t * Math.PI) / 1.2);
+  c.strokeStyle = light;
+  c.lineWidth = 0.9;
+  c.beginPath();
+  c.moveTo(x, y);
+  c.lineTo(x + dx, y + dy);
+  c.stroke();
+  c.drawImage(sprite, x - 9, y - 9, 18, 18);
   c.globalAlpha = 1;
 }
 
@@ -228,7 +265,8 @@ export function createScene(canvas: HTMLCanvasElement) {
   const gold = spark(golden);
   let current: Show,
     patterns: ReturnType<typeof formations>,
-    track: Shell[] = [];
+    plan: ReturnType<typeof sequenceFor>,
+    lead: Shell[] = [];
   const paths = new WeakMap<Shell, ReturnType<typeof trajectories>>();
   let last = 0,
     detail = 2,
@@ -251,6 +289,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     frames = slow = 0;
   }
   const free: Shell[] = [];
+  let previousFrame: { time: number | null; clock: number; soft: boolean; paused: boolean } | undefined;
   function resize() {
     if (recording) return;
     const width = Math.max(1, canvas.clientWidth);
@@ -272,7 +311,13 @@ export function createScene(canvas: HTMLCanvasElement) {
     scenery = landscape(w, h, scale);
     sky = surface(canvas.width, canvas.height);
     sky.scale(scaleX, scaleY);
-    if (current) patterns = formations(current, w, h);
+    if (current) patterns = formations(current, w, h, patterns.cache);
+    // Setting either canvas dimension clears it. Repaint before the next
+    // browser composite, even if the editor is throttling its still frame.
+    if (current && previousFrame) {
+      const { time, clock, soft, paused } = previousFrame;
+      render(current, time, clock, soft, paused);
+    }
   }
   resize();
   const observer = new ResizeObserver(resize);
@@ -302,17 +347,21 @@ export function createScene(canvas: HTMLCanvasElement) {
     if (paused && frozen?.time === time && frozen.soft === soft && current === show && viewX === targetX && viewY === targetY)
       return;
     frozen = paused ? { time, soft } : undefined;
+    previousFrame = { time, clock, soft, paused };
     if (show !== current) {
-      if (show.text !== current?.text || show.outlines !== current?.outlines) patterns = formations(show, w, h);
+      if (show.text !== current?.text || show.sequence !== current?.sequence || show.outlines !== current?.outlines) {
+        patterns = formations(show, w, h, patterns?.cache);
+      }
       current = show;
-      track = score(show);
+      plan = sequenceFor(show);
+      lead = show.sequence ? opening(show) : [];
       for (let i = 0; i < ambient.length; i += 4) {
         ambient[i].color = show.color;
         paths.delete(ambient[i]);
       }
     }
     if (last && !paused) adapt(clock - last);
-    const ease = paused ? 1 : 1 - Math.exp(-18 * (clock - last));
+    const ease = paused || clock <= last ? 1 : 1 - Math.exp(-18 * (clock - last));
     viewX += (targetX - viewX) * ease;
     viewY += (targetY - viewY) * ease;
     if (Math.abs(viewX - targetX) * canvas.width < 0.01) viewX = targetX;
@@ -324,14 +373,18 @@ export function createScene(canvas: HTMLCanvasElement) {
     sky.save();
     sky.translate(offsetX, offsetY);
     sky.globalCompositeOperation = 'lighter';
+    const { duration, track, slots, finale } = plan;
     const draw = (shell: Shell, t: number) => {
-      if (t - shell.at < -0.9 || t - shell.at > 3.55) return;
+      if (t - shell.at < -0.9 || t - shell.at > 4.1) return;
       let path = paths.get(shell);
       if (!path) {
         path = trajectories(shell);
         paths.set(shell, path);
       }
-      bloom(sky, w, h, shell, t, particle(shell.color), gold, path, detail, soft, viewX * 3.9, viewY * 3.9);
+      // The break must fade as quickly as its subject arrives in a short show.
+      const slot = shell.index === undefined ? undefined : slots[shell.index];
+      const age = slot ? waveAge(slot, t) : t - shell.at;
+      bloom(sky, w, h, shell, age, particle(shell.color), gold, path, detail, soft, viewX * 3.9, viewY * 3.9);
     };
     const resting = time === null || time > duration + 1.95;
     // A new ambient ascent starts at the waterline only after the finale has faded.
@@ -343,27 +396,57 @@ export function createScene(canvas: HTMLCanvasElement) {
         if (time === null || time > duration + 1.95 + ambientPeriod) draw(shell, t < 4 ? t + ambientPeriod : t - ambientPeriod);
       });
     } else {
+      if (show.sequence && time >= 0) {
+        if (!soft) starlight(sky, time, w, h, pigment('191,217,255'));
+        if (time < 4) lead.forEach((s) => draw(s, time));
+      }
       track.forEach((s) => draw(s, time));
       for (const s of track) {
-        if (!s.formation || s.formation === 'willow') continue;
-        const age = time - s.at;
-        if (age < 0 || age > 7.3) continue;
-        const stars = s.formation === 'text' ? patterns.text : patterns.images[s.photo ?? 0];
+        if (s.formation !== 'text' && s.formation !== 'image') continue;
+        const slot = s.index === undefined ? undefined : slots[s.index];
+        if (time < s.at || time >= (slot?.end ?? s.at + 7.3)) continue;
+        const age = slot ? waveAge(slot, time) : time - s.at;
+        const stars = s.formation === 'text' ? patterns.lines[s.index ?? 0] : patterns.images[s.photo ?? 0];
+        if (!stars) continue;
         sky.save();
         sky.translate(w * s.x, h * s.y);
         if (Array.isArray(stars)) {
           sky.strokeStyle = s.color;
-          sky.lineWidth = 0.72;
+          sky.lineWidth = 0.68;
           drawFormation(sky, stars, age, Math.min(w, h), s.formation === 'text', particle(s.color), gold, pigment, soft, detail);
         } else {
+          // In a dense show, the smoke of the last break and the next
+          // launch can cross a held face. Fade only the moving light behind
+          // it, leaving the landscape, body and peripheral bursts intact.
+          const opacity = clamp((age - 0.4) / 1.1) * clamp((4.5 - age) / 1.2);
+          if (opacity > 0) {
+            sky.globalCompositeOperation = 'destination-out';
+            const radius = patterns.portraitWidth * 0.68;
+            const veil = sky.createRadialGradient(0, 0, radius * 0.55, 0, 0, radius);
+            veil.addColorStop(0, 'black');
+            veil.addColorStop(1, 'transparent');
+            sky.fillStyle = veil;
+            sky.globalAlpha = opacity;
+            sky.fillRect(-radius, -radius, radius * 2, radius * 2);
+            sky.globalCompositeOperation = 'lighter';
+            sky.globalAlpha = 1;
+          }
           paintPortrait ??= createPortraitPainter();
           paintPortrait(sky, stars, age, patterns.portraitWidth, s.color);
         }
         sky.restore();
       }
+      if (finale && time >= finale.at && time < finale.end) {
+        const age = ((time - finale.at) * 7.8) / (finale.end - finale.at);
+        sky.save();
+        drawStoryEnding(sky, w, h, age, finale.style, show.color, soft, finale.emoji);
+        sky.restore();
+        // Leave room above the bridge in wide, shallow viewports.
+        signOff(sky, w, w > h ? h * 0.94 : h, age, finale.sign);
+      }
     }
     for (const s of free) draw(s, clock);
-    while (free.length && clock - free[0].at > 3.6) free.shift();
+    while (free.length && clock - free[0].at > 4.1) free.shift();
     sky.restore();
     scenery(c, offsetX, offsetY);
     const line = h * shore + offsetY;
@@ -399,6 +482,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       c.globalAlpha = 1;
     };
     pools.forEach((s) => reflect(s, resting ? idleTime : time));
+    if (time !== null && time >= 0 && time < 3) lead.forEach((s) => reflect(s, time));
     free.forEach((s) => reflect(s, clock));
     const strip = 4.5 - detail;
     for (let i = 0; i < h - line; i += strip) {
