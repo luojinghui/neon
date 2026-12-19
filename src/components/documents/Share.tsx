@@ -29,6 +29,7 @@ export function Share({ note, onUpdate, onClose }: { note: Note; onUpdate: (item
         <span className="text-title font-semibold">分享</span>
         <Switch aria-label="分享" checked={!!link} onChange={toggle} loading={busy} />
       </div>
+      <p className="mt-2 text-caption text-foreground-muted">持有链接的人仅可查看，关闭分享后链接失效。</p>
       {link && (
         <div className="mt-4 flex items-center gap-2">
           <Input readOnly className="min-w-0 flex-1" aria-label="链接" value={link} onFocus={(e) => e.target.select()} />

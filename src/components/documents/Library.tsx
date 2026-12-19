@@ -8,8 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Icon } from '@/components/ui/icon';
 import { message } from '@/components/ui/message';
+import { NOTE_LIMIT_MESSAGE } from '@/lib/uploadLimits';
 import { DocumentViewer } from './index';
-import { accept, download, format, library, readText, type Note } from './client';
+import { accept, format, library, type Note } from './client';
 import { Share } from './Share';
 import './documents.css';
 
@@ -76,7 +77,11 @@ export default function Library() {
     setNotes((previous) => [item, ...previous.filter((entry) => entry.id !== item.id)]);
   }
   async function upload(files: File[]) {
-    if (loading || uploading || !files.length) return;
+    if (!files.length) return;
+    if (loading || uploading) {
+      message.warning(loading ? '请等文档列表加载完成后再拖入' : '正在上传，请完成后再拖入');
+      return;
+    }
     setUploading(true);
     setQuery('');
     setAscending(false);
@@ -84,7 +89,7 @@ export default function Library() {
     for (const file of files) {
       try {
         if (!format(file.name)) throw new Error('仅支持 HTML、Markdown、JSON、TXT');
-        update(await library.create({ name: file.name, content: await readText(file) }));
+        update(await library.create(file));
       } catch (e) {
         failures.push({ file, reason: e instanceof Error ? e.message : '上传失败' });
       }
@@ -100,7 +105,7 @@ export default function Library() {
       data-over={drag}
       onDragOver={(e) => {
         e.preventDefault();
-        setDrag(true);
+        setDrag(!loading && !uploading);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false);
@@ -180,7 +185,7 @@ export default function Library() {
             <>
               <Icon name="file-text" size={32} />
               <p className="my-2">还没有文档</p>
-              <span className="text-caption">HTML · Markdown · JSON · TXT</span>
+              <span className="text-caption">HTML · Markdown · JSON · TXT · {NOTE_LIMIT_MESSAGE}</span>
             </>
           )}
         </div>
@@ -241,11 +246,7 @@ export default function Library() {
                       key: 'download',
                       label: '下载',
                       icon: <Icon name="download" />,
-                      onClick: () =>
-                        void library
-                          .open(item.id)
-                          .then(download)
-                          .catch(() => message.error('下载失败'))
+                      onClick: () => void library.download(item).catch(() => message.error('下载失败'))
                     },
                     { key: 'delete', label: '删除', danger: true, icon: <Icon name="trash" />, onClick: () => show('remove') }
                   ]}

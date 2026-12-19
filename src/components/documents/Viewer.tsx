@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { Icon } from '@/components/ui/icon';
 import { message } from '@/components/ui/message';
-import { library, format, readText, download, limit, type Note, type DocumentFile } from './client';
+import { library, format, openBlob, download, downloadBlob, checkSize, type Note, type DocumentFile, type PagedFile } from './client';
+import { PagedReader } from './PagedReader';
 import { Share } from './Share';
 import { MarkupView } from './MarkupView';
 import { JsonView, PlainView } from './JsonView';
@@ -16,23 +17,28 @@ type Source = { noteId: string; onUpdate: (item: Note) => void } | { token: stri
 type Props = { source: Source; onClose: () => void };
 type Content = DocumentFile & { note?: Note };
 
-async function load(source: Source, signal: AbortSignal): Promise<Content> {
+type LargeContent = PagedFile & { note?: Note; blob?: Blob };
+
+async function load(source: Source, signal: AbortSignal): Promise<Content | LargeContent> {
   if ('noteId' in source) {
-    const { content, ...note } = await library.open(source.noteId);
-    source.onUpdate(note);
-    return { name: note.name, content, note };
+    const item = await library.open(source.noteId, signal);
+    const { id, name, size, revision, token, modified } = item;
+    const note = { id, name, size, revision, token, modified };
+    if (!signal.aborted) source.onUpdate(note);
+    return { ...item, note };
   }
-  if ('token' in source) return library.shared(source.token);
-  if ('file' in source) return { name: source.file.name, content: await readText(source.file) };
+  if ('token' in source) return library.shared(source.token, signal);
+  if ('file' in source) return { ...(await openBlob(source.file.name, source.file)), blob: source.file };
   const response = await fetch(source.url, { signal, mode: 'same-origin' });
   if (!response.ok) throw new Error('文档读取失败');
-  if (Number(response.headers.get('content-length')) > limit) throw new Error('单篇文档最多 5 MB');
-  return { name: source.name, content: await readText(await response.blob()) };
+  checkSize(Number(response.headers.get('content-length')));
+  const blob = await response.blob();
+  return { ...(await openBlob(source.name, blob)), blob };
 }
 
 export default function Viewer({ source, onClose }: Props) {
   const [initial] = useState(source);
-  const [file, setFile] = useState<Content>();
+  const [file, setFile] = useState<Content | LargeContent>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -50,7 +56,9 @@ export default function Viewer({ source, onClose }: Props) {
   const close = () => closeRef.current();
   return (
     <PreviewPanel name={file?.name || '文档查看器'} onClose={close}>
-      {file ? (
+      {file && 'pages' in file ? (
+        <LargeReader file={file} source={initial} onClose={onClose} />
+      ) : file ? (
         <Reader file={file} source={initial} onClose={onClose} closeRef={closeRef} />
       ) : (
         <PreviewContent name="" pending onClose={onClose}>
@@ -70,6 +78,45 @@ export default function Viewer({ source, onClose }: Props) {
         </PreviewContent>
       )}
     </PreviewPanel>
+  );
+}
+
+function LargeReader({ file, source, onClose }: Props & { file: LargeContent }) {
+  const [note, setNote] = useState(file.note);
+  const [sharing, setSharing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  function update(item: Note) {
+    setNote(item);
+    if ('noteId' in source) source.onUpdate(item);
+  }
+  async function saveCopy() {
+    if (!file.blob) return;
+    setBusy(true);
+    try {
+      update(await library.create(new File([file.blob], file.name)));
+      message.success('已存入云记');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '未能存入云记');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const actions = note ? (
+    <>
+      <Button variant="ghost" aria-label="分享" icon={<Icon name="link" />} onClick={() => setSharing(true)} />
+      <Button variant="ghost" aria-label="下载" icon={<Icon name="download" />} onClick={() => void library.download(note).catch(() => message.error('下载失败'))} />
+    </>
+  ) : file.blob ? (
+    <>
+      <Button variant="ghost" aria-label="存入云记" loading={busy} icon={<Icon name="cloud" />} onClick={saveCopy} />
+      <Button variant="ghost" aria-label="下载" icon={<Icon name="download" />} onClick={() => downloadBlob(file.name, file.blob!)} />
+    </>
+  ) : null;
+  return (
+    <>
+      <PagedReader name={file.name} pages={file.pages} loadPage={file.loadPage} guest={'token' in source} actions={actions} onClose={onClose} />
+      {note && sharing && <Share note={note} onUpdate={update} onClose={() => setSharing(false)} />}
+    </>
   );
 }
 
