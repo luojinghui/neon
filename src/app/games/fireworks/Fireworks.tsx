@@ -566,7 +566,7 @@ function Stage({ id }: { id: string }) {
         {recording.result && (
           <div className={styles.stack}>
             <video src={recording.result.url} className={styles.movie} controls playsInline preload="metadata" />
-            <div className={styles.row}>
+            <div className={styles.exportActions}>
               <Button block data-pill="" size="lg" variant="primary" icon={<Icon name="download" />} onClick={recording.save}>保存</Button>
               {recording.canShare && (
                 <Button block data-pill="" size="lg" icon={<Icon name="share" />} loading={recording.sharing}

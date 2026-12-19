@@ -319,6 +319,13 @@ function pulseTrack() {
     await q.waitForFunction(() => window.playedEffects.length > 0);
     await btn(q, '暂停').waitFor({ state: 'hidden' });
     console.log('recipient fullscreen, auto-hide and fallback OK');
+    await q.setViewportSize({ width: 360, height: 760 });
+    await q.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files[0] instanceof File });
+      Object.defineProperty(navigator, 'share', {
+        value: async ({ files }) => { window.sharedVideo = files[0].name; }
+      });
+    });
     await reveal(q, '录制');
     await click(q, '录制');
     await btn(q, '结束录制').waitFor();
@@ -326,12 +333,20 @@ function pulseTrack() {
     await q.waitForTimeout(2400);
     await click(q, '结束录制');
     await btn(q, '保存').waitFor();
-    await shot(q, 'recorded');
+
     await q.waitForFunction(() => {
       const video = document.querySelector('video');
       return video?.videoWidth > 0 && video.videoHeight > 0;
     });
+    await btn(q, '系统分享').waitFor();
+    await q.waitForTimeout(400);
+    await shot(q, 'recorded');
+    const save = await btn(q, '保存').boundingBox();
+    const share = await btn(q, '系统分享').boundingBox();
+    assert.ok(save.x >= 0 && save.x + save.width <= share.x && share.x + share.width <= 360);
+    await click(q, '系统分享');
     const [download] = await Promise.all([q.waitForEvent('download'), click(q, '保存')]);
+    assert.equal(download.suggestedFilename(), await q.evaluate(() => window.sharedVideo));
     assert.match(download.suggestedFilename(), /\.(mp4|webm)$/i);
     assert.equal(await download.failure(), null);
     console.log('recipient recording and local download OK');
