@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
-import { RetweetOutlined, SearchOutlined } from '@ant-design/icons';
+import { SearchOutlined } from '@ant-design/icons';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
@@ -72,9 +72,13 @@ export function QuoteAction({ onClick }: { onClick: () => void }) {
       feedback="none"
       aria-label="引用这篇星语"
       title="引用这篇星语"
-      icon={<RetweetOutlined className="text-title" />}
+      data-ui-surface
+      size="sm"
+      className="moment-action is-quote"
       onClick={onClick}
-    />
+    >
+      <Icon name="retweet" />
+    </Button>
   );
 }
 
@@ -123,7 +127,7 @@ export function QuotePicker({
     };
   }, [search, page, exclude, retry]);
   return (
-    <Modal open title="选择要引用的星语" footer={null} onCancel={onClose} width={480}>
+    <Modal open rootClassName="moment-sheet" title="选择要引用的星语" footer={null} onCancel={onClose} width={480}>
       <Input
         prefix={<SearchOutlined />}
         aria-label="搜索星语"

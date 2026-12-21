@@ -7,10 +7,9 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 const ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const UPLOAD_PATTERN = /^\/uploads\/moments\/([A-Za-z0-9_-]{16}-[A-Za-z0-9_-]{8}\.(?:jpg|png|webp|gif|mp4|webm|mov|m4a|mp3|ogg|wav|aac))$/;
 const ATTACHMENT_URL_PATTERN = /^\/api\/moments\/([A-Za-z0-9_-]{16})\/attachments\/([A-Za-z0-9_-]{16})$/;
-const MAX_TEXT_LENGTH = 10000;
+const { MAX_MOMENT_TEXT_LENGTH: MAX_TEXT_LENGTH, MAX_MOMENT_INLINE_IMAGES: MAX_INLINE_IMAGES, momentTextLength } = require('../../lib/momentLimits');
 const MAX_COMMENT_LENGTH = 500;
 const MAX_MEDIA_ITEMS = 9;
-const MAX_INLINE_IMAGES = 30;
 const { MAX_UPLOAD_BYTES: MAX_ATTACHMENT_BYTES, UPLOAD_LIMIT_MESSAGE } = require('../../lib/uploadLimits');
 
 const MIME_TYPES = new Map([
@@ -141,7 +140,7 @@ class MomentRepository {
     const preparedBlocks = hasBlocksInput ? this.validateBlockDrafts(input.blocks, inlineImageInput) : null;
     const text = preparedBlocks
       ? preparedBlocks.derivedText
-      : this.optionalText(input.text, MAX_TEXT_LENGTH, `星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符`, 'MOMENT_TEXT_INVALID');
+      : this.momentText(input.text);
     const location = this.normalizeLocation(input.location);
     const mediaInput = Array.isArray(attachments.media) ? attachments.media : [];
     const fileInput = Array.isArray(attachments.files) ? attachments.files : [];
@@ -247,7 +246,7 @@ class MomentRepository {
         : null;
       const text = preparedBlocks
         ? preparedBlocks.derivedText
-        : this.optionalText(input.text, MAX_TEXT_LENGTH, `星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符`, 'MOMENT_TEXT_INVALID');
+        : this.momentText(input.text);
 
       const keptMediaIds = Array.isArray(input.keepMediaIds) ? input.keepMediaIds : null;
       const keptMedia = [];
@@ -564,7 +563,7 @@ class MomentRepository {
     if (media.length + attachments.length > MAX_MEDIA_ITEMS) throw new Error('too many media items');
     const blocks = this.normalizeStoredBlocks(raw?.blocks);
     const voice = raw?.voice ? { ...this.normalizeStoredAttachment(raw.voice, ['audio']), durationMs: this.normalizeDuration(raw.voice.durationMs) } : null;
-    const text = this.optionalText(raw?.text, MAX_TEXT_LENGTH, 'invalid stored text', 'MOMENT_TEXT_INVALID');
+    const text = this.momentText(raw?.text);
     const quoteId = raw.quoteId ? this.requireId(raw.quoteId, '引用地址无效', 'MOMENT_QUOTE_INVALID') : '';
     if (!text && blocks.length === 0 && media.length === 0 && attachments.length === 0 && !voice && !quoteId) throw new Error('empty moment');
     const likedBy = raw?.likedBy == null ? [] : raw.likedBy;
@@ -635,10 +634,7 @@ class MomentRepository {
       .map((entry) => entry.text)
       .join('\n\n')
       .trim();
-    if (derivedText.length > MAX_TEXT_LENGTH) {
-      throw new MomentRepositoryError(`星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符`, 'MOMENT_TEXT_INVALID');
-    }
-    return { entries, imageCount, videoCount, derivedText };
+    return { entries, imageCount, videoCount, derivedText: this.momentText(derivedText) };
   }
 
   normalizeStoredBlocks(rawBlocks) {
@@ -648,7 +644,7 @@ class MomentRepository {
     for (const raw of rawBlocks) {
       if (!raw || typeof raw !== 'object') throw new Error('invalid stored block');
       if (raw.type === 'text') {
-        const text = this.optionalText(raw.text, MAX_TEXT_LENGTH, 'invalid stored block text', 'MOMENT_TEXT_INVALID');
+        const text = this.momentText(raw.text);
         if (text) blocks.push({ type: 'text', text });
       } else if (raw.type === 'image') {
         imageCount += 1;
@@ -803,6 +799,14 @@ class MomentRepository {
   requireText(value, maxLength, message, code) {
     const text = typeof value === 'string' ? value.trim() : '';
     if (!text || text.length > maxLength) throw new MomentRepositoryError(message, code);
+    return text;
+  }
+
+  momentText(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (momentTextLength(text) > MAX_TEXT_LENGTH) {
+      throw new MomentRepositoryError(`星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符`, 'MOMENT_TEXT_INVALID');
+    }
     return text;
   }
 

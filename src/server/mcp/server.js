@@ -1,5 +1,6 @@
 const { McpServer } = require('@modelcontextprotocol/server');
 const z = require('zod/v4');
+const { MAX_MOMENT_TEXT_LENGTH } = require('../../lib/momentLimits');
 const { MAX_FILES, MAX_BASE64_LENGTH, decodeFiles } = require('./attachments');
 
 // 为 32 MiB 附件的 Base64 编码、JSON 元数据与正文预留空间。
@@ -79,7 +80,7 @@ function createNeonMcpServer({ cloudService, momentService }) {
     try { return successResult(await cloudService.readCloud(input)); } catch (error) { return errorResult(error); }
   });
   registerPublish('publish_plaza', '发布广场', '向公开广场发布文字、图片和附件，返回分享链接及可直接复制的 copyText；所有访客可见，有效期 7 天。', 100000, plazaOutput, input => cloudService.publishPlaza(input));
-  registerPublish('publish_moment', '发布星语', '使用当前请求 UUID 对应的个人资料在星河发布一条公开星语，支持文字、图片、视频及普通附件。正文最多 10000 字，图片沿用网站媒体限制。返回帖子链接及可直接复制的 copyText。', 10000, momentOutput, input => momentService.publishMoment(input));
+  registerPublish('publish_moment', '发布星语', '使用当前请求 UUID 对应的个人资料在星河发布一条公开星语，支持文字、图片、视频及普通附件。正文最多 10 万字，图片沿用网站媒体限制。返回帖子链接及可直接复制的 copyText。', MAX_MOMENT_TEXT_LENGTH, momentOutput, input => momentService.publishMoment(input));
   return server;
 }
 

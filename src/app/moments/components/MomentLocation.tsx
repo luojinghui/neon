@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AimOutlined, EnvironmentOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
+import { Popover } from '@/components/ui/popover';
 import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { nearestCity, coordinates } from '../locations';
@@ -33,7 +35,9 @@ async function lookup(input: Point | string, signal: AbortSignal) {
     const details = [p.state, p.district, p.street].filter((v) => v && v !== city && v !== place);
     if (reverse && geometry) {
       const [lon, lat] = geometry.coordinates;
-      const meters = Math.round(Math.hypot(input.latitude - lat, (input.longitude - lon) * Math.cos((lat * Math.PI) / 180)) * 111195);
+      const meters = Math.round(
+        Math.hypot(input.latitude - lat, (input.longitude - lon) * Math.cos((lat * Math.PI) / 180)) * 111195
+      );
       if (Number.isFinite(meters)) details.push(`约 ${meters} 米`);
     }
     if (label.length <= 100 && !names.has(label)) names.set(label, details.join(' · '));
@@ -91,7 +95,28 @@ export function LocationPicker({ onPick, onClose }: { onPick: (place: MomentLoca
     }
   }
   return (
-    <Modal open title="所在位置" width={480} footer={null} onCancel={onClose}>
+    <Modal
+      open
+      width={480}
+      footer={null}
+      onCancel={onClose}
+      rootClassName="moment-sheet"
+      aria-label="所在位置"
+      title={
+        <span className="flex items-center">
+          所在位置
+          <Popover
+            trigger="click"
+            fitViewport
+            boundaryPadding={12}
+            width={248}
+            content="搜索词或附近定位会发送给 Photon。发布只保存地名。地图数据 © OpenStreetMap 贡献者。"
+          >
+            <Button variant="ghost" size="sm" icon={<Icon name="info-circle" size="sm" />} aria-label="位置隐私与数据来源" />
+          </Popover>
+        </span>
+      }
+    >
       <div className="flex gap-2">
         <Input
           aria-label="位置名称"
@@ -112,7 +137,7 @@ export function LocationPicker({ onPick, onClose }: { onPick: (place: MomentLoca
         />
         <Button icon={<SearchOutlined />} aria-label="搜索地点" disabled={!valid || busy} onClick={() => void find(false)} />
       </div>
-      <div className="my-2 flex justify-between">
+      <div className="mt-2 flex justify-between">
         <Button variant="ghost" onClick={() => onPick(null)}>
           不显示位置
         </Button>
@@ -125,9 +150,11 @@ export function LocationPicker({ onPick, onClose }: { onPick: (place: MomentLoca
           <span className="truncate">使用「{query}」</span>
         </Button>
       )}
-      <p className="my-2 text-caption text-foreground-secondary" role="status">
-        {message}
-      </p>
+      {message && (
+        <p className="my-2 text-caption text-foreground-secondary" role="status">
+          {message}
+        </p>
+      )}
       {items.map((item) => (
         <Button
           block
@@ -143,9 +170,6 @@ export function LocationPicker({ onPick, onClose }: { onPick: (place: MomentLoca
           </span>
         </Button>
       ))}
-      <p className="mt-3 text-caption text-foreground-muted">
-        点击搜索或附近地点会将关键词或定位发送给 Photon（© OpenStreetMap 贡献者）。发布只保存地名。
-      </p>
     </Modal>
   );
 }

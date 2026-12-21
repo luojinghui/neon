@@ -1,8 +1,8 @@
 import type { CreateMomentBlockInput, Moment, MomentMedia, MomentTextBlock } from './types';
 import type { ParsedPasteSegment } from './pasteParser';
 
-export const MAX_MOMENT_TEXT_LENGTH = 10000;
-export const MAX_MOMENT_INLINE_IMAGES = 30;
+import { MAX_MOMENT_INLINE_IMAGES, momentTextLength } from '../../lib/momentLimits';
+export { MAX_MOMENT_TEXT_LENGTH, MAX_MOMENT_INLINE_IMAGES } from '../../lib/momentLimits';
 
 export type DraftTextBlock = {
   id: string;
@@ -120,7 +120,7 @@ export function deriveDraftText(blocks: DraftBlock[]): string {
 }
 
 export function countDraftTextLength(blocks: DraftBlock[]): number {
-  return Array.from(deriveDraftText(blocks)).length;
+  return momentTextLength(deriveDraftText(blocks));
 }
 
 export function insertSegmentsIntoBlocks(

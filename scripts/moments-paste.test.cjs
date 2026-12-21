@@ -16,7 +16,7 @@ function loadTsModule(relativePath, globals = {}) {
   vm.runInNewContext(outputText, {
     exports,
     module: moduleObj,
-    require: () => ({}),
+    require: name => name === '../../lib/momentLimits' ? require('../src/lib/momentLimits') : {},
     File: globalThis.File,
     Blob: globalThis.Blob,
     URL: globalThis.URL,

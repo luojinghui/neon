@@ -19,6 +19,7 @@ export function IconShowcase() {
     <div className={styles.row}>
       <Button variant="ghost" feedback="none" aria-label={liked ? '取消点赞示例' : '点赞示例'} aria-pressed={liked} icon={<Icon name="heart" active={liked} />} onClick={() => setLiked(!liked)}>{liked ? 1 : null}</Button>
       <Button variant="ghost" feedback="none" icon={<Icon name="comment" />} aria-label="评论图标示例">3</Button>
+      <Icon name="retweet" label="引用星语" /><Icon name="share-alt" label="分享星语" />
       <Icon name="globe" size="sm" /><Icon name="globe" /><Icon name="globe" size="lg" />
       <Icon name="check-circle" tone="success" label="成功状态" /><Icon name="loading" label="正在加载示例" />
     </div>

@@ -1,12 +1,12 @@
 'use client';
 
+import { message } from '@/components/ui/message';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import {
   AudioOutlined,
   RetweetOutlined,
-  EyeOutlined,
   DeleteOutlined,
   EnvironmentOutlined,
   LoadingOutlined,
@@ -249,10 +249,19 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
     (blockId: string, start: number, end: number, segments: ParsedPasteSegment[]) => {
       if (!segments.length) return;
       const result = insertSegmentsIntoBlocks(blocks, blockId, start, end, segments, { createPreviewUrl: trackPreviewUrl });
+      if (result.overflowImageCount) {
+        message.warning(`最多添加 ${MAX_MOMENT_INLINE_IMAGES} 张图片，已忽略超出的图片`);
+        if (result.overflowImageCount === segments.length) return;
+      } else if (
+        countDraftInlineImages(blocks) < MAX_MOMENT_INLINE_IMAGES &&
+        countDraftInlineImages(result.blocks) === MAX_MOMENT_INLINE_IMAGES
+      ) {
+        message.info(`已达到 ${MAX_MOMENT_INLINE_IMAGES} 张图片上限`);
+      }
       setBlocks(result.blocks);
       activeCursorRef.current = { blockId: result.focusBlockId, start: result.focusCaret, end: result.focusCaret };
       setPendingFocus({ blockId: result.focusBlockId, caret: result.focusCaret });
-      setError(result.overflowImageCount ? `每条星语最多插入 ${MAX_MOMENT_INLINE_IMAGES} 张图片，已忽略超出的图片` : '');
+      setError('');
       if (result.pendingRemoteIds.length) runRemoteImports(result.pendingRemoteIds);
     },
     [blocks, runRemoteImports, trackPreviewUrl]
@@ -265,7 +274,10 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
     if (!list.length) return;
     if (
       list.some(
-        (file) => !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)
+        (file) =>
+          !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'].includes(
+            file.type
+          )
       )
     ) {
       setError('请选择支持的图片或视频');
@@ -462,12 +474,24 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
   const failedImageCount = blocks.filter((block) => block.type === 'image' && block.status === 'error').length;
   const imageCount = countDraftInlineImages(blocks);
   const textLength = countDraftTextLength(blocks);
+  const atTextLimit = textLength === MAX_MOMENT_TEXT_LENGTH;
+  useEffect(() => {
+    if (open && atTextLimit) return message.info('已达到 10 万字上限');
+  }, [open, atTextLimit]);
+
   const activeVoice = voice && voiceUrl ? { url: voiceUrl, durationMs: voiceDurationMs } : existingVoice;
 
   const valid =
     !!(textLength || imageCount || totalVideoCount || activeVoice || editingMoment?.attachments?.length || quoteId) &&
     textLength <= MAX_MOMENT_TEXT_LENGTH &&
     !failedImageCount;
+  const hasDraft = !!(textLength || imageCount || totalVideoCount || activeVoice || location || quoteId);
+  const alert =
+    textLength > MAX_MOMENT_TEXT_LENGTH
+      ? `最多 10 万字，请删减 ${textLength - MAX_MOMENT_TEXT_LENGTH} 字`
+      : failedImageCount
+        ? `${failedImageCount} 张图片转存失败，请替换或移除`
+        : error;
   const locationChip = location && (
     <div className="flex items-center justify-between gap-2">
       <Button variant="ghost" data-ui-surface onClick={() => setPanel('place')}>
@@ -549,7 +573,7 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
       mask={{ closable: !saving }}
       keyboard={!saving}
       styles={{ container: { padding: 0, overflow: 'hidden' }, body: { padding: 0 } }}
-      rootClassName={appearance === 'journal' ? 'moment-journal-composer' : undefined}
+      rootClassName={appearance === 'journal' ? 'moment-sheet moment-journal-composer' : 'moment-sheet'}
     >
       <div
         className="moment-composer"
@@ -592,19 +616,45 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
           </div>
         )}
         <header className="moment-composer-head">
-          <Button variant="ghost" type="button" onClick={close} disabled={saving}>
-            取消
-          </Button>
+          <div className="flex items-center">
+            <Button variant="ghost" type="button" onClick={close} disabled={saving}>
+              取消
+            </Button>
+            {hasDraft && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="清空草稿"
+                title="清空草稿"
+                icon={<Icon name="trash" />}
+                disabled={saving || recording || requestingMicrophone}
+                onClick={clear}
+              />
+            )}
+          </div>
           <h2 id="moment-composer-heading">{isEditing ? '编辑星语' : '发布星语'}</h2>
-          <Button
-            variant="primary"
-            type="button"
-            onClick={() => void submit()}
-            disabled={!valid || saving || recording || requestingMicrophone || loadingImageCount > 0}
-          >
-            {(saving || loadingImageCount > 0) && <LoadingOutlined />}
-            {saving ? (isEditing ? '保存中' : '发布中') : loadingImageCount > 0 ? '转存中' : isEditing ? '保存' : '发布'}
-          </Button>
+          <div className="flex items-center justify-end gap-1">
+            {hasDraft && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="预览"
+                title="预览"
+                icon={<Icon name="eye" />}
+                disabled={!valid || saving || recording || loadingImageCount > 0}
+                onClick={() => setPanel('preview')}
+              />
+            )}
+            <Button
+              variant="primary"
+              type="button"
+              onClick={() => void submit()}
+              disabled={!valid || saving || recording || requestingMicrophone || loadingImageCount > 0}
+            >
+              {(saving || loadingImageCount > 0) && <LoadingOutlined />}
+              {saving ? (isEditing ? '保存中' : '发布中') : loadingImageCount > 0 ? '转存中' : isEditing ? '保存' : '发布'}
+            </Button>
+          </div>
         </header>
 
         <div className="moment-composer-body">
@@ -784,8 +834,11 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
                 size="sm"
                 type="button"
                 aria-label="插入图片"
-                onClick={() => imageInputRef.current?.click()}
-                disabled={saving || imageCount >= MAX_MOMENT_INLINE_IMAGES}
+                onClick={() => {
+                  if (imageCount >= MAX_MOMENT_INLINE_IMAGES) message.warning(`最多添加 ${MAX_MOMENT_INLINE_IMAGES} 张图片`);
+                  else imageInputRef.current?.click();
+                }}
+                disabled={saving}
               >
                 <PictureOutlined />
                 <span>图片</span>
@@ -795,8 +848,11 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
                 size="sm"
                 type="button"
                 aria-label="添加视频"
-                onClick={() => videoInputRef.current?.click()}
-                disabled={saving || totalVideoCount >= maxVideos}
+                onClick={() => {
+                  if (totalVideoCount >= maxVideos) message.warning('最多添加 9 个视频或附件');
+                  else videoInputRef.current?.click();
+                }}
+                disabled={saving}
               >
                 <VideoCameraOutlined />
                 <span>视频</span>
@@ -836,44 +892,10 @@ export function MomentComposer({ open, initialQuote, moment: editingMoment = nul
                 <span>引用</span>
               </Button>
             </div>
-            <div className="moment-composer-meta">
-              {loadingImageCount > 0 && (
-                <span className="moment-composer-meta-loading">
-                  <Icon name="loading" size="sm" />
-                  转存 {loadingImageCount}
-                </span>
-              )}
-              {failedImageCount > 0 && <span className="moment-composer-meta-error">{failedImageCount} 张失败</span>}
-              <span>
-                {imageCount}/{MAX_MOMENT_INLINE_IMAGES} 图
-              </span>
-              <span className={`moment-composer-count${textLength > MAX_MOMENT_TEXT_LENGTH ? ' is-over' : ''}`}>
-                {textLength} / {MAX_MOMENT_TEXT_LENGTH} 字
-              </span>
-              <Button
-                className="ml-auto"
-                variant="ghost"
-                size="sm"
-                aria-label="清空草稿"
-                icon={<DeleteOutlined />}
-                disabled={saving || recording || requestingMicrophone}
-                onClick={clear}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<EyeOutlined />}
-                disabled={!valid || saving || recording || loadingImageCount > 0}
-                onClick={() => setPanel('preview')}
-              >
-                预览
-              </Button>
-            </div>
           </div>
-
-          {error && (
+          {alert && (
             <p className="moment-inline-error" role="alert">
-              {error}
+              {alert}
             </p>
           )}
         </div>

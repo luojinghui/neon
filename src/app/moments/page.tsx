@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonClassName } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { PlanetIllustration } from '@/components/ui/planet-illustration';
@@ -126,11 +126,11 @@ export default function MomentsPage() {
               <PlanetIllustration size="sm" />
               <p className="moment-hero-tagline">每一句话，都是一颗星</p>
             </div>
-            <Card as="div" padding="sm" bodyWrap={false} className="moment-hero-actions" role="group" aria-label="星语操作">
-              <Button variant="ghost" align="start" type="button" icon={<Icon name="edit" />} className="moment-journal-prompt" aria-label="写一条星语" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>
+            <Card as="div" padding="none" bodyWrap={false} className="moment-hero-actions">
+              <Button variant="ghost" align="start" feedback="none" block type="button" icon={<Icon name="edit" />} className="moment-journal-prompt" aria-label="写一条星语" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>
                 <span className="moment-journal-prompt-text">向星河说点什么…</span>
+                <span aria-hidden="true" className={buttonClassName({ variant: 'primary' })}>发布</span>
               </Button>
-              <Button variant="primary" type="button" aria-haspopup="dialog" aria-expanded={composerOpen} onClick={() => setComposerOpen(true)}>发布</Button>
             </Card>
           </header>
 

@@ -11,7 +11,7 @@
 .moment-hero-intro { display: flex; align-items: center; justify-content: center; gap: 0.625rem; }
 .moment-hero-tagline { color: var(--moment-muted); font-size: var(--font-size-body); line-height: var(--line-height-body); }
 .moment-hero-actions { display: flex; flex-direction: row; width: min(100%, 46rem); align-items: center; gap: 0.5rem; }
-.moment-journal-prompt { min-width: 0; flex: 1; }
+.moment-hero-actions .moment-journal-prompt { min-width: 0; flex: 1; padding: .75rem .75rem .75rem 1.5rem; }
 .moment-journal-prompt-text { min-width: 0; flex: 1; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 
 .moments-screen .moment-primary-button,

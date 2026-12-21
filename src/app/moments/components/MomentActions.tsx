@@ -72,11 +72,11 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
   return (
     <>
       <footer className="moment-actions" aria-label="星语互动">
-        <Button data-ui-surface size="sm" variant="ghost" feedback="none" type="button" className={`moment-action is-like${popping ? ' is-popping' : ''}`} onAnimationEnd={() => setPopping(false)} onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
+        <Button data-ui-surface size="sm" variant="ghost" align="start" feedback="none" type="button" className={`moment-action is-like${popping ? ' is-popping' : ''}`} onAnimationEnd={() => setPopping(false)} onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
           <Icon name="heart" active={reaction.liked} />
           <span className="moment-action-count">{reaction.likeCount > 0 ? reaction.likeCount : ''}</span>
         </Button>
-        <Button data-ui-surface size="sm" variant="ghost" feedback="none"
+        <Button data-ui-surface size="sm" variant="ghost" align="start" feedback="none"
           type="button"
           className="moment-action"
           onClick={() => onComment ? onComment() : setCommentsOpen(true)}

@@ -9,6 +9,56 @@ const items = [longText, longText, '短文'].map((text, index) => ({
   media: [], attachments: [], comments: [], commentCount: 0, likeCount: 0
 }));
 
+async function checkActions(post) {
+  const icons = post.locator('.moment-actions .moment-action > [data-ui-icon] svg');
+  await icons.first().waitFor({ state: 'attached' });
+  const sizes = await icons.evaluateAll(nodes => nodes.map(node => [node.clientWidth, node.clientHeight]));
+  assert.deepEqual(sizes, Array(4).fill([20, 20]), '点赞、评论、引用和分享共用同一图标尺寸');
+}
+
+async function checkComposer(page, mobile) {
+  const entry = page.locator('.moment-hero-actions');
+  const prompt = entry.getByRole('button', { name: '写一条星语' });
+  await prompt.waitFor();
+  assert.equal(await entry.locator('button').count(), 1);
+  await prompt.click({ position: { x: 4, y: 20 } });
+  assert.equal(await prompt.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const composer = page.locator('.moment-composer');
+  const field = composer.getByRole('textbox', { name: '星语内容' });
+  const publish = composer.getByRole('button', { name: '发布', exact: true });
+  await field.waitFor();
+  assert.ok(await publish.isDisabled());
+  assert.doesNotMatch(await composer.innerText(), /\/\s*\d+\s*[图字]/);
+  if (mobile) {
+    // Safari leaves a translucent accessory area below the shrinking visual viewport.
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { value: 420, configurable: true });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await page.waitForFunction(() => document.querySelector('.moment-sheet')?.clientHeight === 420);
+    await page.waitForFunction(() => document.querySelector('.moment-composer-tools').getBoundingClientRect().bottom <= 420);
+    assert.ok(await page.evaluate(() => document.elementFromPoint(100, 495)?.classList.contains('ui-modal-mask')));
+    await page.evaluate(() => {
+      delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+  }
+  await composer.getByRole('button', { name: '选择位置' }).click();
+  const place = page.getByRole('dialog', { name: '所在位置' });
+  await place.waitFor();
+  assert.doesNotMatch(await place.innerText(), /Photon|OpenStreetMap/);
+  await place.getByRole('button', { name: '不显示位置' }).click();
+  await place.waitFor({ state: 'hidden' });
+  await field.fill('星'.repeat(100001));
+  await composer.getByRole('alert').waitFor();
+  assert.ok(await publish.isDisabled());
+  await field.fill('星'.repeat(99999) + '🌠');
+  await composer.getByRole('alert').waitFor({ state: 'hidden' });
+  assert.ok(await publish.isEnabled());
+  await composer.getByRole('button', { name: '取消' }).click();
+  await composer.waitFor({ state: 'hidden' });
+}
+
 async function check(browser, viewport, colorScheme) {
   const page = await browser.newPage({ viewport, colorScheme, isMobile: viewport.width < 768, hasTouch: viewport.width < 768 });
   page.setDefaultTimeout(10000);
@@ -29,6 +79,8 @@ async function check(browser, viewport, colorScheme) {
   const collapse = page.getByRole('button', { name: '收起', exact: true });
   const text = first.locator('.moment-card-text');
   await more.waitFor();
+  await checkActions(first);
+  await checkComposer(page, viewport.width < 768);
   assert.equal(await collapse.count(), 0);
   assert.equal(await short.getByRole('button', { name: '查看更多' }).count(), 0);
   await first.getByRole('button', { name: '点赞' }).click();
@@ -74,6 +126,7 @@ async function check(browser, viewport, colorScheme) {
   else await text.click();
   await page.waitForURL(origin + '/moments/' + items[0].id);
   await page.locator('.moment-detail-post').waitFor();
+  await checkActions(page.locator('.moment-detail-post'));
   await page.goBack();
   await collapse.waitFor();
   await collapse.click();

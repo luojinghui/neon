@@ -32,6 +32,8 @@ import { buttonClassName } from '@/components/ui/button-styles';
 
 ## 图标与状态
 
+星语互动栏的点赞、评论、引用、分享使用 `heart`、`comment`、`retweet`、`share-alt`，统一使用同一尺寸的图标容器。
+
 所有现用图标收录于 `icon.tsx` 的 `iconRegistry`，在 `/uikit` 的“图标”目录可搜索、预览并复制用法。页面统一从 UIKit 引用图标，不重复维护尺寸、点赞颜色和加载动画。名称使用 kebab-case，例如 `heart`、`comment`、`cloud`、`globe`、`copy`、`trash`、`loading`；完整清单以目录为准。
 
 ```tsx

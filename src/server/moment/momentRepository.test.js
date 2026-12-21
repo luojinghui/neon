@@ -197,13 +197,22 @@ test('rejects empty moments and unsupported attachments', async () => {
   }
 });
 
-test('persists 10000-character moments and rejects text beyond the limit', async () => {
+test('persists and edits 100000-character moments, counting supplementary characters once', async () => {
   const fixture = createFixture();
   try {
-    const text = '心'.repeat(MAX_TEXT_LENGTH);
+    assert.equal(MAX_TEXT_LENGTH, 100_000);
+    const text = '心'.repeat(MAX_TEXT_LENGTH - 1) + '🌠';
     const moment = await fixture.repository.createMoment({ ownerUuid: OWNER_UUID, text });
     const reloaded = new MomentRepository({ dataFile: fixture.repository.dataFile, uploadDirectory: fixture.repository.uploadDirectory });
     assert.equal(reloaded.getMoment(moment.id).text, text);
+    const blocks = [{ type: 'text', text: text.slice(0, 50_000) }, { type: 'text', text: text.slice(50_002) }];
+    const edited = await reloaded.updateMoment(moment.id, OWNER_UUID, { blocks });
+    assert.equal(edited.text, blocks.map(b => b.text).join('\n\n'));
+    assert.equal(new MomentRepository({ dataFile: fixture.repository.dataFile }).getMoment(moment.id).text, edited.text);
+    await assert.rejects(
+      () => reloaded.updateMoment(moment.id, OWNER_UUID, { blocks: [...blocks, { type: 'text', text: '多' }] }),
+      { code: 'MOMENT_TEXT_INVALID' }
+    );
     await assert.rejects(
       () => fixture.repository.createMoment({ ownerUuid: OWNER_UUID, text: `${text}迹` }),
       { code: 'MOMENT_TEXT_INVALID', message: `星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符` }

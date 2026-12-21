@@ -36,7 +36,6 @@
 .star-draft > * + * { margin-top: .625rem; }
 .moment-composer .moment-composer-body { display: flex; flex-direction: column; height: min(74dvh, 44rem); }
 .moment-composer .moment-composer-bar { flex-direction: column; align-items: stretch; gap: .5rem; }
-.moment-composer .moment-composer-meta { margin-left: 0; order: -1; gap: .375rem; }
 .star-preview { display: flex; min-width: 0; flex-direction: column; gap: .625rem; font-size: var(--font-size-body-lg); line-height: var(--line-height-body-lg); }
 .star-preview p { overflow-wrap: anywhere; white-space: pre-wrap; }
 .star-place {
@@ -66,7 +65,29 @@ a.star-quote:hover { background: hsl(var(--surface-hover)); }
 .star-options .star-summary { padding-inline: 0; }
 .star-options .star-summary:hover { background: hsl(var(--surface-hover)); }
 @media (max-width: 640px) {
-  .moment-composer .moment-composer-body { height: calc(var(--dialog-viewport-height, 100dvh) - 5rem - env(safe-area-inset-top)); padding-bottom: max(.75rem,env(safe-area-inset-bottom)); }
+  /* The visual viewport ends above Safari's translucent keyboard accessory bar.
+     Extend just the sheet surface below it, leaving all controls in the visible area. */
+  .moment-sheet > .ui-modal-mask::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: calc(100% - 1px);
+    height: 100vh;
+    background: hsl(var(--surface));
+  }
+  .moment-sheet .ui-modal-body:has(> .moment-composer) { overflow: hidden; }
+  .moment-sheet .moment-composer {
+    display: flex;
+    flex-direction: column;
+    height: calc(var(--dialog-viewport-height, 100dvh) - max(.75rem, env(safe-area-inset-top)));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  .moment-composer .moment-composer-body {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    padding-bottom: max(.75rem,env(safe-area-inset-bottom));
+  }
+  .moment-sheet :is(input, textarea) { font-size: max(16px, var(--font-size-body-lg)); }
   .moment-composer .moment-composer-tools { grid-template-columns: repeat(5,minmax(0,1fr)); }
-  .moment-composer .moment-composer-meta { justify-content: flex-start; }
 }
