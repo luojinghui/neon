@@ -1,11 +1,12 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
 
 // Touch and trackpads use native scrolling. Dragging with a mouse must not open a slide.
-export function MediaStrip({ single, children }: { single: boolean; children: ReactNode }) {
+export function MediaStrip({ single, albumHeight, children }: { single: boolean; albumHeight?: string; children: ReactNode }) {
   const drag = useRef<{ x: number; left: number; moving: boolean } | null>(null);
   return (
     <div
-      className="star-strip chat-scrollbar"
+      className={albumHeight ? 'star-strip star-album' : 'star-strip chat-scrollbar'}
+      style={albumHeight ? { '--album-height': albumHeight } as CSSProperties : undefined}
       data-single={single}
       role="group"
       aria-label="星语图片与视频"

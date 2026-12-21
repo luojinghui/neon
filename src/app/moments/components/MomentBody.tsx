@@ -11,9 +11,19 @@ import { orderedContent, type ContentBlock } from '../blockDraft';
 import type { Moment, MomentMedia } from '../types';
 import './moment-layout.css';
 
+// Size a whole photo row from its widest image, so mixed orientations share a
+// baseline without cropping. Container units follow the card, including in two columns.
+function albumHeight(group: MomentMedia[], ratios: Record<string, number>) {
+  if (group.length < 2 || group.some(item => item.type !== 'image')) return undefined;
+  const widest = Math.max(...group.map(item => ratios[item.url] || 0)) || 1;
+  const width = widest < 0.9 ? 56 : widest <= 1.1 ? 72 : 88;
+  return `${width / widest}cqi`;
+}
+
 export function MomentBody({ moment, content }: { moment?: Pick<Moment, 'blocks' | 'text' | 'media'>; content?: ContentBlock[] }) {
   const blocks = content ?? (moment ? orderedContent(moment) : []);
   const images = blocks.filter((b): b is MomentMedia => b.type === 'image');
+  const [ratios, setRatios] = useState<Record<string, number>>({});
   const [selected, select] = useState('');
   const groups: (string | MomentMedia[])[] = [];
   for (const b of blocks) {
@@ -34,12 +44,12 @@ export function MomentBody({ moment, content }: { moment?: Pick<Moment, 'blocks'
             <LinkifiedText content={g} />
           </p>
         ) : (
-          <MediaStrip key={g[0].id} single={g.length === 1}>
+          <MediaStrip key={g[0].id} single={g.length === 1} albumHeight={albumHeight(g, ratios)}>
             {g.map((item) =>
               item.type === 'video' ? (
                 <VideoPlayer key={item.id} className="star-video" src={item.url} label="星语视频" />
               ) : (
-                <span className="star-photo" key={item.id}>
+                <span className="star-photo" key={item.id} style={{ aspectRatio: ratios[item.url] }}>
                   <Button
                     variant="ghost"
                     data-ui-surface
@@ -52,6 +62,12 @@ export function MomentBody({ moment, content }: { moment?: Pick<Moment, 'blocks'
                       alt={('alt' in item && typeof item.alt === 'string' && item.alt) || item.name || '星语图片'}
                       loading="lazy"
                       decoding="async"
+                      onLoad={g.length === 1 ? undefined : (event) => {
+                        const { naturalWidth, naturalHeight } = event.currentTarget;
+                        if (naturalWidth && naturalHeight) {
+                          setRatios(current => ({ ...current, [item.url]: naturalWidth / naturalHeight }));
+                        }
+                      }}
                     />
                   </Button>
                 </span>

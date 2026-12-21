@@ -63,8 +63,15 @@
   max-height: calc(var(--moment-preview-lines) * 1em * var(--line-height-body-lg));
   overflow: hidden;
 }
+.moments-screen .moment-card-text.has-inline-images {
+  --media-preview-height: 448px;
+}
+.moments-screen .moment-card-text:has(.star-album) {
+  /* Leave room for a full photo row plus a short caption. */
+  --media-preview-height: 576px;
+}
 .moments-screen .moment-card-text.is-collapsed.has-inline-images {
-  max-height: 28rem;
+  max-height: var(--media-preview-height);
 }
 .moments-screen .moment-card-text.is-collapsed.has-overflow {
   -webkit-mask-image: linear-gradient(to bottom, #000 76%, transparent 100%);

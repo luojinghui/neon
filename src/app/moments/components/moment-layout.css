@@ -11,12 +11,26 @@
 }
 .star-strip > * { flex: none; scroll-snap-align: start; }
 .star-photo { display: flex; max-width: 100%; border-radius: var(--radius-lg); overflow: hidden; }
-.star-photo:focus-within { box-shadow: inset 0 0 0 2px hsl(var(--ring)); }
+.star-photo:has(:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .star-photo > button { width: 100%; }
 .star-photo img { -webkit-touch-callout: default; }
 .star-photo img, .star-strip .moment-canvas-image-frame > img {
   display: block; width: auto; height: auto; max-width: min(12rem, 60vw); max-height: 10.5rem; object-fit: contain;
 }
+.star-album {
+  container-type: inline-size;
+  gap: 4px;
+  scrollbar-width: none;
+}
+.star-album::-webkit-scrollbar { display: none; }
+.star-album .star-photo {
+  height: min(var(--album-height), 32rem, 60svh);
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background: hsl(var(--surface-inset));
+}
+.star-album .star-photo img { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
 .star-strip .star-video:not(:fullscreen):not(.is-expanded) {
   --video-max-height: 10.5rem;
   width: clamp(9rem, calc(10.5rem * var(--video-ratio, 1.6)), min(13rem, 65vw));

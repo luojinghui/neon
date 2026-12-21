@@ -4,7 +4,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright')
 const origin = new URL(process.env.MOMENTS_QA_URL || 'http://127.0.0.1:3000').origin;
 const author = { userId: 'reader', name: '星河读者', avatarUrl: '', publicKey: 'q'.repeat(18) };
 const longText = Array.from({ length: 60 }, (_, index) => '星河长文第 ' + (index + 1) + ' 行').join('\n');
-const items = [longText, longText, '短文'].map((text, index) => ({
+const items = [longText, longText, '短文', '竖图相册'].map((text, index) => ({
   id: String(index + 1).repeat(16), text, author, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   media: [], attachments: [], comments: [], commentCount: 0, likeCount: 0
 }));
@@ -12,6 +12,32 @@ const items = [longText, longText, '短文'].map((text, index) => ({
 items[2].media = [192, 512].map(size => ({
   id: String(size), type: 'image', url: '/icons/soul-' + size + '.png', name: 'photo-' + size + '.png'
 }));
+
+items[3].media = Array.from({ length: 4 }, (_, i) => ({
+  id: 'wallpaper-' + i, type: 'image', url: '/wallpaper.svg?' + i
+}));
+
+async function checkAlbum(page, post, expectedWidth) {
+  const strip = post.locator('.star-strip');
+  await strip.scrollIntoViewIfNeeded();
+  await strip.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+  await page.waitForFunction(node => node.scrollWidth > node.clientWidth, await strip.elementHandle());
+  const { width, slides, gap } = await strip.evaluate(node => ({
+    width: node.clientWidth,
+    slides: Array.from(node.children, slide => [slide.clientWidth, slide.clientHeight]),
+    gap: getComputedStyle(node).columnGap
+  }));
+  assert.equal(gap, '4px');
+  assert.equal(await post.getByRole('button', { name: '查看更多' }).count(), 0);
+  for (const [w, h] of slides) {
+    assert.ok(Math.abs(w / h - 0.46) < 0.01, '竖图保留原始比例');
+    if (expectedWidth) assert.ok(Math.abs(w / width - expectedWidth) < 0.01, '手机首屏露出第二张图片');
+  }
+  const last = strip.getByRole('button').last();
+  await last.focus();
+  await last.scrollIntoViewIfNeeded();
+  await page.waitForFunction(node => node.scrollLeft + node.clientWidth >= node.scrollWidth - 1, await strip.elementHandle());
+}
 
 async function checkPhotoSave(page, post, mobile) {
   const thumbnail = post.locator('.star-photo img').first();
@@ -32,6 +58,8 @@ async function checkPhotoSave(page, post, mobile) {
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     assert.ok(await photo.evaluate(img => img.hasPointerCapture(Number(img.dataset.pointerId))));
     await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 130, y }] });
+    // Pause before lifting so Chromium does not treat the next tap as a fling cancellation.
+    await page.waitForTimeout(250);
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await session.detach();
   } else {
@@ -101,17 +129,21 @@ async function check(browser, viewport, colorScheme) {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/wallpaper.svg?*', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="460" height="1000"/>'
+  }));
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/user') return route.fulfill({ json: { profile: author } });
     if (path === '/api/moments') return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 12, hasMore: false } });
+    if (path.endsWith('/comments')) return route.fulfill({ json: { items: [] } });
     if (path.endsWith('/like')) return route.fulfill({ json: { liked: true, likeCount: 1 } });
     const item = items.find(post => path === '/api/moments/' + post.id);
     return route.fulfill({ json: item ? { item } : {} });
   });
 
   await page.goto(origin + '/moments');
-  const [first, second, short] = items.map(item => page.locator('#moment-' + item.id));
+  const [first, second, short, album] = items.map(item => page.locator('#moment-' + item.id));
   const more = first.getByRole('button', { name: '查看更多' });
   const collapse = page.getByRole('button', { name: '收起', exact: true });
   const text = first.locator('.moment-card-text');
@@ -168,6 +200,7 @@ async function check(browser, viewport, colorScheme) {
   await collapse.waitFor();
   await collapse.click();
   await more.waitFor();
+  await checkAlbum(page, album, viewport.width < 768 ? 0.56 : null);
   await checkPhotoSave(page, short, viewport.width < 768);
   await short.locator('.moment-card-text p').click();
   await page.waitForURL(origin + '/moments/' + items[2].id);

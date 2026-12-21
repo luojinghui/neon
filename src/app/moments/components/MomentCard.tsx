@@ -91,14 +91,14 @@ export function MomentCard({ moment, onDeleted, onUpdated, onQuote }: Props) {
       const style = getComputedStyle(element);
       const lineHeight = parseFloat(style.lineHeight);
       const previewLines = parseInt(style.getPropertyValue('--moment-preview-lines'), 10) || 10;
-      const previewCap = hasInterleavedImages ? Math.max(lineHeight * previewLines, 448) : lineHeight * previewLines;
+      const previewCap = parseFloat(style.getPropertyValue('--media-preview-height')) || lineHeight * previewLines;
       setCanExpand(element.scrollHeight > previewCap + 2);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [activeMoment.id, activeMoment.text, activeMoment.blocks, hasInterleavedImages]);
+  }, [activeMoment.id, activeMoment.text, activeMoment.blocks, activeMoment.media, hasInterleavedImages]);
 
   const collapse = useCallback(() => {
     setExpanded(false);
