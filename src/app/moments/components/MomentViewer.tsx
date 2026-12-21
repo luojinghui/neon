@@ -1,19 +1,20 @@
 'use client';
+import { MomentTail } from './MomentTail';
+import { useRouter } from 'next/navigation';
+import { QuoteAction } from './MomentQuote';
 
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useConfirm } from '@/components/ui/confirm';
-import { DeleteOutlined, EnvironmentOutlined, LoadingOutlined } from '@ant-design/icons';
+import { DeleteOutlined, LoadingOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import { deleteMoment } from '../client';
-import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
+import { formatMomentTime } from '../format';
 import type { Moment } from '../types';
 import { MomentAvatar } from './MomentAvatar';
 import { MomentBody } from './MomentBody';
 import { MomentComposer } from './MomentComposer';
-import { MomentMediaView } from './MomentMedia';
-import { MomentVoicePlayer } from './MomentVoice';
 import { MomentActions, type MomentReactionPatch } from './MomentActions';
 import { MomentAttachments } from './MomentAttachments';
 import './moment-gallery.css';
@@ -28,7 +29,9 @@ type Props = {
 
 export function MomentViewer({ moment, onClose, onDeleted, onUpdated, onReactionChange }: Props) {
   const modal = useConfirm();
+  const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [quoting,setQuoting]=useState(false);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [current, setCurrent] = useState<Moment>(moment);
@@ -38,10 +41,7 @@ export function MomentViewer({ moment, onClose, onDeleted, onUpdated, onReaction
   }, [moment]);
 
   const canEdit = current.canEdit ?? current.canDelete;
-  const { interleavedBlocks, trailingImages } = splitTrailingImages(current.blocks);
-  const displayMedia = trailingImages.length > 0 ? [...trailingImages, ...current.media] : current.media;
-  const hasBodyContent = interleavedBlocks.length > 0
-    || (current.text ? splitMomentParagraphs(current.text).length > 0 : false);
+  const hasBodyContent = Boolean(current?.text || current?.blocks?.length || current?.media.length);
 
   const remove = () => {
     if (deleting) return;
@@ -79,23 +79,22 @@ export function MomentViewer({ moment, onClose, onDeleted, onUpdated, onReaction
           </header>
           {hasBodyContent && (
             <div className="moment-viewer-text">
-              <MomentBody text={current.text} blocks={interleavedBlocks} immersive />
+              <MomentBody moment={current}/>
             </div>
           )}
-          {displayMedia.length > 0 && <MomentMediaView media={displayMedia} immersive />}
           <MomentAttachments attachments={current.attachments} />
-          {current.voice && <div className="moment-viewer-voice"><MomentVoicePlayer voice={current.voice} /></div>}
-          {(current.location || canEdit || current.canDelete) && <footer className="moment-viewer-footer">
-            <span className="moment-viewer-location">{current.location && <><EnvironmentOutlined />{current.location.label}</>}</span>
+          <MomentTail moment={current}/>
+          {(canEdit || current.canDelete) && <footer className="moment-viewer-footer">
             <div className="flex items-center gap-1">
               {canEdit && <Button variant="ghost" type="button" onClick={() => setEditing(true)} disabled={deleting}><Icon name="edit" size="sm" />编辑</Button>}
               {current.canDelete && <Button variant="ghost" type="button" className="moment-viewer-delete" onClick={() => void remove()} disabled={deleting}>{deleting ? <LoadingOutlined /> : <DeleteOutlined />}删除</Button>}
             </div>
           </footer>}
-          <MomentActions moment={current} onChange={onReactionChange} />
+          <MomentActions quoteAction={<QuoteAction onClick={()=>setQuoting(true)}/>} moment={current} onChange={onReactionChange} />
           {error && <p className="moment-inline-error" role="alert">{error}</p>}
         </article>
       </Modal>
+      {current && quoting && <MomentComposer appearance="journal" open initialQuote={current} onClose={()=>setQuoting(false)} onPublished={saved=>router.push(`/moments/${saved.id}`)}/>}
       {canEdit && (
         <MomentComposer
           appearance="journal"

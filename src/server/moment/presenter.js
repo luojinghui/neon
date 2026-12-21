@@ -8,8 +8,8 @@ const FALLBACK_AUTHOR = {
   isSystem: false
 };
 
-function presentAuthor(ownerUuid) {
-  const profile = profileRepository.getByUuid(ownerUuid);
+function presentAuthor(ownerUuid, systemAuthor) {
+  const profile = systemAuthor === 'planetguide' ? profileRepository.getByUserId(systemAuthor) : profileRepository.getByUuid(ownerUuid);
   if (!profile) return { ...FALLBACK_AUTHOR };
   const publicProfile = profileRepository.toPublic(profile);
   return {
@@ -38,19 +38,27 @@ function presentComment(comment, viewer = {}) {
 }
 
 function presentMoment(moment, viewer = {}, options = {}) {
+  const source = moment.quoteId ? require('./momentRepository').momentRepository.getMoment(moment.quoteId) : null;
   const commentLimit = Math.max(0, Math.min(100, Number.parseInt(options.commentLimit, 10) || 0));
   const comments = commentLimit ? moment.comments.slice(0, commentLimit) : moment.comments;
   const likedBy = moment.likedBy || [];
-  const isOwner = Boolean(viewer.uuid && viewer.uuid === moment.ownerUuid);
+  const isOwner = Boolean(!moment.systemAuthor && viewer.uuid && viewer.uuid === moment.ownerUuid);
   return {
     id: moment.id,
+    voiceLast: moment.voiceLast === true,
+    quoteId: moment.quoteId || '',
+    quote: source ? {
+      id: source.id, author: presentAuthor(source.ownerUuid, source.systemAuthor), createdAt: source.createdAt,
+      text: source.text.slice(0, 300), media: [...(source.blocks || []).filter(b => b.type === 'image'), ...source.media],
+      voice: Boolean(source.voice), attachments: source.attachments?.length || 0
+    } : null,
     text: moment.text,
     blocks: (moment.blocks || []).map((block) => ({ ...block })),
     media: moment.media.map((item) => ({ ...item })),
     attachments: (moment.attachments || []).map((item) => ({ ...item })),
     voice: moment.voice ? { ...moment.voice } : null,
     location: moment.location ? { ...moment.location } : null,
-    author: presentAuthor(moment.ownerUuid),
+    author: presentAuthor(moment.ownerUuid, moment.systemAuthor),
     comments: comments.map((comment) => presentComment(comment, viewer)),
     commentCount: moment.comments.length,
     likeCount: likedBy.length,

@@ -1,4 +1,4 @@
-import type { CreateMomentBlockInput, Moment } from './types';
+import type { CreateMomentBlockInput, Moment, MomentMedia, MomentTextBlock } from './types';
 import type { ParsedPasteSegment } from './pasteParser';
 
 export const MAX_MOMENT_TEXT_LENGTH = 10000;
@@ -13,6 +13,7 @@ export type DraftTextBlock = {
 export type DraftImageBlock = {
   id: string;
   type: 'image';
+  video?: boolean;
   status: 'loading' | 'ready' | 'error';
   existingId?: string;
   file?: File;
@@ -35,45 +36,35 @@ export function createEmptyDraftBlocks(): DraftBlock[] {
   return [{ id: createBlockId('txt'), type: 'text', text: '' }];
 }
 
-export function createDraftBlocksFromMoment(moment: Moment): DraftBlock[] {
-  const raw: DraftBlock[] = [];
-  const seenImageIds = new Set<string>();
+export type ContentBlock = MomentTextBlock | (MomentMedia & { alt?: string });
 
-  if (Array.isArray(moment.blocks) && moment.blocks.length > 0) {
-    for (const block of moment.blocks) {
-      if (block.type === 'text') {
-        raw.push({ id: createBlockId('txt'), type: 'text', text: block.text });
-      } else {
-        seenImageIds.add(block.id);
-        raw.push({
-          id: createBlockId('img'),
-          type: 'image',
-          status: 'ready',
-          existingId: block.id,
-          previewUrl: block.url,
-          alt: block.alt || ''
-        });
-      }
-    }
-  } else if (moment.text) {
-    raw.push({ id: createBlockId('txt'), type: 'text', text: moment.text });
-  }
-
+export function orderedContent(moment: Pick<Moment, 'blocks' | 'text' | 'media'>): ContentBlock[] {
+  const content: ContentBlock[] = moment.blocks?.length ? [...moment.blocks] : moment.text ? [{ type: 'text', text: moment.text }] : [];
+  const seen = new Set(content.flatMap((b) => (b.type === 'text' ? [] : [b.id])));
   for (const item of moment.media || []) {
-    if (item.type === 'image' && !seenImageIds.has(item.id)) {
-      seenImageIds.add(item.id);
-      raw.push({
-        id: createBlockId('img'),
-        type: 'image',
-        status: 'ready',
-        existingId: item.id,
-        previewUrl: item.url,
-        alt: ''
-      });
-    }
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    content.splice(item.blockIndex ?? content.length, 0, item);
   }
+  return content;
+}
 
-  return normalizeDraftBlocks(raw);
+export function createDraftBlocksFromMoment(moment: Moment): DraftBlock[] {
+  return normalizeDraftBlocks(
+    orderedContent(moment).map((block) =>
+      block.type === 'text'
+        ? { id: createBlockId('txt'), type: 'text', text: block.text }
+        : {
+            id: createBlockId('asset'),
+            type: 'image',
+            video: block.type === 'video',
+            status: 'ready',
+            existingId: block.id,
+            previewUrl: block.url,
+            alt: block.alt || ''
+          }
+    )
+  );
 }
 
 /**
@@ -116,7 +107,7 @@ export function normalizeDraftBlocks(blocks: DraftBlock[]): DraftBlock[] {
 }
 
 export function countDraftInlineImages(blocks: DraftBlock[]): number {
-  return blocks.filter((block) => block.type === 'image').length;
+  return blocks.filter((block) => block.type === 'image' && !block.video).length;
 }
 
 export function deriveDraftText(blocks: DraftBlock[]): string {
@@ -178,15 +169,16 @@ export function insertSegmentsIntoBlocks(
     if (segment.type === 'text') {
       runningText += segment.text;
       lastTextCaret = runningText.length;
-    } else if (remainingImages > 0) {
-      remainingImages -= 1;
+    } else if (segment.type === 'video-file' || remainingImages > 0) {
+      if (segment.type !== 'video-file') remainingImages -= 1;
       inserted.push({ id: lastTextId, type: 'text', text: runningText });
       const imageId = createBlockId('img');
-      if (segment.type === 'image-file') {
+      if (segment.type === 'image-file' || segment.type === 'video-file') {
         inserted.push({
           id: imageId,
           type: 'image',
           status: 'ready',
+          video: segment.type === 'video-file',
           file: segment.file,
           previewUrl: createPreviewUrl(segment.file),
           alt: segment.alt
@@ -273,10 +265,10 @@ export function buildMomentSubmission(blocks: DraftBlock[]): {
         const inlineIndex = inlineImages.length;
         inlineImages.push(block.file);
         imageCount += 1;
-        payloadBlocks.push({ type: 'image', inlineIndex, alt: block.alt || undefined });
+        payloadBlocks.push({ type: block.video ? 'video' : 'image', inlineIndex, alt: block.alt || undefined });
       } else if (block.existingId) {
         imageCount += 1;
-        payloadBlocks.push({ type: 'image', existingId: block.existingId, alt: block.alt || undefined });
+        payloadBlocks.push({ type: block.video ? 'video' : 'image', existingId: block.existingId, alt: block.alt || undefined });
       }
     }
   }

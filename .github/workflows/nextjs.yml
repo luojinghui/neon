@@ -66,6 +66,10 @@ jobs:
           rm -rf "${release_dir}/.next/cache"
           cp package.json pnpm-lock.yaml next.config.mjs ecosystem.config.cjs "${release_dir}/"
 
+          # Only the explicitly tagged editorial release publishes these two posts.
+          if git log -1 --format=%s | grep -Fq '[publish-seaside]'; then
+            touch "${release_dir}/scripts/seaside/approved"
+          fi
           cd "${release_dir}"
           pnpm install --prod --frozen-lockfile --ignore-scripts
           # Turbopack links external packages into .next/node_modules. Verify they survive relocation.
@@ -369,4 +373,7 @@ jobs:
           fi
 
           echo "Activated release ${release_id}"
+          if [[ -f "${release_dir}/scripts/seaside/approved" ]]; then
+            node "${release_dir}/scripts/seaside/publish.cjs" "${app_port}"
+          fi
           REMOTE_SCRIPT

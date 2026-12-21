@@ -1,4 +1,6 @@
 'use client';
+import { MomentTail } from '../components/MomentTail';
+import { QuoteAction } from '../components/MomentQuote';
 
 import { Button, buttonClassName } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -16,7 +18,7 @@ import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { createProfileHref } from '@/app/profile/navigation';
 import { createMomentHref, getMomentBackLabel, sanitizeMomentReturnTo } from '../navigation';
 import { deleteMoment, getMoment } from '../client';
-import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
+import { formatMomentTime } from '../format';
 import type { Moment } from '../types';
 import { MomentActions } from '../components/MomentActions';
 import { MomentAttachments } from '../components/MomentAttachments';
@@ -24,8 +26,6 @@ import { MomentAvatar } from '../components/MomentAvatar';
 import { MomentBody } from '../components/MomentBody';
 import { MomentComments } from '../components/MomentComments';
 import { MomentComposer } from '../components/MomentComposer';
-import { MomentMediaView } from '../components/MomentMedia';
-import { MomentVoicePlayer } from '../components/MomentVoice';
 import '../moments.css';
 import '../moments-journal.css';
 import '../components/moment-gallery.css';
@@ -79,6 +79,7 @@ function MomentDetail({ momentId }: { momentId: string }) {
   const detailHref = createMomentHref(momentId, { returnTo });
   const [moment, setMoment] = useState<Moment | null>(null);
   const [error, setError] = useState('');
+  const [quoting,setQuoting]=useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const valid = MOMENT_ID.test(momentId);
@@ -118,9 +119,7 @@ function MomentDetail({ momentId }: { momentId: string }) {
   const menuItems: DropdownItem[] = [];
   if (moment && canEdit) menuItems.push({ key: 'edit', icon: <Icon name="edit" size="sm" />, label: '编辑', disabled: deleting, onClick: () => setEditing(true) });
   if (moment?.canDelete) menuItems.push({ key: 'delete', danger: true, icon: deleting ? <LoadingOutlined /> : <Icon name="trash" size="sm" />, label: '删除', disabled: deleting, onClick: remove });
-  const { interleavedBlocks, trailingImages } = splitTrailingImages(moment?.blocks);
-  const displayMedia = moment ? (trailingImages.length > 0 ? [...trailingImages, ...moment.media] : moment.media) : [];
-  const hasBody = Boolean(moment && (interleavedBlocks.length > 0 || (moment.text && splitMomentParagraphs(moment.text).length > 0)));
+  const hasBody = Boolean(moment?.text || moment?.blocks?.length || moment?.media.length);
 
   return (
     <div className="moments-screen app-screen flex w-full flex-col overflow-hidden bg-background">
@@ -145,7 +144,6 @@ function MomentDetail({ momentId }: { momentId: string }) {
                     <div className="moment-card-byline">
                       <time dateTime={moment.createdAt}>{formatMomentTime(moment.createdAt)}</time>
                       {moment.isEdited ? <span>已编辑</span> : null}
-                      {moment.location ? <span className="moment-card-place" title={moment.location.label}><Icon name="environment" size="sm" />{moment.location.label}</span> : null}
                     </div>
                   </div>
                   {menuItems.length > 0 && (
@@ -154,11 +152,10 @@ function MomentDetail({ momentId }: { momentId: string }) {
                     </Dropdown>
                   )}
                 </header>
-                {hasBody && <div className="moment-viewer-text"><MomentBody text={moment.text} blocks={interleavedBlocks} immersive /></div>}
-                {displayMedia.length > 0 && <MomentMediaView media={displayMedia} immersive />}
+                {hasBody && <div className="moment-viewer-text"><MomentBody moment={moment}/></div>}
                 <MomentAttachments attachments={moment.attachments} />
-                {moment.voice && <div className="moment-viewer-voice"><MomentVoicePlayer voice={moment.voice} /></div>}
-                <MomentActions
+                <MomentTail moment={moment}/>
+                <MomentActions quoteAction={<QuoteAction onClick={()=>setQuoting(true)}/>}
                   appearance="journal"
                   moment={moment}
                   onChange={(patch) => setMoment((current) => current ? { ...current, ...patch } : current)}
@@ -177,6 +174,7 @@ function MomentDetail({ momentId }: { momentId: string }) {
           )}
         </article>
       </main>
+      {moment && quoting && <MomentComposer appearance="journal" open initialQuote={moment} onClose={()=>setQuoting(false)} onPublished={saved=>router.push(`/moments/${saved.id}`)}/>}
       {moment && canEdit && (
         <MomentComposer appearance="journal" open={editing} moment={moment} onClose={() => setEditing(false)} onPublished={(updated) => { setMoment(updated); setEditing(false); }} />
       )}

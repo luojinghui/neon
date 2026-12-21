@@ -511,3 +511,67 @@ test('production deployment binds moment data and uploads to shared storage', ()
   assert.match(workflow, /export MOMENT_DATA_FILE=/);
   assert.match(workflow, /export MOMENT_UPLOAD_DIRECTORY=/);
 });
+
+test('mixed video order, quote links and label-only locations survive edits and reloads', async () => {
+  const f = createFixture();
+  try {
+    const repo = f.repository;
+    const original = await repo.createMoment({ ownerUuid: OWNER_UUID, text: '晚霞' });
+    const blocks = [
+      { type: 'text', text: '上文' },
+      { type: 'image', inlineIndex: 0 },
+      { type: 'video', inlineIndex: 1 },
+      { type: 'text', text: '下文' },
+      { type: 'video', inlineIndex: 2 }
+    ];
+    const image = { buffer: Buffer.from('still'), mimeType: 'image/png', name: '海.png' };
+    const video = { buffer: Buffer.from('clip'), mimeType: 'video/mp4', name: '船.mp4' };
+    const created = await repo.createMoment(
+      { ownerUuid: OTHER_UUID, quoteId: original.id, location: { label: '厦门 · 鼓浪屿' }, voiceLast: true, blocks },
+      { inlineImages: [image, video, video], voice: { buffer: Buffer.from('wave'), mimeType: 'audio/mpeg' } }
+    );
+    const reload = new MomentRepository({ dataFile: repo.dataFile, uploadDirectory: repo.uploadDirectory });
+    const post = reload.getMoment(created.id);
+    assert.equal(post.quoteId, original.id);
+    assert.deepEqual(post.media.map(b => b.blockIndex), [2, 4]);
+    assert.deepEqual(post.location, { label: '厦门 · 鼓浪屿' });
+    assert.equal(post.voiceLast, true);
+    await assert.rejects(repo.updateMoment(original.id, OWNER_UUID, { quoteId: post.id, text: '循环引用' }), { code: 'MOMENT_QUOTE_INVALID' });
+    await assert.rejects(repo.updateMoment(post.id, OTHER_UUID, { blocks: [{ type: 'video', existingId: post.blocks[1].id }] }), { code: 'MOMENT_BLOCKS_INVALID' });
+    const edited = await repo.updateMoment(post.id, OTHER_UUID, {
+      blocks: [{ type: 'video', existingId: post.media[1].id }, { type: 'image', existingId: post.blocks[1].id }],
+      keepMediaIds: [], voiceLast: false
+    });
+    assert.equal(edited.media.length, 1);
+    assert.equal(edited.media[0].blockIndex, 0);
+    assert.equal(edited.media[0].url, post.media[1].url);
+    assert.equal(edited.quoteId, original.id);
+    assert.equal(edited.voiceLast, false);
+    await repo.deleteMoment(original.id, OWNER_UUID);
+    assert.equal(reload.getMoment(post.id).quoteId, original.id);
+    await assert.rejects(repo.createMoment({ownerUuid:OTHER_UUID,quoteId:original.id}), { code: 'MOMENT_NOT_FOUND' });
+  } finally { await cleanupFixture(f); }
+});
+
+test('official seaside posts are idempotent and cannot be claimed via user inputs', async () => {
+  const f = createFixture();
+  try {
+    const { publish, posts } = require('../../../scripts/seaside/publish.cjs');
+    await Promise.all([publish(f.repository), publish(f.repository)]);
+    const repo = new MomentRepository({ dataFile: f.repository.dataFile, uploadDirectory: f.repository.uploadDirectory });
+    assert.equal(repo.listMoments({ systemAuthor: 'planetguide' }).total, 2);
+    assert.equal(fs.readdirSync(repo.uploadDirectory).length, 13);
+    for (const {id,content} of posts) {
+      const raw = repo.getMoment(id);
+      const item = presentMoment(raw, {uuid:raw.ownerUuid});
+      assert.equal(item.author.userId,'planetguide');
+      assert.equal(item.author.isSystem,true);
+      assert.equal(item.isOwner,false);
+      assert.equal(item.blocks.length,content.length);
+      await assert.rejects(repo.deleteMoment(id,raw.ownerUuid),{code:'MOMENT_FORBIDDEN'});
+    }
+    const regular = await repo.createMoment({ownerUuid:OWNER_UUID,systemAuthor:'planetguide',guidePostId:posts[0].id,text:'普通星语'});
+    assert.equal(regular.systemAuthor,undefined);
+    assert.notEqual(regular.id,posts[0].id);
+  } finally { await cleanupFixture(f); }
+});

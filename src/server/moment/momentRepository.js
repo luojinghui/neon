@@ -114,8 +114,8 @@ class MomentRepository {
     const pageSize = Math.max(1, Math.min(100, Number.parseInt(options.pageSize, 10) || 20));
     const search = String(options.search || '').trim().toLowerCase().slice(0, 100);
     const all = [...this.moments.values()]
-      .filter((moment) => !ownerUuid || moment.ownerUuid === ownerUuid)
-      .filter((moment) => !search || moment.text.toLowerCase().includes(search) || moment.id.toLowerCase().includes(search))
+      .filter((moment) => options.systemAuthor ? moment.systemAuthor === options.systemAuthor : !ownerUuid || moment.ownerUuid === ownerUuid)
+      .filter((moment) => !search || moment.text.toLowerCase().includes(search) || moment.id.toLowerCase().includes(search) || options.matchesAuthor?.(moment.ownerUuid, moment.systemAuthor))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
     const offset = (page - 1) * pageSize;
     return {
@@ -134,7 +134,7 @@ class MomentRepository {
     return moment ? clone(moment) : null;
   }
 
-  async createMoment(input = {}, attachments = {}) {
+  async createMoment(input = {}, attachments = {}, { guidePostId } = {}) {
     const ownerUuid = this.requireUuid(input.ownerUuid);
     const hasBlocksInput = Array.isArray(input.blocks) && input.blocks.length > 0;
     const inlineImageInput = Array.isArray(attachments.inlineImages) ? attachments.inlineImages : [];
@@ -146,36 +146,23 @@ class MomentRepository {
     const mediaInput = Array.isArray(attachments.media) ? attachments.media : [];
     const fileInput = Array.isArray(attachments.files) ? attachments.files : [];
     const voiceInput = attachments.voice || null;
-    if (mediaInput.length + fileInput.length > MAX_MEDIA_ITEMS) throw new MomentRepositoryError(`每条星语最多上传 ${MAX_MEDIA_ITEMS} 个图片、视频或附件`, 'MOMENT_MEDIA_INVALID');
-    if (!text && (!preparedBlocks || preparedBlocks.imageCount === 0) && mediaInput.length === 0 && fileInput.length === 0 && !voiceInput) {
+    if ((preparedBlocks?.videoCount || 0) + mediaInput.length + fileInput.length > MAX_MEDIA_ITEMS) throw new MomentRepositoryError(`每条星语最多上传 ${MAX_MEDIA_ITEMS} 个图片、视频或附件`, 'MOMENT_MEDIA_INVALID');
+    if (!text && (!preparedBlocks || preparedBlocks.imageCount + preparedBlocks.videoCount === 0) && mediaInput.length === 0 && fileInput.length === 0 && !voiceInput && !input.quoteId) {
       throw new MomentRepositoryError('写点文字，或添加图片、视频、附件、语音后再发布', 'MOMENT_CONTENT_EMPTY');
     }
 
     return this.runMutation(async () => {
-      const id = this.createId(this.moments);
+      const id = guidePostId ? this.requireId(guidePostId, '官方星语 ID 无效', 'MOMENT_ID_INVALID') : this.createId(this.moments);
+      if (guidePostId && this.moments.has(id)) {
+        const prior = this.moments.get(id);
+        if (prior.systemAuthor !== 'planetguide') throw new MomentRepositoryError('星语 ID 已存在', 'MOMENT_ID_INVALID');
+        return clone(prior);
+      }
+      const quoteId = this.validateQuote(input.quoteId, id);
       const stored = [];
       try {
-        const blocks = [];
-        if (preparedBlocks && preparedBlocks.imageCount > 0) {
-          for (const entry of preparedBlocks.entries) {
-            if (entry.type === 'text') {
-              blocks.push({ type: 'text', text: entry.text });
-            } else {
-              const attachment = await this.writeAttachment(id, inlineImageInput[entry.inlineIndex], ['image']);
-              stored.push(attachment.url);
-              blocks.push({
-                type: 'image',
-                id: attachment.id,
-                mimeType: attachment.mimeType,
-                url: attachment.url,
-                size: attachment.size,
-                name: attachment.name,
-                alt: entry.alt
-              });
-            }
-          }
-        }
         const media = [];
+        const blocks = await this.writeBlocks(id, preparedBlocks, inlineImageInput, null, media, stored);
         for (const item of mediaInput) {
           const attachment = await this.writeAttachment(id, item, ['image', 'video']);
           media.push(attachment);
@@ -196,6 +183,7 @@ class MomentRepository {
         const now = new Date(this.now()).toISOString();
         const moment = {
           id,
+          ...(guidePostId ? { systemAuthor: 'planetguide' } : {}),
           ownerUuid,
           text,
           ...(blocks.length > 0 ? { blocks } : {}),
@@ -203,6 +191,8 @@ class MomentRepository {
           attachments: files,
           voice,
           location,
+          quoteId,
+          voiceLast: input.voiceLast === true,
           comments: [],
           likedBy: [],
           createdAt: now,
@@ -234,7 +224,7 @@ class MomentRepository {
     return this.runMutation(async () => {
       const existing = this.moments.get(id);
       if (!existing) throw new MomentRepositoryError('这条星语不存在或已被删除', 'MOMENT_NOT_FOUND');
-      if (options.isAdmin !== true && existing.ownerUuid !== actorUuid) {
+      if (options.isAdmin !== true && (existing.systemAuthor || existing.ownerUuid !== actorUuid)) {
         throw new MomentRepositoryError('只能编辑自己发布的星语', 'MOMENT_FORBIDDEN');
       }
 
@@ -244,7 +234,7 @@ class MomentRepository {
         if (block.type === 'image') existingImageById.set(block.id, block);
       }
       for (const item of existing.media || []) {
-        if (item.type === 'image' && !existingImageById.has(item.id)) {
+        if (!existingImageById.has(item.id)) {
           existingImageById.set(item.id, { ...item, alt: '' });
         }
       }
@@ -276,7 +266,7 @@ class MomentRepository {
       }
 
       const existingFiles = (existing.attachments || []).map((item) => ({ ...item }));
-      if (keptMedia.length + mediaInput.length + existingFiles.length > MAX_MEDIA_ITEMS) {
+      if ((preparedBlocks?.videoCount || 0) + keptMedia.length + mediaInput.length + existingFiles.length > MAX_MEDIA_ITEMS) {
         throw new MomentRepositoryError(`每条星语最多上传 ${MAX_MEDIA_ITEMS} 个图片、视频或附件`, 'MOMENT_MEDIA_INVALID');
       }
 
@@ -284,47 +274,18 @@ class MomentRepository {
         ? this.normalizeLocation(input.location)
         : existing.location ? { ...existing.location } : null;
 
+      const quoteId = input.quoteId === undefined || input.quoteId === existing.quoteId
+        ? existing.quoteId : this.validateQuote(input.quoteId, id);
       const willHaveVoice = Boolean(voiceInput || (!input.removeVoice && existing.voice));
-      const willHaveInlineImages = Boolean(preparedBlocks && preparedBlocks.imageCount > 0);
-      if (!text && !willHaveInlineImages && keptMedia.length + mediaInput.length === 0 && existingFiles.length === 0 && !willHaveVoice) {
+      const willHaveInlineImages = Boolean(preparedBlocks && (preparedBlocks.imageCount + preparedBlocks.videoCount) > 0);
+      if (!text && !willHaveInlineImages && keptMedia.length + mediaInput.length === 0 && existingFiles.length === 0 && !willHaveVoice && !quoteId) {
         throw new MomentRepositoryError('写点文字，或添加图片、视频、附件、语音后再保存', 'MOMENT_CONTENT_EMPTY');
       }
 
       const newlyStoredUrls = [];
       try {
-        const blocks = [];
-        if (preparedBlocks && preparedBlocks.imageCount > 0) {
-          for (const entry of preparedBlocks.entries) {
-            if (entry.type === 'text') {
-              blocks.push({ type: 'text', text: entry.text });
-            } else if (entry.existingId) {
-              const prev = existingImageById.get(entry.existingId);
-              blocks.push({
-                type: 'image',
-                id: prev.id,
-                mimeType: prev.mimeType,
-                url: prev.url,
-                size: prev.size,
-                name: prev.name,
-                alt: entry.alt || prev.alt || ''
-              });
-            } else {
-              const attachment = await this.writeAttachment(id, inlineImageInput[entry.inlineIndex], ['image']);
-              newlyStoredUrls.push(attachment.url);
-              blocks.push({
-                type: 'image',
-                id: attachment.id,
-                mimeType: attachment.mimeType,
-                url: attachment.url,
-                size: attachment.size,
-                name: attachment.name,
-                alt: entry.alt
-              });
-            }
-          }
-        }
-
         const media = [...keptMedia];
+        const blocks = await this.writeBlocks(id, preparedBlocks, inlineImageInput, existingImageById, media, newlyStoredUrls);
         for (const item of mediaInput) {
           const attachment = await this.writeAttachment(id, item, ['image', 'video']);
           media.push(attachment);
@@ -348,6 +309,8 @@ class MomentRepository {
           attachments: existingFiles,
           voice,
           location,
+          quoteId,
+          voiceLast: input.voiceLast ?? existing.voiceLast ?? false,
           updatedAt: now
         };
         if (blocks.length > 0) updated.blocks = blocks;
@@ -392,7 +355,7 @@ class MomentRepository {
     return this.runMutation(async () => {
       const moment = this.moments.get(id);
       if (!moment) throw new MomentRepositoryError('这条星语不存在或已被删除', 'MOMENT_NOT_FOUND');
-      if (options.isAdmin !== true && moment.ownerUuid !== actorUuid) throw new MomentRepositoryError('只能删除自己发布的星语', 'MOMENT_FORBIDDEN');
+      if (options.isAdmin !== true && (moment.systemAuthor || moment.ownerUuid !== actorUuid)) throw new MomentRepositoryError('只能删除自己发布的星语', 'MOMENT_FORBIDDEN');
       this.moments.delete(id);
       try {
         await this.persistUnlocked();
@@ -562,6 +525,39 @@ class MomentRepository {
     return moment;
   }
 
+  validateQuote(value, id) {
+    if (!value) return '';
+    const target = this.requireMoment(value);
+    const visited = new Set([id]);
+    let next = target;
+    while (next) {
+      if (visited.has(next.id)) throw new MomentRepositoryError('不能循环引用星语', 'MOMENT_QUOTE_INVALID');
+      visited.add(next.id);
+      next = this.moments.get(next.quoteId);
+    }
+    return target.id;
+  }
+
+  // Keep videos in media for older readers. Their indices refer to the full ordered
+  // stream, including text, images and previously inserted videos.
+  async writeBlocks(id, draft, files, existing, media, stored) {
+    if (!draft || !(draft.imageCount + draft.videoCount)) return [];
+    const blocks = [];
+    for (const [blockIndex, entry] of draft.entries.entries()) {
+      if (entry.type === 'text') {
+        blocks.push(entry);
+        continue;
+      }
+      const asset = entry.existingId
+        ? existing.get(entry.existingId)
+        : await this.writeAttachment(id, files[entry.inlineIndex], [entry.type]);
+      if (!entry.existingId) stored.push(asset.url);
+      if (entry.type === 'video') media.push({ ...asset, blockIndex });
+      else blocks.push({ ...asset, alt: entry.alt || asset.alt || '' });
+    }
+    return blocks;
+  }
+
   normalizeStoredMoment(raw) {
     const media = Array.isArray(raw?.media) ? raw.media.map((item) => this.normalizeStoredAttachment(item, ['image', 'video'])) : [];
     const attachments = Array.isArray(raw?.attachments) ? raw.attachments.map((item) => this.normalizeStoredFileAttachment(item, raw.id)) : [];
@@ -569,10 +565,12 @@ class MomentRepository {
     const blocks = this.normalizeStoredBlocks(raw?.blocks);
     const voice = raw?.voice ? { ...this.normalizeStoredAttachment(raw.voice, ['audio']), durationMs: this.normalizeDuration(raw.voice.durationMs) } : null;
     const text = this.optionalText(raw?.text, MAX_TEXT_LENGTH, 'invalid stored text', 'MOMENT_TEXT_INVALID');
-    if (!text && blocks.length === 0 && media.length === 0 && attachments.length === 0 && !voice) throw new Error('empty moment');
+    const quoteId = raw.quoteId ? this.requireId(raw.quoteId, '引用地址无效', 'MOMENT_QUOTE_INVALID') : '';
+    if (!text && blocks.length === 0 && media.length === 0 && attachments.length === 0 && !voice && !quoteId) throw new Error('empty moment');
     const likedBy = raw?.likedBy == null ? [] : raw.likedBy;
     if (!Array.isArray(likedBy)) throw new Error('invalid stored likes');
     return {
+      ...(raw.systemAuthor === 'planetguide' ? { systemAuthor: raw.systemAuthor } : {}),
       id: this.requireId(raw?.id, 'invalid stored moment id', 'MOMENT_ID_INVALID'),
       ownerUuid: this.requireUuid(raw?.ownerUuid),
       text,
@@ -581,6 +579,8 @@ class MomentRepository {
       attachments,
       voice,
       location: this.normalizeLocation(raw?.location),
+      quoteId,
+      voiceLast: raw.voiceLast === true,
       comments: Array.isArray(raw?.comments) ? raw.comments.map((comment) => this.normalizeStoredComment(comment)) : [],
       likedBy: [...new Set(likedBy.map((uuid) => this.requireUuid(uuid)))],
       createdAt: this.requireDate(raw?.createdAt),
@@ -589,12 +589,13 @@ class MomentRepository {
   }
 
   validateBlockDrafts(rawBlocks, inlineImages, existingImageById = null) {
-    if (!Array.isArray(rawBlocks) || rawBlocks.length > MAX_INLINE_IMAGES * 2 + 5) {
+    if (!Array.isArray(rawBlocks) || rawBlocks.length > (MAX_INLINE_IMAGES + MAX_MEDIA_ITEMS) * 2 + 5) {
       throw new MomentRepositoryError('正文排版数据无效', 'MOMENT_BLOCKS_INVALID');
     }
     const entries = [];
     const usedIndices = new Set();
     const usedExistingIds = new Set();
+    let videoCount = 0;
     let imageCount = 0;
     for (const raw of rawBlocks) {
       if (!raw || typeof raw !== 'object') throw new MomentRepositoryError('正文排版数据无效', 'MOMENT_BLOCKS_INVALID');
@@ -604,30 +605,26 @@ class MomentRepository {
         const previous = entries[entries.length - 1];
         if (previous && previous.type === 'text') previous.text = `${previous.text}\n\n${text}`;
         else entries.push({ type: 'text', text });
-      } else if (raw.type === 'image') {
+      } else if (raw.type === 'image' || raw.type === 'video') {
+        const type = raw.type;
+        if (type === 'video') videoCount++;
+        else imageCount++;
+        if (imageCount > MAX_INLINE_IMAGES) throw new MomentRepositoryError(`每条星语正文最多内嵌 ${MAX_INLINE_IMAGES} 张图片`, 'MOMENT_MEDIA_INVALID');
         const existingId = typeof raw.existingId === 'string' ? raw.existingId.trim() : '';
         const alt = this.optionalText(raw.alt, 200, '图片说明无效', 'MOMENT_BLOCKS_INVALID');
         if (existingId) {
-          if (!existingImageById || !existingImageById.has(existingId) || usedExistingIds.has(existingId)) {
-            throw new MomentRepositoryError('引用的已有图片无效', 'MOMENT_BLOCKS_INVALID');
+          if (existingImageById?.get(existingId)?.type !== type || usedExistingIds.has(existingId)) {
+            throw new MomentRepositoryError('引用的已有媒体无效', 'MOMENT_BLOCKS_INVALID');
           }
           usedExistingIds.add(existingId);
-          imageCount += 1;
-          if (imageCount > MAX_INLINE_IMAGES) {
-            throw new MomentRepositoryError(`每条星语正文最多内嵌 ${MAX_INLINE_IMAGES} 张图片`, 'MOMENT_MEDIA_INVALID');
-          }
-          entries.push({ type: 'image', existingId, alt });
+          entries.push({ type, existingId, alt });
         } else {
-          const inlineIndex = Number(raw.inlineIndex);
+          const inlineIndex = raw.inlineIndex;
           if (!Number.isInteger(inlineIndex) || inlineIndex < 0 || inlineIndex >= inlineImages.length || usedIndices.has(inlineIndex)) {
-            throw new MomentRepositoryError('内嵌图片索引无效', 'MOMENT_BLOCKS_INVALID');
+            throw new MomentRepositoryError('内嵌媒体索引无效', 'MOMENT_BLOCKS_INVALID');
           }
           usedIndices.add(inlineIndex);
-          imageCount += 1;
-          if (imageCount > MAX_INLINE_IMAGES) {
-            throw new MomentRepositoryError(`每条星语正文最多内嵌 ${MAX_INLINE_IMAGES} 张图片`, 'MOMENT_MEDIA_INVALID');
-          }
-          entries.push({ type: 'image', inlineIndex, alt });
+          entries.push({ type, inlineIndex, alt });
         }
       } else {
         throw new MomentRepositoryError('正文排版数据无效', 'MOMENT_BLOCKS_INVALID');
@@ -641,7 +638,7 @@ class MomentRepository {
     if (derivedText.length > MAX_TEXT_LENGTH) {
       throw new MomentRepositoryError(`星语文字不能超过 ${MAX_TEXT_LENGTH} 个字符`, 'MOMENT_TEXT_INVALID');
     }
-    return { entries, imageCount, derivedText };
+    return { entries, imageCount, videoCount, derivedText };
   }
 
   normalizeStoredBlocks(rawBlocks) {
@@ -685,6 +682,7 @@ class MomentRepository {
     return {
       id: this.requireId(raw?.id, 'invalid stored attachment id', 'MOMENT_MEDIA_INVALID'),
       type: mime.kind,
+      ...(mime.kind === 'video' && Number.isSafeInteger(raw.blockIndex) && raw.blockIndex >= 0 ? { blockIndex: raw.blockIndex } : {}),
       mimeType: String(raw.mimeType).toLowerCase(),
       url: String(raw.url),
       size: Math.max(0, Number.parseInt(raw.size, 10) || 0),
@@ -767,12 +765,14 @@ class MomentRepository {
 
   normalizeLocation(value) {
     if (!value || typeof value !== 'object') return null;
+    const name = this.optionalText(value.label, 100, '位置名称无效', 'MOMENT_LOCATION_INVALID');
+    if (value.latitude == null && value.longitude == null && name) return { label: name };
     const latitude = Number(value.latitude);
     const longitude = Number(value.longitude);
     if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
       throw new MomentRepositoryError('位置信息无效', 'MOMENT_LOCATION_INVALID');
     }
-    const label = this.optionalText(value.label, 100, '位置名称无效', 'MOMENT_LOCATION_INVALID') || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+    const label = name || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
     return { latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)), label };
   }
 

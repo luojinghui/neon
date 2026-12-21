@@ -1,5 +1,9 @@
 'use client';
 
+import { MediaStrip } from './MediaStrip';
+
+import { VideoPlayer } from '@/components/video-player/VideoPlayer';
+import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
@@ -14,14 +18,14 @@ type Props = {
   onActiveTextChange: (blockId: string, selectionStart: number, selectionEnd: number) => void;
   onTextChange: (blockId: string, text: string) => void;
   onInsertSegments: (blockId: string, selectionStart: number, selectionEnd: number, segments: ParsedPasteSegment[]) => void;
+  onAppend: (textId: string) => void;
   onRemoveImage: (blockId: string) => void;
   onRetryImage: (blockId: string) => void;
   onReplaceImage: (blockId: string, file: File) => void;
 };
 
 type RenderUnit =
-  | { kind: 'text'; block: DraftTextBlock; index: number }
-  | { kind: 'images'; items: { block: DraftImageBlock; index: number }[] };
+  { kind: 'text'; block: DraftTextBlock; index: number } | { kind: 'images'; items: { block: DraftImageBlock; index: number }[] };
 
 /** Group consecutive images (separated only by empty unfocused text) into a tidy grid. */
 function buildRenderUnits(blocks: DraftBlock[], focusedTextId: string): RenderUnit[] {
@@ -32,10 +36,7 @@ function buildRenderUnits(blocks: DraftBlock[], focusedTextId: string): RenderUn
       const prev = blocks[i - 1];
       const next = blocks[i + 1];
       const isEmptyBetweenImages =
-        prev?.type === 'image' &&
-        next?.type === 'image' &&
-        block.text.length === 0 &&
-        block.id !== focusedTextId;
+        prev?.type === 'image' && next?.type === 'image' && block.text.length === 0 && block.id !== focusedTextId;
       if (isEmptyBetweenImages) continue;
       units.push({ kind: 'text', block, index: i });
     } else {
@@ -55,6 +56,7 @@ export function MomentBlockEditor({
   onActiveTextChange,
   onTextChange,
   onInsertSegments,
+  onAppend,
   onRemoveImage,
   onRetryImage,
   onReplaceImage
@@ -107,6 +109,8 @@ export function MomentBlockEditor({
       const caret = Math.max(0, Math.min(pendingFocus.caret, node.value.length));
       node.setSelectionRange(caret, caret);
       node.scrollIntoView({ block: 'nearest' });
+      const strip = node.closest('.moment-canvas-field')?.previousElementSibling?.querySelector('.star-strip');
+      if (strip) strip.scrollLeft = strip.scrollWidth;
       onPendingFocusHandled();
     };
     if (textareaRefs.current.has(pendingFocus.blockId)) apply();
@@ -121,12 +125,7 @@ export function MomentBlockEditor({
     event.preventDefault();
     event.stopPropagation();
     const target = event.currentTarget;
-    onInsertSegments(
-      blockId,
-      target.selectionStart ?? target.value.length,
-      target.selectionEnd ?? target.value.length,
-      parsed.segments
-    );
+    onInsertSegments(blockId, target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length, parsed.segments);
   };
 
   const handleTextKeyDown = (index: number, event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -225,7 +224,7 @@ export function MomentBlockEditor({
   };
 
   const handleReplaceImagePaste = (block: DraftImageBlock, event: ClipboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || block.video) return;
     const parsed = parseMomentClipboard(event.clipboardData);
     const fileSeg = parsed.segments.find((seg): seg is { type: 'image-file'; file: File; alt: string } => seg.type === 'image-file');
     if (!fileSeg) return;
@@ -261,24 +260,20 @@ export function MomentBlockEditor({
           const { block, index } = unit;
           const isOnlyBlock = !hasAnyImage && index === 0;
           const isLastBlock = block.id === lastTextBlock?.id;
-          const placeholder = isOnlyBlock
-            ? '此刻，想说点什么…'
-            : index === 0
-              ? '写点什么…'
-              : isLastBlock
-                ? '继续输入…'
-                : '在此插入文字…';
+          const placeholder = isOnlyBlock ? '此刻，想说点什么…' : index === 0 ? '写点什么…' : isLastBlock ? '继续输入…' : '在此插入文字…';
           // Trailing space ensures Enter immediately grows the CSS Grid mirror by one full line.
           const mirrorText = `${block.text}${block.text.endsWith('\n') || !block.text ? ' ' : ''}`;
           return (
             <div key={block.id} className={`moment-canvas-field${isOnlyBlock ? ' is-tall' : ''}`}>
-              <div className="moment-canvas-mirror" aria-hidden="true">{mirrorText}</div>
-              <textarea
+              <div className="moment-canvas-mirror" aria-hidden="true">
+                {mirrorText}
+              </div>
+              <Textarea
                 ref={(node) => {
                   if (node) textareaRefs.current.set(block.id, node);
                   else textareaRefs.current.delete(block.id);
                 }}
-                className="moment-canvas-textarea"
+                inputClassName="moment-canvas-textarea"
                 aria-label={isOnlyBlock ? '星语内容' : `正文段落 ${Math.floor(index / 2) + 1}`}
                 value={block.text}
                 disabled={disabled}
@@ -288,15 +283,29 @@ export function MomentBlockEditor({
                 onFocus={(event) => {
                   setSelectedImageId('');
                   setFocusedTextId(block.id);
-                  onActiveTextChange(block.id, event.currentTarget.selectionStart ?? block.text.length, event.currentTarget.selectionEnd ?? block.text.length);
+                  onActiveTextChange(
+                    block.id,
+                    event.currentTarget.selectionStart ?? block.text.length,
+                    event.currentTarget.selectionEnd ?? block.text.length
+                  );
                 }}
                 onBlur={() => {
                   setFocusedTextId((current) => (current === block.id ? '' : current));
                 }}
-                onSelect={(event) => onActiveTextChange(block.id, event.currentTarget.selectionStart ?? block.text.length, event.currentTarget.selectionEnd ?? block.text.length)}
+                onSelect={(event) =>
+                  onActiveTextChange(
+                    block.id,
+                    event.currentTarget.selectionStart ?? block.text.length,
+                    event.currentTarget.selectionEnd ?? block.text.length
+                  )
+                }
                 onChange={(event) => {
                   onTextChange(block.id, event.target.value);
-                  onActiveTextChange(block.id, event.currentTarget.selectionStart ?? event.target.value.length, event.currentTarget.selectionEnd ?? event.target.value.length);
+                  onActiveTextChange(
+                    block.id,
+                    event.currentTarget.selectionStart ?? event.target.value.length,
+                    event.currentTarget.selectionEnd ?? event.target.value.length
+                  );
                 }}
                 onPaste={(event) => handlePaste(block.id, event)}
                 onKeyDown={(event) => handleTextKeyDown(index, event)}
@@ -306,133 +315,132 @@ export function MomentBlockEditor({
         }
 
         const isCluster = unit.items.length > 1;
+        const after = blocks[unit.items[unit.items.length - 1].index + 1];
         return (
-          <div
-            key={unit.items[0].block.id}
-            className={`moment-canvas-media${isCluster ? ' is-grid' : ''}`}
-            data-count={Math.min(unit.items.length, 3)}
-          >
-            {unit.items.map(({ block, index }) => {
-              const selected = selectedImageId === block.id;
-              const trailingText = blocks[index + 1];
-              return (
-                <div
-                  key={block.id}
-                  ref={(node) => {
-                    if (node) imageRefs.current.set(block.id, node);
-                    else imageRefs.current.delete(block.id);
-                  }}
-                  className={`moment-canvas-image is-${block.status}`}
-                  data-selected={selected ? 'true' : undefined}
-                  tabIndex={0}
-                  onClick={() => setSelectedImageId(block.id)}
-                  onBlur={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                      setSelectedImageId((current) => (current === block.id ? '' : current));
-                    }
-                  }}
-                  onKeyDown={(event) => handleImageKeyDown(block, index, event)}
-                  onPaste={(event) => handleReplaceImagePaste(block, event)}
-                >
-                  {block.status === 'loading' && (
-                    <div className="moment-canvas-image-status" role="status">
-                      <Icon name="loading" />
-                      <span>正在转存图片…</span>
-                      <Button variant="ghost" size="sm" iconOnly type="button" disabled={disabled} aria-label="取消并移除图片" onClick={() => onRemoveImage(block.id)}>
-                        <Icon name="close" size="sm" />
-                      </Button>
-                    </div>
-                  )}
+          <div key={unit.items[0].block.id} className="star-editor-row" data-count={Math.min(unit.items.length, 3)}>
+            <MediaStrip single={!isCluster}>
+              {unit.items.map(({ block, index }) => {
+                const selected = selectedImageId === block.id;
 
-                  {block.status === 'ready' && block.previewUrl && (
-                    <div className="moment-canvas-image-frame">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={block.previewUrl} alt={block.alt || block.file?.name || '正文图片'} />
-                      <div className="moment-canvas-image-overlay">
-                        {isCluster && trailingText?.type === 'text' && (
+                return (
+                  <div
+                    key={block.id}
+                    ref={(node) => {
+                      if (node) imageRefs.current.set(block.id, node);
+                      else imageRefs.current.delete(block.id);
+                    }}
+                    className={`moment-canvas-image is-${block.status}`}
+                    data-selected={selected ? 'true' : undefined}
+                    tabIndex={0}
+                    onClick={() => setSelectedImageId(block.id)}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setSelectedImageId((current) => (current === block.id ? '' : current));
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget) handleImageKeyDown(block, index, event);
+                    }}
+                    onPaste={(event) => handleReplaceImagePaste(block, event)}
+                  >
+                    {block.status === 'loading' && (
+                      <div className="moment-canvas-image-status" role="status">
+                        <Icon name="loading" />
+                        <span>正在转存图片…</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          type="button"
+                          disabled={disabled}
+                          aria-label="取消并移除图片"
+                          onClick={() => onRemoveImage(block.id)}
+                        >
+                          <Icon name="close" size="sm" />
+                        </Button>
+                      </div>
+                    )}
+
+                    {block.status === 'ready' && block.previewUrl && (
+                      <div className="moment-canvas-image-frame">
+                        {block.video ? (
+                          <VideoPlayer className="star-video" src={block.previewUrl} />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={block.previewUrl} alt={block.alt || block.file?.name || '正文图片'} />
+                        )}
+                        <div className="moment-canvas-image-overlay">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            disabled={disabled}
+                            aria-label={block.video ? '移除视频' : '移除图片'}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedImageId('');
+                              onRemoveImage(block.id);
+                            }}
+                          >
+                            <Icon name="close" size="sm" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {block.status === 'error' && (
+                      <div className="moment-canvas-image-error" role="alert">
+                        <div className="moment-canvas-image-error-text">
+                          <Icon name="exclamation-circle" tone="danger" size="sm" />
+                          <span>{block.errorMessage || '图片无法自动拉取，可选图或选中后粘贴替换'}</span>
+                        </div>
+                        <div className="moment-canvas-image-error-ops">
+                          {block.sourceUrl && (
+                            <Button variant="ghost" size="sm" type="button" disabled={disabled} onClick={() => onRetryImage(block.id)}>
+                              重试
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              replacingBlockIdRef.current = block.id;
+                              replaceInputRef.current?.click();
+                            }}
+                          >
+                            选图替换
+                          </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             iconOnly
                             type="button"
                             disabled={disabled}
-                            aria-label="在此图下方插入文字"
-                            title="在此图下方插入文字"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              focusTextBlock(trailingText.id, 0);
-                            }}
+                            aria-label="移除图片"
+                            onClick={() => onRemoveImage(block.id)}
                           >
-                            <Icon name="edit" size="sm" />
+                            <Icon name="close" size="sm" />
                           </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          type="button"
-                          disabled={disabled}
-                          aria-label="替换图片"
-                          title="替换图片"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            replacingBlockIdRef.current = block.id;
-                            replaceInputRef.current?.click();
-                          }}
-                        >
-                          <Icon name="picture" size="sm" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          type="button"
-                          disabled={disabled}
-                          aria-label="移除图片"
-                          title="移除图片"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedImageId('');
-                            onRemoveImage(block.id);
-                          }}
-                        >
-                          <Icon name="close" size="sm" />
-                        </Button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-
-                  {block.status === 'error' && (
-                    <div className="moment-canvas-image-error" role="alert">
-                      <div className="moment-canvas-image-error-text">
-                        <Icon name="exclamation-circle" tone="danger" size="sm" />
-                        <span>{block.errorMessage || '图片无法自动拉取，可选图或选中后粘贴替换'}</span>
-                      </div>
-                      <div className="moment-canvas-image-error-ops">
-                        {block.sourceUrl && (
-                          <Button variant="ghost" size="sm" type="button" disabled={disabled} onClick={() => onRetryImage(block.id)}>重试</Button>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => {
-                            replacingBlockIdRef.current = block.id;
-                            replaceInputRef.current?.click();
-                          }}
-                        >
-                          选图替换
-                        </Button>
-                        <Button variant="ghost" size="sm" iconOnly type="button" disabled={disabled} aria-label="移除图片" onClick={() => onRemoveImage(block.id)}>
-                          <Icon name="close" size="sm" />
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    )}
+                  </div>
+                );
+              })}
+            </MediaStrip>
+            {after?.type === 'text' && (
+              <span className="star-append">
+                <Button
+                  variant="ghost"
+                  icon={<Icon name="plus" />}
+                  aria-label="在本排添加图片或视频"
+                  disabled={disabled}
+                  onClick={() => onAppend(after.id)}
+                />
+              </span>
+            )}
           </div>
         );
       })}

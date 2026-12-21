@@ -218,7 +218,7 @@ test('createDraftBlocksFromMoment hydrates legacy media images and existing bloc
   });
   assert.deepEqual(
     Array.from(legacyHydrated, (b) => b.type === 'text' ? `T:${b.text}` : `E:${b.existingId}`),
-    ['T:旧帖正文', 'E:img-legacy-1', 'T:']
+    ['T:旧帖正文', 'E:img-legacy-1', 'T:', 'E:vid-1', 'T:']
   );
 
   const submission = draft.buildMomentSubmission(legacyHydrated);
@@ -228,7 +228,24 @@ test('createDraftBlocksFromMoment hydrates legacy media images and existing bloc
     Array.from(submission.blocks, (b) => ({ ...b })),
     [
       { type: 'text', text: '旧帖正文' },
-      { type: 'image', existingId: 'img-legacy-1', alt: undefined }
+      { type: 'image', existingId: 'img-legacy-1', alt: undefined },
+      { type: 'video', existingId: 'vid-1', alt: undefined }
     ]
   );
+});
+
+test('video and image insertion preserve order and the cursor inside a paragraph', () => {
+  const draft = loadTsModule('src/app/moments/blockDraft.ts');
+  const image = new File(['a'], 'a.png', { type: 'image/png' });
+  const movie = new File(['b'], 'b.mp4', { type: 'video/mp4' });
+  const { blocks, focusBlockId } = draft.insertSegmentsIntoBlocks([{id:'start',type:'text',text:'前后'}], 'start', 1, 1,
+    [{type:'video-file',file:movie,alt:''},{type:'image-file',file:image,alt:''}],{createPreviewUrl: file=>file.name});
+  assert.equal(draft.countDraftInlineImages(blocks),1);
+  assert.equal(blocks.find(b=>b.id===focusBlockId).text,'后');
+  const payload = draft.buildMomentSubmission(blocks);
+  assert.deepEqual(Array.from(payload.blocks,b=>b.type),['text','video','image','text']);
+  assert.deepEqual(Array.from(payload.inlineImages,b=>b.name),['b.mp4','a.png']);
+  const ordered = draft.orderedContent({blocks:[{type:'text',text:'前'},{type:'image',id:'a'},{type:'text',text:'后'}],
+    media:[{type:'video',id:'b',blockIndex:1},{type:'video',id:'c',blockIndex:3}]});
+  assert.deepEqual(Array.from(ordered,b=>b.text||b.id),['前','b','a','c','后']);
 });

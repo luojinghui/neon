@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { setMomentLiked } from '../client';
@@ -9,13 +10,14 @@ import './moment-actions.css';
 
 export type MomentReactionPatch = { liked?: boolean; likeCount?: number; commentCount?: number };
 
-export function MomentActions({ moment, appearance, onChange, onComment, share, extra }: {
+export function MomentActions({ moment, appearance, onChange, onComment, share, quoteAction, extra }: {
   moment: Moment;
   appearance?: 'journal';
   onChange?: (patch: MomentReactionPatch) => void;
   /** 详情页已展示评论时，点击评论定位到输入框，不再打开抽屉。 */
   onComment?: () => void;
   share?: { copied: boolean; onShare: () => void };
+  quoteAction?: ReactNode;
   extra?: ReactNode;
 }) {
   const [reaction, setReaction] = useState({ liked: moment.liked ?? false, likeCount: moment.likeCount ?? 0 });
@@ -70,11 +72,11 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
   return (
     <>
       <footer className="moment-actions" aria-label="星语互动">
-        <button type="button" className={`moment-action is-like${popping ? ' is-popping' : ''}`} onAnimationEnd={() => setPopping(false)} onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
+        <Button data-ui-surface size="sm" variant="ghost" feedback="none" type="button" className={`moment-action is-like${popping ? ' is-popping' : ''}`} onAnimationEnd={() => setPopping(false)} onClick={() => void toggleLike()} disabled={liking} aria-busy={liking || undefined} aria-label={reaction.liked ? '取消点赞' : '点赞'} aria-pressed={reaction.liked}>
           <Icon name="heart" active={reaction.liked} />
           <span className="moment-action-count">{reaction.likeCount > 0 ? reaction.likeCount : ''}</span>
-        </button>
-        <button
+        </Button>
+        <Button data-ui-surface size="sm" variant="ghost" feedback="none"
           type="button"
           className="moment-action"
           onClick={() => onComment ? onComment() : setCommentsOpen(true)}
@@ -85,11 +87,12 @@ export function MomentActions({ moment, appearance, onChange, onComment, share, 
         >
           <Icon name="comment" />
           <span className="moment-action-count">{commentCount > 0 ? commentCount : ''}</span>
-        </button>
+        </Button>
+        {quoteAction}
         {share && (
-          <button type="button" className="moment-action is-share" data-copied={share.copied || undefined} onClick={share.onShare} title={share.copied ? '链接已复制' : '复制链接'} aria-label={share.copied ? '分享链接已复制' : '复制分享链接'}>
+          <Button data-ui-surface size="sm" variant="ghost" feedback="none" type="button" className="moment-action is-share" data-copied={share.copied || undefined} onClick={share.onShare} title={share.copied ? '链接已复制' : '复制链接'} aria-label={share.copied ? '分享链接已复制' : '复制分享链接'}>
             <Icon name={share.copied ? 'check' : 'share-alt'} tone={share.copied ? 'primary' : 'inherit'} />
-          </button>
+          </Button>
         )}
         {extra ? <div className="moment-actions-extra">{extra}</div> : null}
       </footer>

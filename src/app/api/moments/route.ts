@@ -42,7 +42,11 @@ export async function GET(request: Request) {
     const owner = ownerUserId ? profileRepository.getByUserId(ownerUserId) : null;
     if (ownerUserId && !owner) return NextResponse.json({ error: '没有找到这个人', code: 'PROFILE_NOT_FOUND' }, { status: 404 });
     const viewer = await getViewer(request);
+    const search = url.searchParams.get('search')?.trim().toLowerCase().slice(0, 100) || '';
     const result = momentRepository.listMoments({
+      search,
+      matchesAuthor: (uuid: string, system?: string) => (system ? profileRepository.getByUserId(system) : profileRepository.getByUuid(uuid))?.name.toLowerCase().includes(search),
+      systemAuthor: owner?.isSystem ? owner.userId : undefined,
       ownerUuid: owner?.uuid || '',
       page: url.searchParams.get('page') || '1',
       pageSize: url.searchParams.get('pageSize') || '20'
@@ -73,6 +77,8 @@ export async function POST(request: Request) {
       {
         ownerUuid: profile.uuid,
         text: form.get('text'),
+        quoteId: form.has('quoteId') ? form.get('quoteId') : undefined,
+        voiceLast: form.has('voiceLast') ? form.get('voiceLast') === '1' : undefined,
         blocks: parseBlocks(form.get('blocks')),
         location: parseLocation(form.get('location')),
         voiceDurationMs: form.get('voiceDurationMs')

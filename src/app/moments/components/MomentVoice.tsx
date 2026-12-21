@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { CaretRightFilled, LoadingOutlined, PauseOutlined, RedoOutlined } from '@ant-design/icons';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MomentVoice } from '../types';
 import { formatVoiceDuration } from '../format';
 import './MomentVoice.css';
@@ -100,15 +100,35 @@ function VoicePlayer({ voice }: Props) {
           activeAudio = audio;
           setPlaying(true);
         }}
-        onPlaying={() => { if (!audioRef.current?.paused) { setPlaying(true); setLoading(false); } }}
-        onWaiting={() => { if (!audioRef.current?.paused) setLoading(true); }}
+        onPlaying={() => {
+          if (!audioRef.current?.paused) {
+            setPlaying(true);
+            setLoading(false);
+          }
+        }}
+        onWaiting={() => {
+          if (!audioRef.current?.paused) setLoading(true);
+        }}
         onCanPlay={() => setLoading(false)}
-        onPause={() => { if (audioRef.current?.paused) stop(); }}
-        onEnded={() => { stop(); setCurrentTime(0); if (audioRef.current) audioRef.current.currentTime = 0; }}
-        onError={() => { stop(); setError(true); }}
+        onPause={() => {
+          if (audioRef.current?.paused) stop();
+        }}
+        onEnded={() => {
+          stop();
+          setCurrentTime(0);
+          if (audioRef.current) audioRef.current.currentTime = 0;
+        }}
+        onError={() => {
+          stop();
+          setError(true);
+        }}
       />
-      <Button variant="primary" iconOnly
-        type="button" className="moment-voice-toggle"
+      <Button
+        variant="primary"
+        size="sm"
+        iconOnly
+        type="button"
+        className="moment-voice-toggle"
         onClick={() => void toggle()}
         aria-label={error ? '重试播放语音' : pauseAction ? '暂停语音' : '播放语音'}
         title={error ? '重试播放' : pauseAction ? '暂停' : '播放'}
@@ -116,9 +136,19 @@ function VoicePlayer({ voice }: Props) {
         {error ? <RedoOutlined /> : loading ? <LoadingOutlined /> : playing ? <PauseOutlined /> : <CaretRightFilled />}
       </Button>
       <div className="moment-voice-track">
-        <div className="moment-voice-details">
-          <span aria-live="polite">{error ? '语音加载失败，点击重试' : loading ? '加载中…' : playing ? '正在播放' : '语音'}</span>
-          <span className="moment-voice-time">{formatVoiceDuration(currentTime * 1000)} / {formatVoiceDuration(totalDuration * 1000)}</span>
+        <span className="sr-only" aria-live="polite">
+          {error ? '语音加载失败，点击重试' : loading ? '加载中…' : playing ? '正在播放' : '语音'}
+        </span>
+        <div className="moment-voice-bars" aria-hidden="true">
+          {Array.from({ length: 54 }, (_, index) => (
+            <i
+              key={index}
+              style={{
+                height: 4 + Math.round(Math.abs(Math.sin(index * 3.8) * Math.cos(index * 8.4)) * 20),
+                opacity: (index * 100) / 54 < progress ? 1 : 0.4
+              }}
+            />
+          ))}
         </div>
         <input
           type="range"
@@ -129,7 +159,6 @@ function VoicePlayer({ voice }: Props) {
           disabled={!totalDuration || error}
           aria-label="语音播放进度"
           aria-valuetext={`${formatVoiceDuration(currentTime * 1000)}，共 ${formatVoiceDuration(totalDuration * 1000)}`}
-          style={{ '--voice-progress': `${progress}%` } as CSSProperties}
           onChange={(event) => {
             const audio = audioRef.current;
             if (!audio) return;
@@ -139,6 +168,7 @@ function VoicePlayer({ voice }: Props) {
           }}
         />
       </div>
+      <span className="moment-voice-time">{error ? '重试' : formatVoiceDuration((currentTime || totalDuration) * 1000)}</span>
     </div>
   );
 }

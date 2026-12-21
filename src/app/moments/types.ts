@@ -7,6 +7,7 @@ export type MomentAuthor = {
 };
 
 export type MomentMedia = {
+  blockIndex?: number;
   id: string;
   type: 'image' | 'video';
   mimeType: string;
@@ -35,8 +36,8 @@ export type MomentAttachment = {
 };
 
 export type MomentLocation = {
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
   label: string;
 };
 
@@ -70,7 +71,20 @@ export type MomentImageBlock = {
 
 export type MomentBlock = MomentTextBlock | MomentImageBlock;
 
+export type Quote = {
+  id: string;
+  author: MomentAuthor;
+  createdAt: string;
+  text: string;
+  media: MomentMedia[];
+  voice: boolean;
+  attachments: number;
+};
+
 export type Moment = {
+  quote?: Quote | null;
+  quoteId?: string;
+  voiceLast?: boolean;
   id: string;
   text: string;
   blocks?: MomentBlock[];
@@ -102,10 +116,12 @@ export type MomentListResponse = {
 
 export type CreateMomentBlockInput =
   | { type: 'text'; text: string }
-  | { type: 'image'; inlineIndex: number; alt?: string }
-  | { type: 'image'; existingId: string; alt?: string };
+  | { type: 'image' | 'video'; inlineIndex: number; alt?: string }
+  | { type: 'image' | 'video'; existingId: string; alt?: string };
 
 export type CreateMomentInput = {
+  quoteId?: string;
+  voiceLast?: boolean;
   text: string;
   blocks?: CreateMomentBlockInput[];
   inlineImages?: File[];

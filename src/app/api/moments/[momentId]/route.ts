@@ -41,7 +41,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ momen
     const viewer = await getViewer(request);
     const existing = momentRepository.getMoment(momentId);
     if (!existing) throw Object.assign(new Error('这条星语不存在或已被删除'), { code: 'MOMENT_NOT_FOUND' });
-    const isOwner = Boolean(viewer.uuid && viewer.uuid === existing.ownerUuid);
+    const isOwner = Boolean(!existing.systemAuthor && viewer.uuid && viewer.uuid === existing.ownerUuid);
     assertAdminMutationRequest(request, viewer, isOwner);
 
     const form = await readUploadForm(request);
@@ -71,6 +71,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ momen
       viewer.uuid,
       {
         text: form.get('text'),
+        quoteId: form.has('quoteId') ? form.get('quoteId') : undefined,
+        voiceLast: form.has('voiceLast') ? form.get('voiceLast') === '1' : undefined,
         blocks,
         keepMediaIds,
         removeVoice: form.get('removeVoice') === '1',
@@ -92,7 +94,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ mome
     const viewer = await getViewer(request);
     const moment = momentRepository.getMoment(momentId);
     if (!moment) throw Object.assign(new Error('这条星语不存在或已被删除'), { code: 'MOMENT_NOT_FOUND' });
-    const isOwner = Boolean(viewer.uuid && viewer.uuid === moment.ownerUuid);
+    const isOwner = Boolean(!moment.systemAuthor && viewer.uuid && viewer.uuid === moment.ownerUuid);
     assertAdminMutationRequest(request, viewer, isOwner);
     await momentRepository.deleteMoment(momentId, viewer.uuid, { isAdmin: viewer.isAdmin });
     return new Response(null, { status: 204 });

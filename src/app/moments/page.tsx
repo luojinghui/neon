@@ -23,6 +23,7 @@ export default function MomentsPage() {
   const items = data?.items || [];
   const hasMore = data?.hasMore || false;
   const loading = refreshing || (!data && !error);
+  const [quote,setQuote]=useState<import("./types").Moment|null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const scrollRef = useRef<HTMLElement>(null);
   const restoredScroll = useRef(false);
@@ -154,7 +155,7 @@ export default function MomentsPage() {
             ) : (
               <MomentFeed>
                 {items.map((moment) => (
-                  <MomentCard
+                  <MomentCard onQuote={source=>{setQuote(source);setComposerOpen(true)}}
                     key={moment.id}
                     moment={moment}
                     onDeleted={() => { void refreshMomentFeed(false, true); }}
@@ -181,7 +182,7 @@ export default function MomentsPage() {
         </div>
       </main>
 
-      <MomentComposer appearance="journal" open={composerOpen} onClose={() => setComposerOpen(false)} onPublished={() => {
+      <MomentComposer appearance="journal" open={composerOpen} initialQuote={quote} onClose={() => {setComposerOpen(false);setQuote(null)}} onPublished={() => {
         clearMomentListPlace();
         restoredScroll.current = true;
         scrollRef.current?.scrollTo({ top: 0 });

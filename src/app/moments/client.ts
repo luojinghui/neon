@@ -21,8 +21,9 @@ async function identityHeaders(adminRequest = false): Promise<Record<string, str
   };
 }
 
-export async function getMoments(options: { page?: number; pageSize?: number; ownerUserId?: string } = {}): Promise<MomentListResponse> {
+export async function getMoments(options: { page?: number; pageSize?: number; search?: string; ownerUserId?: string } = {}): Promise<MomentListResponse> {
   const query = new URLSearchParams({ page: String(options.page || 1), pageSize: String(options.pageSize || 20) });
+  if (options.search) query.set('search', options.search);
   if (options.ownerUserId) query.set('ownerUserId', options.ownerUserId);
   return parseJson<MomentListResponse>(
     await fetch(`/api/moments?${query.toString()}`, {
@@ -56,6 +57,8 @@ export async function createMoment(input: CreateMomentInput): Promise<Moment> {
   const headers = await identityHeaders();
   const form = new FormData();
   form.set('text', input.text);
+  if (input.quoteId !== undefined) form.set('quoteId', input.quoteId);
+  if (input.voiceLast !== undefined) form.set('voiceLast', input.voiceLast ? '1' : '0');
   if (input.blocks && input.blocks.length > 0) form.set('blocks', JSON.stringify(input.blocks));
   for (const file of input.inlineImages || []) form.append('inlineImages', file, file.name);
   for (const file of input.media) form.append('media', file, file.name);
@@ -111,6 +114,8 @@ export async function updateMoment(moment: Pick<Moment, 'id' | 'isOwner'>, input
   const headers = await identityHeaders(!moment.isOwner);
   const form = new FormData();
   form.set('text', input.text);
+  if (input.quoteId !== undefined) form.set('quoteId', input.quoteId);
+  if (input.voiceLast !== undefined) form.set('voiceLast', input.voiceLast ? '1' : '0');
   form.set('blocks', JSON.stringify(input.blocks || []));
   form.set('keepMediaIds', JSON.stringify(input.keepMediaIds));
   form.set('removeVoice', input.removeVoice ? '1' : '0');

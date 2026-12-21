@@ -1,4 +1,5 @@
 export type ParsedPasteSegment =
+  | { type: 'video-file'; file: File; alt: string }
   | { type: 'text'; text: string }
   | { type: 'image-file'; file: File; alt: string }
   | { type: 'image-url'; url: string; alt: string };

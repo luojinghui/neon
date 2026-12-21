@@ -1,35 +1,36 @@
 'use client';
+import { MomentTail } from './MomentTail';
+import { QuoteAction } from './MomentQuote';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useConfirm } from '@/components/ui/confirm';
 import { Icon } from '@/components/ui/icon';
-import { DeleteOutlined, EnvironmentOutlined, LoadingOutlined, MoreOutlined } from '@ant-design/icons';
+import { DeleteOutlined, LoadingOutlined, MoreOutlined } from '@ant-design/icons';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createProfileHref } from '@/app/profile/navigation';
 import { deleteMoment } from '../client';
-import { formatMomentTime, splitMomentParagraphs, splitTrailingImages } from '../format';
+import { formatMomentTime } from '../format';
 import { readExpandedMomentIds, rememberMomentListScroll, setMomentExpanded } from '../listScroll';
 import type { Moment } from '../types';
 import { MomentAvatar } from './MomentAvatar';
 import { MomentActions, type MomentReactionPatch } from './MomentActions';
 import { useMomentCollapse } from './MomentFeed';
 import { MomentBody } from './MomentBody';
-import { MomentMediaView } from './MomentMedia';
-import { MomentVoicePlayer } from './MomentVoice';
 import { MomentAttachments } from './MomentAttachments';
 import { MomentComposer } from './MomentComposer';
 
 type Props = {
   moment: Moment;
+  onQuote?: (moment: Moment)=>void;
   onDeleted: (id: string) => void;
   onUpdated?: (moment: Moment) => void;
 };
 
-export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
+export function MomentCard({ moment, onDeleted, onUpdated, onQuote }: Props) {
   const modal = useConfirm();
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -48,9 +49,8 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   const textId = useId();
   const expandRef = useRef<HTMLButtonElement>(null);
   const activeMoment = localMoment.id === moment.id && Date.parse(localMoment.updatedAt) >= Date.parse(moment.updatedAt) ? localMoment : moment;
-  const { interleavedBlocks, trailingImages, hasInterleavedImages } = splitTrailingImages(activeMoment.blocks);
-  const displayMedia = trailingImages.length > 0 ? [...trailingImages, ...activeMoment.media] : activeMoment.media;
-  const hasBodyContent = interleavedBlocks.length > 0 || (activeMoment.text ? splitMomentParagraphs(activeMoment.text).length > 0 : false);
+  const hasBodyContent = Boolean(activeMoment?.text || activeMoment?.blocks?.length || activeMoment?.media.length);
+  const hasInterleavedImages = Boolean(activeMoment.media.length || activeMoment.blocks?.some(b=>b.type==="image"));
   const currentMoment: Moment = { ...activeMoment, ...liveState };
   const canEdit = activeMoment.canEdit ?? activeMoment.canDelete;
 
@@ -185,7 +185,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
   ];
 
   return (
-    <Card padding="none" bodyWrap={false} id={`moment-${activeMoment.id}`} className={`moment-card${displayMedia.length > 0 ? ' has-media' : ''}`}>
+    <Card padding="none" bodyWrap={false} id={`moment-${activeMoment.id}`} className={`moment-card${hasInterleavedImages ? ' has-media' : ''}`}>
       <header className="moment-card-head">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <MomentAvatar author={activeMoment.author} size={30} />
@@ -198,7 +198,6 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
                 <time dateTime={activeMoment.createdAt}>{formatMomentTime(activeMoment.createdAt)}</time>
               </Link>
               {activeMoment.isEdited ? <span>已编辑</span> : null}
-              {activeMoment.location ? <span className="moment-card-place" title={activeMoment.location.label}><EnvironmentOutlined />{activeMoment.location.label}</span> : null}
             </div>
           </div>
         </div>
@@ -223,7 +222,7 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
         {hasBodyContent && (
           <div className="moment-post-copy">
             <div ref={textRef} id={textId} className={`moment-card-text${!expanded ? ' is-collapsed' : ''}${hasInterleavedImages ? ' has-inline-images' : ''}${showMore ? ' has-overflow' : ''}`}>
-              <MomentBody text={activeMoment.text} blocks={interleavedBlocks} />
+              <MomentBody moment={activeMoment}/>
             </div>
             {showMore && (
               <Button ref={expandRef} variant="ghost" size="sm" aria-expanded={false} aria-controls={textId} onClick={expand}>
@@ -232,11 +231,10 @@ export function MomentCard({ moment, onDeleted, onUpdated }: Props) {
             )}
           </div>
         )}
-        <MomentMediaView media={displayMedia} />
         <MomentAttachments attachments={activeMoment.attachments} />
-        {activeMoment.voice && <div className="moment-card-voice"><MomentVoicePlayer voice={activeMoment.voice} /></div>}
+        <MomentTail moment={activeMoment}/>
 
-        <MomentActions key={activeMoment.id} moment={currentMoment} appearance="journal" onChange={applyReactionPatch} share={{ copied, onShare: () => void share() }} />
+        <MomentActions quoteAction={onQuote && <QuoteAction onClick={()=>onQuote(currentMoment)}/>} key={activeMoment.id} moment={currentMoment} appearance="journal" onChange={applyReactionPatch} share={{ copied, onShare: () => void share() }} />
         {previewComments.length > 0 && (
           <div className="moment-card-comments" aria-label="最新评论">
             {previewComments.map((comment) => (
