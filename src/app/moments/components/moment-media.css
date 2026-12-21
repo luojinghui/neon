@@ -35,6 +35,7 @@
 }
 
 .moment-media-image {
+  -webkit-touch-callout: default;
   display: block;
   width: 100%;
   height: 100%;

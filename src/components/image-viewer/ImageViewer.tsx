@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { AppstoreOutlined, CloseOutlined, LeftOutlined, LoadingOutlined, PictureOutlined, ReloadOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CloseOutlined, DownloadOutlined, LeftOutlined, LoadingOutlined, PictureOutlined, ReloadOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { constrainTransform, INITIAL_TRANSFORM, pinchTransform, swipeDirection, type ImageTransform, type Point } from './image-viewer-gestures';
@@ -156,6 +156,18 @@ function ImageStage({ images, currentIndex, onSelect, onClose, variant }: Props)
     return { x: point.x - rect.left - rect.width / 2, y: point.y - rect.top - rect.height / 2 };
   };
 
+  const saveImage = () => {
+    const src = imageRef.current?.currentSrc;
+    if (!src || status !== 'ready') return;
+    const link = document.createElement('a');
+    link.href = src;
+    link.download = images[currentIndex].name || '';
+    // Browsers may open cross-origin photos instead of downloading them.
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
+  };
+
   const zoomAt = (point?: Point) => {
     if (status !== 'ready') return;
     const zoom = transformRef.current;
@@ -178,7 +190,8 @@ function ImageStage({ images, currentIndex, onSelect, onClose, variant }: Props)
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (isSticker || settling || (event.pointerType === 'mouse' && event.button !== 0) || (event.target as Element).closest('button')) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // Touch already captures on the image. Keep it as the native long-press target.
+    if (event.pointerType !== 'touch') event.currentTarget.setPointerCapture(event.pointerId);
     pointerType.current = event.pointerType;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     setDragging(true);
@@ -262,7 +275,7 @@ function ImageStage({ images, currentIndex, onSelect, onClose, variant }: Props)
       <div
         ref={stageRef}
         className={`image-viewer-stage${dragging ? ' is-dragging' : ''}${transform.scale > 1 ? ' is-zoomed' : ''}`}
-        aria-label={isSticker ? '表情预览' : '图片区域，左右滑动切换，下滑关闭，双击、滚轮或双指缩放'}
+        aria-label={isSticker ? '表情预览' : '图片区域，长按保存，左右滑动切换，下滑关闭，双击、滚轮或双指缩放'}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(event) => endPointer(event)}
@@ -296,10 +309,11 @@ function ImageStage({ images, currentIndex, onSelect, onClose, variant }: Props)
         {status === 'loading' && <div className="image-viewer-status" role="status" aria-label="正在加载图片"><LoadingOutlined spin /></div>}
         {status === 'error' && <div className="image-viewer-status" role="alert"><PictureOutlined /><span>图片暂时无法加载</span><Button variant="ghost" type="button" onClick={() => { setImageStatus(currentKey, 'loading'); setAttempts((previous) => ({ ...previous, [currentKey]: attempt + 1 })); }}><ReloadOutlined />重新加载</Button></div>}
       </div>
-      {!isSticker && <div className="image-viewer-zoom" role="group" aria-label="图片缩放">
+      {!isSticker && <div className="image-viewer-zoom" role="group" aria-label="图片操作">
         <Button variant="ghost" size="sm" type="button" iconOnly aria-label="缩小图片" disabled={transform.scale <= 1 || status !== 'ready'} onClick={() => updateTransform({ ...transformRef.current, scale: transformRef.current.scale - 0.5 })}><ZoomOutOutlined /></Button>
         <Button variant="ghost" size="sm" type="button" className="image-viewer-scale" aria-label="恢复适合屏幕" disabled={status !== 'ready'} onClick={() => updateTransform(INITIAL_TRANSFORM)}>{Math.round(transform.scale * 100)}%</Button>
         <Button variant="ghost" size="sm" type="button" iconOnly aria-label="放大图片" disabled={transform.scale >= 4 || status !== 'ready'} onClick={() => updateTransform({ ...transformRef.current, scale: transformRef.current.scale + 0.5 })}><ZoomInOutlined /></Button>
+        <Button variant="ghost" size="sm" icon={<DownloadOutlined />} aria-label="保存图片" disabled={status !== 'ready'} onClick={saveImage}>保存</Button>
       </div>}
     </div>
   );
@@ -369,7 +383,12 @@ export function ImageViewer({ images, currentIndex, onSelect, onClose, title = '
         const bounds = event.currentTarget.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
       }
-    }} onKeyDown={(event) => event.stopPropagation()}>
+    }} onKeyDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        // Portal events bubble to hosts such as chat, which suppress context menus.
+        if (!isSticker && event.target instanceof HTMLImageElement) event.stopPropagation();
+      }}
+    >
       <header className="image-viewer-header">
         <div ref={titleRef} tabIndex={-1} className="image-viewer-title"><span id={headingId}>{title}</span>{!isSticker && <span className="image-viewer-counter" aria-live="polite" aria-atomic="true"><b>{currentIndex + 1}</b><span>/</span>{images.length}</span>}</div>
         <Button variant="ghost" type="button" iconOnly className="image-viewer-close" aria-label={isSticker ? '关闭表情预览' : '关闭图片预览'} title="关闭 (Esc)" onClick={onClose}><CloseOutlined /></Button>

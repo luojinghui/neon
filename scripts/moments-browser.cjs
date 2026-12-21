@@ -9,6 +9,43 @@ const items = [longText, longText, '短文'].map((text, index) => ({
   media: [], attachments: [], comments: [], commentCount: 0, likeCount: 0
 }));
 
+items[2].media = [192, 512].map(size => ({
+  id: String(size), type: 'image', url: '/icons/soul-' + size + '.png', name: 'photo-' + size + '.png'
+}));
+
+async function checkPhotoSave(page, post, mobile) {
+  const thumbnail = post.locator('.star-photo img').first();
+  await thumbnail.click();
+  const viewer = page.getByRole('dialog', { name: '星河影像' });
+  const photo = viewer.locator('.image-viewer-slide:not([aria-hidden]) img');
+  const save = viewer.getByRole('button', { name: '保存图片' });
+  await photo.waitFor();
+  assert.ok(await photo.evaluate(img => img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))));
+  if (mobile) {
+    // A touch should stay captured by the photo, not its gesture container.
+    const session = await page.context().newCDPSession(page);
+    const bounds = await photo.boundingBox();
+    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await photo.evaluate(img => img.addEventListener('pointerdown', event => {
+      img.dataset.pointerId = String(event.pointerId);
+    }, { once: true }));
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    assert.ok(await photo.evaluate(img => img.hasPointerCapture(Number(img.dataset.pointerId))));
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 130, y }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+  } else {
+    await page.keyboard.press('ArrowRight');
+  }
+  await viewer.locator('.image-viewer-slide:not([aria-hidden]) img[alt="photo-512.png"]').waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), mobile ? save.tap() : save.press('Enter')]);
+  assert.equal(download.suggestedFilename(), 'photo-512.png');
+  assert.equal(new URL(download.url()).pathname, '/icons/soul-512.png');
+  assert.equal(await download.failure(), null);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'hidden' });
+}
+
 async function checkActions(post) {
   const icons = post.locator('.moment-actions .moment-action > [data-ui-icon] svg');
   await icons.first().waitFor({ state: 'attached' });
@@ -131,7 +168,8 @@ async function check(browser, viewport, colorScheme) {
   await collapse.waitFor();
   await collapse.click();
   await more.waitFor();
-  await short.locator('.moment-card-text').click();
+  await checkPhotoSave(page, short, viewport.width < 768);
+  await short.locator('.moment-card-text p').click();
   await page.waitForURL(origin + '/moments/' + items[2].id);
   assert.deepEqual(errors, []);
   await page.close();

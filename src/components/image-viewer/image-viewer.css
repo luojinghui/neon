@@ -17,6 +17,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Restore the system image menu without enabling selection on viewer controls. */
+.image-viewer:not(.is-sticker) img,
+.image-preview-trigger img {
+  -webkit-touch-callout: default;
+}
+
 .image-preview-trigger[data-ui-button] { display: block; max-width: 100%; min-height: 0; padding: 0; text-align: inherit; }
 
 .image-viewer.is-sticker { inset: 0; width: min(360px, calc(100vw - 32px)); height: min(400px, calc(100dvh - 48px)); margin: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius-xl); background: hsl(var(--surface)); color: hsl(var(--foreground)); color-scheme: normal; box-shadow: var(--shadow-xl); }

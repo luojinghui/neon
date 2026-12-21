@@ -41,6 +41,7 @@
 .moment-strip-slide:last-child { scroll-snap-align: end; }
 .moment-strip-slide:focus-visible { outline: 2px solid hsl(var(--ring) / 0.6); outline-offset: -2px; }
 .moment-strip-slide > img {
+  -webkit-touch-callout: default;
   display: block;
   width: 100%;
   height: 100%;

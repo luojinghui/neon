@@ -13,6 +13,7 @@
 .star-photo { display: flex; max-width: 100%; border-radius: var(--radius-lg); overflow: hidden; }
 .star-photo:focus-within { box-shadow: inset 0 0 0 2px hsl(var(--ring)); }
 .star-photo > button { width: 100%; }
+.star-photo img { -webkit-touch-callout: default; }
 .star-photo img, .star-strip .moment-canvas-image-frame > img {
   display: block; width: auto; height: auto; max-width: min(12rem, 60vw); max-height: 10.5rem; object-fit: contain;
 }
