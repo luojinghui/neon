@@ -407,7 +407,8 @@ function pulseTrack() {
     await topBar(q).waitFor({ state: 'hidden' });
     await q.waitForTimeout(2100);
     const sounds = await q.evaluate(() => window.playedEffects);
-    assert.ok(sounds.includes(3), 'filtered air noise played on launch');
+    // The rendered ascent is just longer than the 0.9 s flight.
+    assert.ok(sounds.some((seconds) => seconds > 1 && seconds < 1.3), 'synthesized ascent played on launch');
     assert.ok(
       sounds.some((seconds) => seconds > 2 && seconds < 3),
       'field recording decoded and played'
