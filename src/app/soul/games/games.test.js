@@ -4,18 +4,47 @@ const meow = require('./meow/logic');
 const blocks = require('./blocks/logic');
 
 test('meow puzzles are deterministic, grow in size and always have exactly one solution', () => {
-  for (let level = 1; level <= 40; level += 1) {
+  for (let level = 1; level <= 180; level += 1) {
     const puzzle = meow.createPuzzle(level);
     assert.equal(puzzle.size, meow.sizeForLevel(level));
     assert.equal(meow.countSolutions(puzzle.regions, 3), 1, `level ${level}`);
-    assert.deepEqual(new Set(puzzle.regions.flat()).size, puzzle.size);
+    assert.equal(new Set(puzzle.regions.flat().filter((id) => id >= 0)).size, puzzle.size);
+    assert.equal(puzzle.solution.every((col, row) => puzzle.regions[row][col] >= 0), true);
     const cats = new Set(puzzle.solution.map((col, row) => meow.key(row, col)));
     assert.equal(meow.isSolved(puzzle, cats), true);
   }
   assert.deepEqual(meow.createPuzzle(9), meow.createPuzzle(9));
   assert.equal(meow.sizeForLevel(1), 5);
   assert.equal(meow.sizeForLevel(16), 9);
-  assert.equal(meow.sizeForLevel(100), 9);
+  assert.equal(meow.sizeForLevel(120), 10);
+  assert.equal(meow.sizeForLevel(500), 10);
+});
+
+test('meow keeps the first 24 boards stable so stored best times stay comparable', () => {
+  const digest = require('node:crypto').createHash('sha1');
+  for (let level = 1; level <= 24; level += 1) {
+    const { regions, solution, sleepers } = meow.createPuzzle(level);
+    digest.update(JSON.stringify([regions, solution]));
+    assert.deepEqual(sleepers, []);
+  }
+  assert.equal(digest.digest('hex'), '48db81dbe92a84b991a58a68806eda496df29689');
+});
+
+test('meow chapters add water and sleeping cats and unlock by chapter', () => {
+  const water = (level) => meow.createPuzzle(level).regions.flat().filter((id) => id < 0).length;
+  assert.equal(water(25), 3);
+  assert.equal(water(36), 7);
+  const sleepy = meow.createPuzzle(37);
+  assert.equal(sleepy.sleepers.length, 1);
+  assert.equal(sleepy.sleepers.every((cell) => sleepy.solution[Math.floor(cell / 64)] === cell % 64), true);
+  assert.deepEqual(meow.getChapter(meow.chapterOf(13)), { index: 1, name: '屋檐', first: 13, last: 24 });
+  assert.equal(meow.chapterCount(1), 10);
+  assert.equal(meow.chapterCount(121), 11);
+  assert.equal(meow.getChapter(10).name, '漫游 1');
+  assert.equal(meow.starsFor(1), 0);
+  assert.equal(meow.starsFor(1, 30), 3);
+  assert.equal(meow.starsFor(1, 60), 2);
+  assert.equal(meow.starsFor(1, 600), 1);
 });
 
 test('meow flags touching or duplicated cats and hints fix mistakes before revealing cats', () => {

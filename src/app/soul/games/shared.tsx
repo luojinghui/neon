@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
+import { Popover } from '@/components/ui/popover';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { readGameValue, syncProgress, writeGameValue } from '@/app/games/progress';
 import type { GameId } from '@/app/games/catalog';
@@ -69,7 +70,7 @@ export function useStoredState<T>(key: string, initial: T) {
     latest.current = resolved;
     writeGameValue(key, JSON.stringify(resolved));
     setValue(resolved);
-    if (key !== 'soul-game-arena-prefs') void syncProgress();
+    if (!key.endsWith('-prefs')) void syncProgress();
   }, [key]);
   return [value, update] as const;
 }
@@ -81,15 +82,18 @@ export function Stat({ label, value, highlight = false }: { label: string; value
   </div>;
 }
 
-export function RulesPanel({ open, rules }: { open: boolean; rules: string[] }) {
-  if (!open) return null;
+export function RulesPanel({ rules }: { rules: string[] }) {
   return <ol className={styles.rules} aria-label="玩法">
     {rules.map((rule, index) => <li key={rule}><span aria-hidden="true">{index + 1}</span>{rule}</li>)}
   </ol>;
 }
 
-export function RulesToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return <Button size="sm" variant="ghost" aria-pressed={open} aria-label="玩法说明" icon={<Icon name="info-circle" />} onClick={onToggle}>玩法</Button>;
+/** 玩法以气泡展开，不占布局，棋盘不会被顶开。 */
+export function RulesButton({ rules, children, onOpenChange }: { rules?: string[]; children?: ReactNode; onOpenChange?: (open: boolean) => void }) {
+  return <Popover trigger="click" placement="bottomRight" width={300} fitViewport boundaryPadding={12} onOpenChange={onOpenChange}
+    content={children ?? <RulesPanel rules={rules ?? []} />}>
+    <Button size="sm" variant="ghost" aria-label="玩法说明" icon={<Icon name="info-circle" />}>玩法</Button>
+  </Popover>;
 }
 
 /** 把成绩以小卡片发到当前星球。 */

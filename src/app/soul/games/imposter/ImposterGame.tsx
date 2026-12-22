@@ -11,7 +11,7 @@ import { soulChat } from '../../core';
 import type { ChatMessage, GameActionInput, ImposterCard, ImposterGame, ImposterMode, ImposterPlayer } from '../../core/types';
 import { useSoulStore } from '../../store';
 import { getAvatarUrl } from '../../[roomId]/components/types';
-import { RulesPanel, RulesToggle } from '../shared';
+import { RulesButton, RulesPanel } from '../shared';
 import shared from '../games.module.css';
 import styles from './imposter.module.css';
 
@@ -70,7 +70,7 @@ export function ImposterSetupModal({ onClose, onCreated }: { onClose: () => void
   };
   return <Modal className="soul-game-modal" title="🕵️ 卧底词" open onCancel={onClose} footer={null} centered destroyOnHidden width={420} draggable={false}>
     <div className={shared.stage}>
-      <RulesPanel open rules={RULES} />
+      <RulesPanel rules={RULES} />
       <fieldset className="min-w-0 space-y-2">
         <legend className="mb-2 text-body font-medium">模式</legend>
         <Radio.Group<ImposterMode> appearance="card" aria-label="卧底模式" value={mode} onChange={(event) => setMode(event.target.value)} options={[
@@ -199,7 +199,6 @@ export function ImposterPanel({ messageId, onClose }: { messageId: string; onClo
   const [clue, setClue] = useState('');
   const [guess, setGuess] = useState('');
   const [target, setTarget] = useState('');
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [againPending, setAgainPending] = useState(false);
   const [nextId, setNextId] = useState('');
   const cluesRef = useRef<HTMLDivElement>(null);
@@ -237,9 +236,8 @@ export function ImposterPanel({ messageId, onClose }: { messageId: string; onClo
       {game.status === 'lobby' && <>
         <div className={shared.bar}>
           <span className="text-caption text-foreground-secondary">{MODE_LABEL[game.mode]} · {MODE_HINT[game.mode]}</span>
-          <RulesToggle open={rulesOpen} onToggle={() => setRulesOpen((value) => !value)} />
+          <RulesButton rules={RULES} />
         </div>
-        <RulesPanel open={rulesOpen} rules={RULES} />
         {isHost && <div className={styles.modes} role="group" aria-label="切换模式">
           {(['blank', 'similar'] as const).map((mode) => <Button key={mode} size="sm" variant="ghost" aria-pressed={game.mode === mode} disabled={disabled} onClick={() => { if (game.mode !== mode) void run({ action: 'mode', mode }); }}>{MODE_LABEL[mode]}</Button>)}
         </div>}

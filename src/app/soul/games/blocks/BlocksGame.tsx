@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { createPortal } from 'react-dom';
 import { ShareResultButton } from '@/app/games/components/ShareResultButton';
 import type { EmbeddedGameProps } from '@/app/games/types';
-import { RulesPanel, RulesToggle, Stat, useStoredState } from '../shared';
+import { RulesButton, Stat, useStoredState } from '../shared';
 import shared from '../games.module.css';
 import { REFRESH_EVERY, SIZE, canPlace, createGame, createRandom, fitsAnywhere, place, previewClear, refreshPieces, shapeSize, type BlockPiece, type BlocksState } from './logic';
 import styles from './blocks.module.css';
@@ -56,7 +56,6 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
   const [clearing, setClearing] = useState<Record<number, number>>({});
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [newBest, setNewBest] = useState(false);
   const boardRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -189,11 +188,10 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
         <Stat label="最佳" value={Math.max(record.best, game.score)} />
       </div>
       <div className="flex items-center gap-1">
-        <RulesToggle open={rulesOpen} onToggle={() => setRulesOpen((open) => !open)} />
+        <RulesButton rules={RULES} />
         <Button size="sm" variant="ghost" iconOnly aria-label="重新开始" icon={<Icon name="reload" />} onClick={restart} />
       </div>
     </div>
-    <RulesPanel open={rulesOpen} rules={RULES} />
 
     <div className={styles.frame} data-board-frame>
       <div ref={boardRef} className={styles.board} role="grid" aria-label="8×8 棋盘" onPointerLeave={() => setHover(null)}>
