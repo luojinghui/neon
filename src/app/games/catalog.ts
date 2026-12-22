@@ -1,3 +1,5 @@
+import { readGameValue, readProgress } from './progress';
+
 export type GameId = 'pool' | 'meow' | 'blocks' | 'stick' | 'orbit' | 'arena';
 export type GameTone = 'success' | 'warning' | 'info' | 'primary' | 'accent';
 export type GameLayout = 'compact' | 'wide';
@@ -95,6 +97,8 @@ export interface LocalGameSummary {
   stickBest?: number;
   orbitBest?: number;
   arenaBest?: number;
+  arenaWave?: number;
+  orbitTier?: number;
 }
 
 const POOL_MODE_LABELS: Record<string, string> = {
@@ -104,64 +108,27 @@ const POOL_MODE_LABELS: Record<string, string> = {
 };
 
 export function readLocalGameSummary(): LocalGameSummary {
-  const summary: LocalGameSummary = {};
-  try {
-    const mode = localStorage.getItem('neon:pool-mode') || '';
-    if (POOL_MODE_LABELS[mode]) summary.poolMode = POOL_MODE_LABELS[mode];
-  } catch { /* ignore */ }
-  try {
-    const raw = localStorage.getItem('soul-game-meow');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { unlocked?: unknown; best?: Record<string, unknown> };
-      if (typeof parsed.unlocked === 'number' && parsed.unlocked > 1) {
-        summary.meowUnlocked = parsed.unlocked;
-      }
-      if (parsed.best && typeof parsed.best === 'object') {
-        const cleared = Object.keys(parsed.best).length;
-        if (cleared > 0) summary.meowCleared = cleared;
-      }
-    }
-  } catch { /* ignore */ }
-  try {
-    const raw = localStorage.getItem('soul-game-blocks');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { best?: unknown };
-      if (typeof parsed.best === 'number' && parsed.best > 0) {
-        summary.blocksBest = parsed.best;
-      }
-    }
-  } catch { /* ignore */ }
-  try {
-    const best = parseInt(localStorage.getItem('neon:stick-best') || '', 10);
-    if (Number.isFinite(best) && best > 0) {
-      summary.stickBest = best;
-    }
-  } catch { /* ignore */ }
-  try {
-    const raw = localStorage.getItem('soul-game-orbit');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { best?: unknown };
-      if (typeof parsed.best === 'number' && parsed.best > 0) {
-        summary.orbitBest = parsed.best;
-      }
-    }
-  } catch { /* ignore */ }
-  try {
-    const raw = localStorage.getItem('soul-game-arena');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { best?: unknown };
-      if (typeof parsed.best === 'number' && parsed.best > 0) {
-        summary.arenaBest = parsed.best;
-      }
-    }
-  } catch { /* ignore */ }
-  return summary;
+  const mode = readGameValue('neon:pool-mode') || '';
+  const { meow, blocks, stick, orbit, arena } = readProgress();
+  return {
+    poolMode: POOL_MODE_LABELS[mode],
+    meowUnlocked: meow.unlocked > 1 ? meow.unlocked : undefined,
+    meowCleared: Object.keys(meow.best).length || undefined,
+    blocksBest: blocks.best || undefined,
+    stickBest: stick.best || undefined,
+    orbitBest: orbit.best || undefined,
+    arenaBest: arena.best || undefined,
+    arenaWave: arena.bestWave > 1 ? arena.bestWave : undefined,
+    orbitTier: orbit.tier > 1 ? orbit.tier : undefined
+  };
 }
 
 export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
+  if (id === 'arena' && summary.arenaWave) return `第 ${summary.arenaWave} 波`;
+  if (id === 'orbit' && summary.orbitTier) return `等级 ${summary.orbitTier}`;
   if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
   if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作肉鸽';
   return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';

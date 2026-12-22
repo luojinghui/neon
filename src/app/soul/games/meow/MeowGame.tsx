@@ -3,7 +3,6 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { submitGameScore } from '@/app/games/client';
 import { ShareResultButton } from '@/app/games/components/ShareResultButton';
 import type { EmbeddedGameProps } from '@/app/games/types';
 import { RulesPanel, RulesToggle, Stat, formatTime, useStoredState } from '../shared';
@@ -26,8 +25,8 @@ export function CatFace({ className }: { className?: string }) {
 }
 
 export function MeowGame({ paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
-  const [progress, setProgress] = useStoredState('soul-game-meow', { level: 1, unlocked: 1, best: {} as Record<string, number> });
-  const level = progress.level;
+  const [progress, setProgress] = useStoredState('soul-game-meow', { unlocked: 1, best: {} as Record<string, number> });
+  const [level, setLevel] = useState(progress.unlocked);
   const puzzle = useMemo(() => createPuzzle(level), [level]);
   const [board, setBoard] = useState<Board>({});
   const [history, setHistory] = useState<Board[]>([]);
@@ -78,7 +77,6 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
         const best = current.best[level];
         return { ...current, unlocked: Math.max(current.unlocked, level + 1), best: { ...current.best, [level]: best ? Math.min(best, seconds) : seconds } };
       });
-      void submitGameScore('meow', { level, seconds });
     }
   };
 
@@ -150,7 +148,7 @@ export function MeowGame({ paused = false, onShareScore, onStatusChange }: Embed
     }
   };
 
-  const goto = (target: number) => setProgress((current) => ({ ...current, level: Math.max(1, Math.min(current.unlocked, target)) }));
+  const goto = (target: number) => setLevel(Math.max(1, Math.min(progress.unlocked, target)));
 
   const best = progress.best[level];
   const size = puzzle.size;

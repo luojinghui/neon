@@ -1,10 +1,11 @@
 'use client';
 
+import { readGameValue, writeGameValue } from '@/app/games/progress';
+
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { submitGameScore } from '@/app/games/client';
 import { ShareResultButton } from '@/app/games/components/ShareResultButton';
 import type { EmbeddedGameProps } from '@/app/games/types';
 import { RulesPanel, RulesToggle, Stat, useStoredState } from '../shared';
@@ -29,7 +30,7 @@ interface Feedback { id: number; text: string; combo: number; perfect: boolean }
 
 function restore(): BlocksState {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = readGameValue(SAVE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
       if (Array.isArray(saved.board) && saved.board.length === SIZE && Array.isArray(saved.pieces) && !saved.over) {
@@ -68,8 +69,8 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
   useEffect(() => {
     if (!game) return;
     try {
-      if (game.over) localStorage.removeItem(SAVE_KEY);
-      else localStorage.setItem(SAVE_KEY, JSON.stringify({ board: game.board, pieces: game.pieces, score: game.score, combo: game.combo, moves: game.moves, refreshes: game.refreshes }));
+      if (game.over) writeGameValue(SAVE_KEY, null);
+      else writeGameValue(SAVE_KEY, JSON.stringify({ board: game.board, pieces: game.pieces, score: game.score, combo: game.combo, moves: game.moves, refreshes: game.refreshes }));
     } catch { /* 本机存储不可用 */ }
   }, [game]);
 
@@ -119,7 +120,6 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
       const best = result.state.score > record.best;
       setNewBest(best);
       setRecord((current) => ({ best: Math.max(current.best, result.state.score), games: current.games + 1 }));
-      if (result.state.score > 0) void submitGameScore('blocks', { score: result.state.score });
     }
     return true;
   };
@@ -164,7 +164,6 @@ export function BlocksGame({ onShareScore, onStatusChange }: EmbeddedGameProps =
       const best = next.score > record.best;
       setNewBest(best);
       setRecord((current) => ({ best: Math.max(current.best, next.score), games: current.games + 1 }));
-      if (next.score > 0) void submitGameScore('blocks', { score: next.score });
     }
   };
 

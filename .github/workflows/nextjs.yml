@@ -235,6 +235,7 @@ jobs:
           . "${env_file}"
           set +a
           export SOUL_CHAT_DATA_FILE="${SOUL_CHAT_DATA_FILE:-${app_root}/shared/soul-data/soul-chat.json}"
+          export GAME_SCORES_DATA_FILE="${GAME_SCORES_DATA_FILE:-${app_root}/shared/user-data/game-scores.json}"
           export USER_PROFILE_DATA_FILE="${USER_PROFILE_DATA_FILE:-${app_root}/shared/user-data/user-profiles.json}"
           export DOODLE_REVIEW_DATA_FILE="${DOODLE_REVIEW_DATA_FILE:-${app_root}/shared/doodle-data/doodle-reviews.json}"
           export DOODLE_REVIEW_UPLOAD_DIRECTORY="${DOODLE_REVIEW_UPLOAD_DIRECTORY:-${app_root}/shared/doodle-review-images}"
@@ -286,6 +287,11 @@ jobs:
             stop_release || return 1
             # start_release runs in an if condition, so errexit alone cannot protect these steps.
             migrate_doodle_storage "${migration_source}" || return 1
+            if [[ -n "${migration_source}" && -f "${migration_source}/data/game-scores.json" && ! -e "${GAME_SCORES_DATA_FILE}" ]]; then
+              mkdir -p "$(dirname "${GAME_SCORES_DATA_FILE}")" || return 1
+              cp "${migration_source}/data/game-scores.json" "${GAME_SCORES_DATA_FILE}.migrating" || return 1
+              mv "${GAME_SCORES_DATA_FILE}.migrating" "${GAME_SCORES_DATA_FILE}" || return 1
+            fi
             node "${release_dir}/scripts/migrate-default-names.cjs" --apply || return 1
             node "${release_dir}/scripts/migrate-default-ids.cjs" --apply || return 1
             pm2 start "${target_dir}/ecosystem.config.cjs" --update-env

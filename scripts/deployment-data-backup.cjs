@@ -238,6 +238,7 @@ function sharedResources(appRoot, env = process.env) {
   const shared = path.join(appRoot, 'shared');
   return [
     ['SOUL_CHAT_DATA_FILE', 'soul-data/soul-chat.json'],
+    ['GAME_SCORES_DATA_FILE', 'user-data/game-scores.json'],
     ['USER_PROFILE_DATA_FILE', 'user-data/user-profiles.json'],
     ['WEB_PUSH_DATA_FILE', 'user-data/web-push.json'],
     ['DOODLE_REVIEW_DATA_FILE', 'doodle-data/doodle-reviews.json'],

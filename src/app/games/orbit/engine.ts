@@ -282,8 +282,13 @@ export class OrbitEngine {
     this.lanePulses = [0, 0, 0];
   }
 
-  start() {
+  private tierOffset = 0;
+
+  start(tier = 1) {
     this.seedIdleDecor();
+    this.tier = tier;
+    // Continue at the saved difficulty without crediting unearned leaderboard points.
+    this.tierOffset = (tier - 1) * 320;
     this.phase = 'playing';
     this.elapsed = 0;
     this.lastSwitchTime = -10;
@@ -435,7 +440,7 @@ export class OrbitEngine {
   }
 
   getAngularSpeed(): number {
-    const progress = Math.min(1, this.score / 1850);
+    const progress = Math.min(1, (this.score + this.tierOffset) / 1850);
     const eased = 1 - Math.pow(1 - progress, 1.7);
     const base = BASE_SPEED + (MAX_SPEED - BASE_SPEED) * eased;
     return this.dashTimer > 0 ? base * DASH_SPEED_MULT : base;
@@ -557,7 +562,7 @@ export class OrbitEngine {
     this.score += points;
     if (pop) this.scorePop = 1;
 
-    const nextTier = Math.min(5, 1 + Math.floor(this.score / 320));
+    const nextTier = Math.min(5, 1 + Math.floor((this.score + this.tierOffset) / 320));
     if (nextTier > this.tier) {
       this.tier = nextTier;
       this.ringPulse = 1;

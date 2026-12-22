@@ -109,3 +109,70 @@ test('roomRepository allows sharing all 5 arcade game cards to planets and direc
   assert.equal(poolMsg.game.outcome, 'win');
   assert.equal(poolMsg.game.scoreText, '黑八进袋');
 });
+
+test('progress survives restarts, stale clients and display ID changes without leaking into other profiles', async t => {
+  const dataFile = path.join(makeTempDir(t), 'scores.json');
+  const repo = new GameScoreRepository({ dataFile });
+  assert.throws(() => repo.syncProgress(null, {}), { code: 'USER_INVALID' });
+  repo.syncProgress(alice, {
+    meow: { best: { 1: 22, 2: 43 } },
+    arena: { bestWave: 3, upgrades: ['multishot', 'damage-up'], best: 1200 },
+    orbit: { tier: 4, best: 400 },
+    stick: { coins: 8, best: 12 },
+    pool: { aiWins: 5 }
+  });
+  repo.syncProgress(bob, { meow: { best: { 2: 30 } } });
+  await repo.writeQueue;
+  const reloaded = new GameScoreRepository({ dataFile });
+  const renamed = { ...alice, userId: 'AliceNew' };
+  const { progress, ranks } = reloaded.syncProgress(renamed, {
+    meow: { unlocked: 2, best: { 1: 15, 2: 50 } }, arena: { bestWave: 2 }, orbit: { tier: 2 }
+  });
+  assert.deepEqual(progress.meow, { unlocked: 3, best: { 1: 15, 2: 43 } });
+  assert.equal(progress.arena.bestWave, 3);
+  assert.deepEqual(progress.arena.upgrades, ['multishot', 'damage-up']);
+  assert.equal(progress.orbit.tier, 4);
+  assert.equal(progress.pool.aiWins, 5);
+  assert.equal(progress.stick.coins, 8);
+  assert.equal(ranks.meow, 2);
+  assert.equal(reloaded.getLeaderboard('meow', { publicKey: alice.publicKey }).me.rank, 2);
+  assert.equal(reloaded.getLeaderboard('meow').totalPlayers, 2);
+  assert.equal(reloaded.syncProgress({ ...carol, userId: alice.userId }, {}).progress.meow.unlocked, 1);
+  assert.equal(reloaded.syncProgress(bob, {}).progress.pool.aiWins, 0);
+  await reloaded.writeQueue;
+});
+
+test('old leaderboard restores the next puzzle and orbit tier even without a local save', async t => {
+  const dataFile = path.join(makeTempDir(t), 'scores.json');
+  fs.writeFileSync(dataFile, JSON.stringify({ version: 1, games: {
+    meow: [{ ...alice, level: 6, seconds: 20 }], orbit: [{ ...alice, score: 650 }]
+  } }));
+  const repo = new GameScoreRepository({ dataFile });
+  const { progress } = repo.syncProgress(alice, {
+    meow: { unlocked: -1, best: { 8: -2, 99999: 12 } },
+    arena: { bestWave: 2, upgrades: ['unknown'] }, orbit: { tier: 9999 }
+  });
+  assert.deepEqual(progress.meow, { unlocked: 7, best: { 6: 20 } });
+  assert.deepEqual(progress.arena.upgrades, []);
+  assert.equal(progress.orbit.tier, 3);
+  await repo.writeQueue;
+});
+
+test('resumed games restore difficulty and equipment with no free points', () => {
+  const { ArenaEngine } = require('../../app/games/arena/engine.ts');
+  const { OrbitEngine } = require('../../app/games/orbit/engine.ts');
+  const arena = new ArenaEngine();
+  arena.start(4, ['repair', 'multishot', 'equip-beam']);
+  assert.equal(arena.wave, 4);
+  assert.equal(arena.waveQuota, 24);
+  assert.equal(arena.player.multishot, 2);
+  assert.equal(arena.items[1].id, 'beam');
+  assert.equal(arena.score, 0);
+  const orbit = new OrbitEngine();
+  orbit.start();
+  const initialSpeed = orbit.getAngularSpeed();
+  orbit.start(3);
+  assert.ok(orbit.getAngularSpeed() > initialSpeed);
+  assert.equal(orbit.tier, 3);
+  assert.equal(orbit.score, 0);
+});

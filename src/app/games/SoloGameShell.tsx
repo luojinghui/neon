@@ -1,5 +1,7 @@
 'use client';
 
+import { GameSession } from './GameSession';
+
 import { cloneElement, isValidElement, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
@@ -61,7 +63,7 @@ export function SoloGameShell({
                   : styles.soloCard
           }
         >
-          {gameId && isValidElement<EmbeddedGameProps>(children) ? cloneElement(children, { paused: boardOpen }) : children}
+          <GameSession>{gameId && isValidElement<EmbeddedGameProps>(children) ? cloneElement(children, { paused: boardOpen }) : children}</GameSession>
         </div>
       </main>
       {gameId ? (

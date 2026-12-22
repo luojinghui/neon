@@ -112,6 +112,8 @@ test('backup destination symlinks and release traversal fail closed', async (t) 
 
 test('deployment migrates legacy doodle storage and starts the app without creating server backups', async (t) => {
   const { root, release } = await fixture(t);
+  const gameFile = path.join(root, 'shared/user-data/game-scores.json');
+  await write(release, 'data/game-scores.json', '{"version":1}');
   await write(release, '.data/doodle-reviews.json', '{"reviews":[{"id":"historical"}]}');
   await fs.mkdir(path.join(root, 'shared/doodle-data'));
   const workflow = await fs.readFile(path.join(projectRoot, '.github/workflows/nextjs.yml'), 'utf8');
@@ -133,10 +135,11 @@ test('deployment migrates legacy doodle storage and starts the app without creat
     profiles: [{ uuid: 'abcd1234-122b-4a8b-8a4b-0d2b0f4f3552', userId: 'SoulABCD1234', name: '星球旅人 1234' }]
   }));
   const result = spawnSync('bash', ['-c', script], {
-    env: { ...process.env, app_root: root, release_dir: projectRoot, USER_PROFILE_DATA_FILE: profileFile, target: release, release_id: releaseId, trace }, encoding: 'utf8',
+    env: { ...process.env, app_root: root, release_dir: projectRoot, USER_PROFILE_DATA_FILE: profileFile, GAME_SCORES_DATA_FILE: gameFile, target: release, release_id: releaseId, trace }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await fs.readFile(trace, 'utf8'), 'stopped\nstarted\n');
+  assert.equal(await fs.readFile(gameFile, 'utf8'), '{"version":1}');
   assert.match(JSON.parse(await fs.readFile(profileFile, 'utf8')).profiles[0].name, /^[一-龥]{1,5}$/);
   assert.match(JSON.parse(await fs.readFile(profileFile, 'utf8')).profiles[0].userId, /^[a-z]{4}[0-9]{4}$/);
   await assert.rejects(fs.stat(path.join(root, 'backups')), { code: 'ENOENT' });

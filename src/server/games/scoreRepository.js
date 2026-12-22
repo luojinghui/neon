@@ -2,7 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const { runFileExclusive, writeFileAtomic } = require('../storage/filePersistence');
 
-const SCORE_DATA_VERSION = 1;
+const { mergeProgress } = require('../../lib/gameProgress');
+const SCORE_DATA_VERSION = 2;
+const emptyProgress = mergeProgress();
+
+function playerKey(user) {
+  return user.publicKey || 'id:' + user.userId;
+}
 const RANKED_GAMES = ['meow', 'blocks', 'stick', 'orbit', 'arena'];
 const DEFAULT_DATA_FILE = path.join(process.cwd(), 'data', 'game-scores.json');
 
@@ -60,6 +66,7 @@ class GameScoreRepository {
     this.resolveProfile = resolveProfile || null;
     /** @type {Map<string, Map<string, any>>} */
     this.scores = new Map();
+    this.progress = new Map();
     this.loaded = false;
     this.writeQueue = Promise.resolve();
     this.loadSync();
@@ -67,17 +74,22 @@ class GameScoreRepository {
 
   loadSync() {
     this.scores.clear();
+    this.progress.clear();
     for (const id of RANKED_GAMES) this.scores.set(id, new Map());
     try {
       if (fs.existsSync(this.dataFile)) {
         const raw = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
+        for (const [key, data] of Object.entries(raw?.progress || {})) {
+          this.progress.set(key, mergeProgress(data));
+        }
         const games = raw?.games && typeof raw.games === 'object' ? raw.games : {};
         for (const id of RANKED_GAMES) {
           const list = Array.isArray(games[id]) ? games[id] : [];
           const bucket = this.scores.get(id);
           for (const item of list) {
             if (!item || typeof item.userId !== 'string' || !item.userId) continue;
-            bucket.set(item.userId, item);
+            const key = playerKey(item);
+            if (!bucket.has(key) || compareScore(id, item, bucket.get(key)) > 0) bucket.set(key, item);
           }
         }
       }
@@ -92,11 +104,49 @@ class GameScoreRepository {
     for (const id of RANKED_GAMES) {
       games[id] = [...(this.scores.get(id)?.values() || [])];
     }
-    const payload = JSON.stringify({ version: SCORE_DATA_VERSION, games }, null, 2);
+    const payload = JSON.stringify({ version: SCORE_DATA_VERSION, games, progress: Object.fromEntries(this.progress) }, null, 2);
     this.writeQueue = this.writeQueue
       .then(() => runFileExclusive(this.dataFile, () => writeFileAtomic(this.dataFile, payload)))
-      .catch((error) => console.error('Game scores data could not be saved:', error.message));
+      .then(() => { this.saveFailed = false; })
+      .catch(error => {
+        this.saveFailed = true;
+        console.error('Game scores data could not be saved:', error.message);
+      });
     return this.writeQueue;
+  }
+
+  syncProgress(user, input) {
+    if (!user?.publicKey) throw new GameScoreError('用户身份无效', 'USER_INVALID', 401);
+    const key = playerKey(user);
+    const previous = this.progress.get(key) || emptyProgress;
+    const records = {};
+    for (const game of RANKED_GAMES) {
+      const entry = this.scores.get(game).get(key);
+      if (entry) records[game] = game === 'meow'
+        ? { best: { [entry.level]: entry.seconds } }
+        : { best: entry.score };
+    }
+    const progress = mergeProgress(mergeProgress(previous, records), input);
+    let changed = JSON.stringify(previous) !== JSON.stringify(progress);
+    if (changed) this.progress.set(key, progress);
+    // Recover scores missed while offline, without changing timestamps for ties.
+    const level = Math.max(0, ...Object.keys(progress.meow.best).map(Number));
+    const ranks = {};
+    for (const game of RANKED_GAMES) {
+      const entry = this.scores.get(game).get(key);
+      const score = game === 'meow'
+        ? level && { level, seconds: progress.meow.best[level] }
+        : progress[game].best && { score: progress[game].best };
+      if (score && (!entry || compareScore(game, score, entry) > 0)) {
+        this.storeScore(user, game, score);
+        changed = true;
+      }
+      if (!entry && !score) continue;
+      const index = this.getSorted(game).findIndex(item => playerKey(item) === key);
+      if (index >= 0) ranks[game] = index + 1;
+    }
+    if (changed || this.saveFailed) this.persist();
+    return { progress, ranks };
   }
 
   getSorted(gameId) {
@@ -111,7 +161,7 @@ class GameScoreRepository {
     const liveProfile = this.resolveProfile?.({ userId: entry.userId, publicKey: entry.publicKey });
     const base = {
       rank,
-      userId: entry.userId,
+      userId: liveProfile?.userId || entry.userId,
       publicKey: liveProfile?.publicKey || entry.publicKey || '',
       name: liveProfile?.name || entry.name || '星友',
       avatarUrl: liveProfile?.avatarUrl ?? entry.avatarUrl ?? '',
@@ -128,8 +178,24 @@ class GameScoreRepository {
       throw new GameScoreError('用户身份无效', 'USER_INVALID', 401);
     }
     const normalized = normalizeScoreEntry(gameId, input);
+    const { stored, isNewBest, changed } = this.storeScore(user, gameId, normalized);
+    if (changed || this.saveFailed) this.persist();
+    const sorted = this.getSorted(gameId);
+    const index = sorted.findIndex((item) => playerKey(item) === playerKey(user));
+    const rank = index >= 0 ? index + 1 : sorted.length;
+
+    return {
+      gameId,
+      best: this.presentEntry(stored, rank),
+      rank,
+      totalPlayers: sorted.length,
+      isNewBest
+    };
+  }
+
+  storeScore(user, gameId, normalized) {
     const bucket = this.scores.get(gameId);
-    const existing = bucket.get(user.userId);
+    const existing = bucket.get(playerKey(user));
     const now = Date.now();
     let isNewBest = false;
     let stored = existing;
@@ -143,9 +209,8 @@ class GameScoreRepository {
         ...normalized,
         updatedAt: now
       };
-      bucket.set(user.userId, stored);
+      bucket.set(playerKey(user), stored);
       isNewBest = true;
-      this.persist();
     } else if (
       existing.name !== user.name ||
       existing.avatarUrl !== (user.avatarUrl || '')
@@ -155,30 +220,19 @@ class GameScoreRepository {
         name: user.name || existing.name,
         avatarUrl: user.avatarUrl ?? existing.avatarUrl ?? ''
       };
-      bucket.set(user.userId, stored);
-      this.persist();
+      bucket.set(playerKey(user), stored);
     }
 
-    const sorted = this.getSorted(gameId);
-    const index = sorted.findIndex((item) => item.userId === user.userId);
-    const rank = index >= 0 ? index + 1 : sorted.length;
-
-    return {
-      gameId,
-      best: this.presentEntry(stored, rank),
-      rank,
-      totalPlayers: sorted.length,
-      isNewBest
-    };
+    return { stored, isNewBest, changed: stored !== existing };
   }
 
-  getLeaderboard(gameId, { userId = '', limit = 20 } = {}) {
+  getLeaderboard(gameId, { userId = '', publicKey = '', limit = 20 } = {}) {
     const safeLimit = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 20));
     const sorted = this.getSorted(gameId);
     const entries = sorted.slice(0, safeLimit).map((entry, idx) => this.presentEntry(entry, idx + 1));
     let me = null;
-    if (userId) {
-      const myIndex = sorted.findIndex((item) => item.userId === userId);
+    if (userId || publicKey) {
+      const myIndex = sorted.findIndex(item => publicKey ? item.publicKey === publicKey : item.userId === userId);
       if (myIndex >= 0) {
         me = this.presentEntry(sorted[myIndex], myIndex + 1);
       }

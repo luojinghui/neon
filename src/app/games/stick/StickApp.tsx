@@ -1,5 +1,7 @@
 'use client';
 
+import { GameSession } from '../GameSession';
+
 import dynamic from 'next/dynamic';
 import type { EmbeddedGameProps } from '../types';
 import styles from './stick.module.css';
@@ -14,5 +16,5 @@ const StickGame = dynamic(() => import('./StickGame').then(module => module.Stic
 });
 
 export function StickApp(props: EmbeddedGameProps) {
-  return <StickGame {...props} />;
+  return <GameSession><StickGame {...props} /></GameSession>;
 }

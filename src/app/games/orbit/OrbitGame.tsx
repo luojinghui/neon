@@ -3,7 +3,6 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useStoredState } from '@/app/soul/games/shared';
-import { submitGameScore } from '../client';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
 import {
@@ -26,6 +25,7 @@ interface OrbitRecord {
   best2?: number;
   games: number;
   bestShatters: number;
+  tier: number;
 }
 
 function vibrate(ms: number) {
@@ -41,6 +41,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
     best: 0,
     best2: 0,
     games: 0,
+    tier: 1,
     bestShatters: 0
   });
   const [soundOn, setSoundOn] = useState(true);
@@ -141,7 +142,8 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
       onNearMiss: () => {
         audio.playNearMiss();
       },
-      onPhaseUp: () => {
+      onPhaseUp: tier => {
+        setRecord(current => ({ ...current, tier }));
         audio.playPhaseUp();
       },
       onGameOver: (finalScore, shatters) => {
@@ -159,9 +161,6 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
           games: prev.games + 1,
           bestShatters: Math.max(prev.bestShatters, shatters)
         });
-        if (finalScore > 0) {
-          void submitGameScore('orbit', { score: finalScore });
-        }
         syncSnapshot();
       }
     });
@@ -255,7 +254,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
 
   const handleStart = useCallback(() => {
     setNewBest(false);
-    engineRef.current?.start();
+    engineRef.current?.start(recordRef.current.tier);
     (document.activeElement as HTMLElement | null)?.blur();
     syncSnapshot();
   }, [syncSnapshot]);
@@ -456,7 +455,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
                 icon={<Icon name="caret-right-filled" />}
                 onClick={handleStart}
               >
-                开始
+                {record.tier > 1 ? `继续等级 ${record.tier}` : '开始'}
               </Button>
               <div className={styles.visualHints} aria-hidden="true">
                 <span className={styles.hintChip}>
@@ -521,7 +520,7 @@ export function OrbitGame({ paused = false, onShareScore, onStatusChange, mode }
                   icon={<Icon name="reload" />}
                   onClick={handleRestart}
                 >
-                  再来
+                  {record.tier > 1 ? `重试等级 ${record.tier}` : '再来'}
                 </Button>
                 <ShareResultButton
                   payload={{ kind: 'score', game: 'orbit', score: snap.score }}

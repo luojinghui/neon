@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { getGameMeta, type GameId } from '../catalog';
 import { GameCover } from '../GameCovers';
+import { GameSession } from '../GameSession';
 import { GameStageRenderer } from '../GameStageRenderer';
 import { isRankedGame } from '../client';
 import type { GameScorePayload } from '../types';
@@ -138,7 +139,7 @@ export function GameMiniWindow({
 
           <div className={styles.body} data-padded={!showBoard && paddedBody ? 'true' : undefined}>
             <div className={styles.gameLayer} data-hidden={showBoard ? 'true' : undefined}>
-              <GameStageRenderer
+              <GameSession key={gameId}><GameStageRenderer
                 gameId={gameId}
                 mode="embedded"
                 paused={minimized || showBoard || Boolean(sharePayload)}
@@ -151,7 +152,7 @@ export function GameMiniWindow({
                   }
                 }}
                 onStatusChange={onStatusChange}
-              />
+              /></GameSession>
             </div>
 
             {ranked && showBoard ? (

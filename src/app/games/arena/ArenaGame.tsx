@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Tag } from '@/components/ui/display';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { useStoredState } from '@/app/soul/games/shared';
-import { submitGameScore } from '../client';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
 import {
@@ -36,6 +35,7 @@ const JOYSTICK_RADIUS = 48;
 interface ArenaRecord {
   best: number;
   bestWave: number;
+  upgrades: string[];
   games: number;
 }
 
@@ -83,6 +83,7 @@ export function ArenaGame({
   const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, {
     best: 0,
     bestWave: 1,
+    upgrades: [],
     games: 0
   });
   const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true, autoFire: true });
@@ -202,7 +203,8 @@ export function ArenaGame({
         vibrate(32);
         syncSnapshot();
       },
-      onWaveClear: () => {
+      onWaveClear: wave => {
+        setRecord(current => ({ ...current, bestWave: Math.max(current.bestWave, wave + 1) }));
         audio.playWaveClear();
         vibrate(20);
         syncSnapshot();
@@ -214,13 +216,11 @@ export function ArenaGame({
         const isNew = finalScore > prev.best;
         setNewBest(isNew);
         setRecord({
+          ...prev,
           best: Math.max(prev.best, finalScore),
           bestWave: Math.max(prev.bestWave, finalWave),
           games: prev.games + 1
         });
-        if (finalScore > 0) {
-          void submitGameScore('arena', { score: finalScore });
-        }
         syncSnapshot();
       }
     });
@@ -264,7 +264,8 @@ export function ArenaGame({
     joystickRef.current.pointerId = null;
     joystickRef.current.moveX = 0;
     joystickRef.current.moveY = 0;
-    engine.start();
+    const { bestWave, upgrades } = recordRef.current;
+    engine.start(bestWave, upgrades);
     (document.activeElement as HTMLElement | null)?.blur();
     syncSnapshot();
   }, [syncSnapshot]);
@@ -284,10 +285,14 @@ export function ArenaGame({
     (id: string) => {
       const engine = engineRef.current;
       if (!engine) return;
+      const wave = engine.wave;
       engine.selectUpgrade(id);
+      if (engine.wave > wave) {
+        setRecord(current => ({ ...current, upgrades: [...current.upgrades, id] }));
+      }
       syncSnapshot();
     },
-    [syncSnapshot]
+    [syncSnapshot, setRecord]
   );
 
   // Keyboard bindings (desktop)
@@ -613,7 +618,7 @@ export function ArenaGame({
 
           <div className={styles.statPill}>
             <span className={styles.statLabel}>波次</span>
-            <span className={styles.statValue}>{snap.wave}</span>
+            <span className={styles.statValue}>{snap.phase === 'idle' ? record.bestWave : snap.wave}</span>
           </div>
 
           <div className={styles.statPill}>
@@ -716,7 +721,7 @@ export function ArenaGame({
               <p className={styles.overlayDesc}>{isMobileLayout ? '拖动战场移动，自动瞄准并射击。右下角冲刺、释放技能。' : 'WASD 移动，鼠标瞄准，空格冲刺，Q / E（或右键 / 中键）释放道具，P 暂停。'}</p>
               {isMobileLayout ? null : <p className={styles.overlayHint}>按 Enter 开始</p>}
               <Button variant="primary" size="lg" onClick={handleStart}>
-                开始行动
+                {record.bestWave > 1 ? `继续第 ${record.bestWave} 波` : '开始行动'}
               </Button>
             </div>
           </div>
@@ -797,7 +802,7 @@ export function ArenaGame({
               </div>
               <div className={styles.actionsRow}>
                 <Button variant="primary" onClick={handleStart}>
-                  再来一局
+                  {record.bestWave > 1 ? `重试第 ${record.bestWave} 波` : '再来一局'}
                 </Button>
                 <ShareResultButton
                   payload={{ kind: 'score', game: 'arena', score: snap.score }}

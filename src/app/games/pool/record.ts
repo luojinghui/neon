@@ -1,5 +1,4 @@
-/** 本地生涯战绩：人机胜负、双人局数与最长连杆，仅存于浏览器。 */
-
+import { readGameValue, writeGameValue, syncProgress } from '@/app/games/progress';
 export interface PoolRecord {
   aiWins: number;
   aiLosses: number;
@@ -18,7 +17,7 @@ function count(value: unknown) {
 
 export function loadRecord(): PoolRecord {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<PoolRecord>;
+    const raw = JSON.parse(readGameValue(KEY) || '{}') as Partial<PoolRecord>;
     return {
       aiWins: count(raw.aiWins),
       aiLosses: count(raw.aiLosses),
@@ -34,7 +33,8 @@ export function loadRecord(): PoolRecord {
 export function updateRecord(patch: (record: PoolRecord) => PoolRecord): PoolRecord {
   const next = patch(loadRecord());
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    writeGameValue(KEY, JSON.stringify(next));
+    void syncProgress();
   } catch {
     // 忽略隐私模式写入失败
   }

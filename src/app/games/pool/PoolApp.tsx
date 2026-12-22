@@ -1,5 +1,7 @@
 'use client';
 
+import { GameSession } from '../GameSession';
+
 import dynamic from 'next/dynamic';
 import type { EmbeddedGameProps } from '../types';
 import styles from './pool.module.css';
@@ -14,5 +16,5 @@ const PoolGame = dynamic(() => import('./PoolGame').then(module => module.PoolGa
 });
 
 export function PoolApp(props: EmbeddedGameProps) {
-  return <PoolGame {...props} />;
+  return <GameSession><PoolGame {...props} /></GameSession>;
 }

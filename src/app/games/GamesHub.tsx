@@ -12,16 +12,22 @@ import {
   readLocalGameSummary,
   type LocalGameSummary
 } from './catalog';
+import { syncProgress, type Ranks } from './progress';
 import { GameCover } from './GameCovers';
 import { readHubPosition, rememberHubPosition } from './hubPosition';
 import styles from './games-hub.module.css';
 
 export function GamesHub() {
   const [summary, setSummary] = useState<LocalGameSummary>({});
+  const [ranks, setRanks] = useState<Ranks>({});
   const scroller = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     setSummary(readLocalGameSummary());
+    void syncProgress().then(next => {
+      setRanks(next);
+      setSummary(readLocalGameSummary());
+    });
     const place = readHubPosition();
     const list = scroller.current;
     if (!place || !list) return;
@@ -97,7 +103,7 @@ export function GamesHub() {
                     <h2 id={`title-${game.id}`} className={styles.cardTitle}>{game.title}</h2>
                     <div id={`details-${game.id}`} className={styles.details}>
                       <p className={styles.cardTagline}>{game.tagline}</p>
-                      <span className={styles.cardBadge}>{getGameBadge(game.id, summary)}</span>
+                      <span className={styles.cardBadge}>{getGameBadge(game.id, summary)}{game.id !== 'pool' && ranks[game.id] ? ` · 第 ${ranks[game.id]} 名` : null}</span>
                     </div>
                   </div>
                 </Card>

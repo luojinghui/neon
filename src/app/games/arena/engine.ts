@@ -365,7 +365,7 @@ export class ArenaEngine {
     };
   }
 
-  start() {
+  start(wave = 1, upgrades: string[] = []) {
     this.phase = 'playing';
     this.time = 0;
     this.score = 0;
@@ -396,7 +396,10 @@ export class ArenaEngine {
 
     this.camX = this.player.x;
     this.camY = this.player.y;
-    this.beginWave(1);
+    for (const id of upgrades) {
+      this.availableUpgrades(true).find(option => option.id === id)?.apply(this);
+    }
+    this.beginWave(wave);
   }
 
   togglePause() {
@@ -600,7 +603,7 @@ export class ArenaEngine {
     this.beginWave(this.wave + 1);
   }
 
-  private buildUpgradeChoices(): UpgradeOption[] {
+  private availableUpgrades(restoring = false): UpgradeOption[] {
     const p = this.player;
     const pool: UpgradeOption[] = [
       {
@@ -672,7 +675,7 @@ export class ArenaEngine {
       });
     }
 
-    if (p.hp < p.maxHp) {
+    if (restoring || p.hp < p.maxHp) {
       pool.push({
         id: 'repair',
         title: '纳米修复',
@@ -707,6 +710,11 @@ export class ArenaEngine {
       });
     }
 
+    return pool;
+  }
+
+  private buildUpgradeChoices(): UpgradeOption[] {
+    const pool = this.availableUpgrades();
     // Shuffle and take 3
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));

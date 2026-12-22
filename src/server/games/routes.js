@@ -55,7 +55,19 @@ function createGameRouter({
   getOnlineCount
 }) {
   const router = express.Router();
-  router.use(express.json({ limit: '32kb' }));
+  router.use(express.json({ limit: '192kb' }));
+
+  router.post('/progress', async (req, res) => {
+    try {
+      const user = resolveRequestUser(req);
+      const result = scoreRepository.syncProgress(user, req.body);
+      await scoreRepository.writeQueue;
+      if (scoreRepository.saveFailed) throw new GameScoreError('存档失败，请重试', 'SAVE_FAILED', 503);
+      return res.set('Cache-Control', 'private, no-store').json(result);
+    } catch (error) {
+      return sendError(res, error);
+    }
+  });
 
   router.get('/rooms', async (req, res) => {
     try {
@@ -108,6 +120,7 @@ function createGameRouter({
       const limit = Number.parseInt(String(req.query.limit || '20'), 10);
       const result = scoreRepository.getLeaderboard(req.params.gameId, {
         userId: user?.userId || '',
+        publicKey: user?.publicKey || '',
         limit: Number.isFinite(limit) ? limit : 20
       });
       return res.json(result);

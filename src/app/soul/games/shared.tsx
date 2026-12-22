@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { readGameValue, syncProgress, writeGameValue } from '@/app/games/progress';
 import type { GameId } from '@/app/games/catalog';
 import type { RankedGameId } from '@/app/games/types';
 import { soulChat } from '../core';
@@ -56,26 +57,21 @@ export function formatTime(seconds: number) {
   return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
 }
 
-/** 本机保存的小游戏进度；隐私模式无法写入时退回内存。 */
+// GameSession hydrates this player's cache before mounting the game.
 export function useStoredState<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(initial);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) setValue({ ...initial, ...JSON.parse(raw) } as T);
-    } catch { /* 进度读取失败时从头开始 */ }
-    setReady(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  const [value, setValue] = useState<T>(() => {
+    try { return { ...initial, ...JSON.parse(readGameValue(key) || '{}') }; }
+    catch { return initial; }
+  });
+  const latest = useRef(value);
   const update = useCallback((next: T | ((current: T) => T)) => {
-    setValue((current) => {
-      const resolved = typeof next === 'function' ? (next as (current: T) => T)(current) : next;
-      try { localStorage.setItem(key, JSON.stringify(resolved)); } catch { /* 本机存储不可用 */ }
-      return resolved;
-    });
+    const resolved = typeof next === 'function' ? (next as (current: T) => T)(latest.current) : next;
+    latest.current = resolved;
+    writeGameValue(key, JSON.stringify(resolved));
+    setValue(resolved);
+    if (key !== 'soul-game-arena-prefs') void syncProgress();
   }, [key]);
-  return [value, update, ready] as const;
+  return [value, update] as const;
 }
 
 export function Stat({ label, value, highlight = false }: { label: string; value: ReactNode; highlight?: boolean }) {

@@ -1,5 +1,7 @@
 'use client';
 
+import { readGameValue, writeGameValue, syncProgress } from '@/app/games/progress';
+
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
@@ -7,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
-import { submitGameScore } from '../client';
 import { GameLeaderboardModal } from '../components/GameLeaderboardModal';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
@@ -43,7 +44,7 @@ const STORAGE_KEYS = {
 
 function readInt(key: string, fallback = 0): number {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readGameValue(key);
     const num = raw ? parseInt(raw, 10) : NaN;
     return Number.isFinite(num) && num >= 0 ? num : fallback;
   } catch {
@@ -53,7 +54,7 @@ function readInt(key: string, fallback = 0): number {
 
 function readChoice<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   try {
-    const raw = localStorage.getItem(key) || '';
+    const raw = readGameValue(key) || '';
     return allowed.includes(raw as T) ? (raw as T) : fallback;
   } catch {
     return fallback;
@@ -62,7 +63,7 @@ function readChoice<T extends string>(key: string, fallback: T, allowed: readonl
 
 function saveStorage(key: string, value: string) {
   try {
-    localStorage.setItem(key, value);
+    writeGameValue(key, value);
   } catch {
     // 忽略隐私模式写入失败
   }
@@ -246,9 +247,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
               setIsNewRecord(true);
               saveStorage(STORAGE_KEYS.best, String(ev.score));
             }
-            if (ev.score > 0) {
-              void submitGameScore('stick', { score: ev.score });
-            }
+            void syncProgress();
           }
         }
 

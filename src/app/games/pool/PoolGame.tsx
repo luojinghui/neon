@@ -1,5 +1,7 @@
 'use client';
 
+import { readGameValue, writeGameValue } from '@/app/games/progress';
+
 import { useEffect, useState } from 'react';
 import type { EmbeddedGameProps } from '../types';
 import type { AiDifficulty } from './ai';
@@ -13,7 +15,7 @@ const GUIDES: readonly ('long' | 'short')[] = ['long', 'short'];
 
 function stored<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   try {
-    const value = localStorage.getItem(key) || '';
+    const value = readGameValue(key) || '';
     return allowed.includes(value as T) ? (value as T) : fallback;
   } catch {
     return fallback;
@@ -22,7 +24,7 @@ function stored<T extends string>(key: string, fallback: T, allowed: readonly T[
 
 function remember(key: string, value: string) {
   try {
-    localStorage.setItem(key, value);
+    writeGameValue(key, value);
   } catch {
     // 忽略隐私模式写入失败
   }
