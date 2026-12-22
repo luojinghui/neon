@@ -35,6 +35,8 @@
     "test:fireworks:browser": "node scripts/fireworks-browser.cjs",
     "test:pool": "node --test src/app/games/pool/physics.test.js src/app/games/pool/rules.test.js",
     "test:stick": "node --test src/app/games/stick/engine.test.js",
+    "test:orbit": "node --test src/app/games/orbit/engine.test.js",
+    "test:arena": "node --test src/app/games/arena/engine.test.js",
     "test:games:mobile": "node scripts/mobile-games-browser.cjs",
     "test:ui": "node --test scripts/button.test.cjs scripts/uikit-theme.test.cjs scripts/overlay.test.cjs scripts/tabs.test.cjs",
     "test:ui:browser": "node scripts/appearance-browser.cjs",

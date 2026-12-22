@@ -10,6 +10,8 @@ export class ArenaAudio {
   private enabled = true;
   private lastShootAt = 0;
   private lastHitAt = 0;
+  private lastShardAt = 0;
+  private shardStep = 0;
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
@@ -30,6 +32,59 @@ export class ArenaAudio {
     return this.ctx;
   }
 
+  dispose() {
+    // 浏览器限制同时存在的 AudioContext 数量，反复进出游戏时要释放
+    void this.ctx?.close().catch(() => {});
+    this.ctx = null;
+  }
+
+  /** 一段滑音；新增音效都走这里，不再逐个重复搭节点。 */
+  private sweep(type: OscillatorType, from: number, to: number, seconds: number, volume: number, delay = 0) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    osc.frequency.exponentialRampToValueAtTime(to, start + seconds);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + seconds + 0.02);
+  }
+
+  playShard() {
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.currentTime - this.lastShardAt < 0.05) return;
+    // 连续吸到光屑时音高逐级上行，断开后回到起点
+    this.shardStep = ctx.currentTime - this.lastShardAt < 0.6 ? Math.min(12, this.shardStep + 1) : 0;
+    this.lastShardAt = ctx.currentTime;
+    const pitch = 880 * Math.pow(2, this.shardStep / 12);
+    this.sweep('sine', pitch, pitch * 1.2, 0.07, 0.035);
+  }
+
+  playBlast() {
+    this.sweep('sawtooth', 170, 42, 0.2, 0.13);
+    this.sweep('square', 90, 30, 0.16, 0.05);
+  }
+
+  playOverdrive() {
+    for (let i = 0; i < 4; i++) this.sweep('sawtooth', 330 * Math.pow(1.26, i), 440 * Math.pow(1.26, i), 0.14, 0.07, i * 0.06);
+  }
+
+  playAlarm() {
+    for (let i = 0; i < 3; i++) this.sweep('square', 392, 262, 0.3, 0.055, i * 0.42);
+  }
+
+  playBossDown() {
+    this.sweep('sawtooth', 220, 28, 0.9, 0.16);
+    [523.25, 659.25, 783.99, 1046.5].forEach((pitch, i) => this.sweep('triangle', pitch, pitch * 1.01, 0.3, 0.09, 0.25 + i * 0.09));
+  }
+
   playShoot(heavy = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -45,7 +100,7 @@ export class ArenaAudio {
     osc.frequency.exponentialRampToValueAtTime(160, now + 0.065);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(heavy ? 0.08 : 0.055, now + 0.006);
+    gain.gain.linearRampToValueAtTime(heavy ? 0.05 : 0.026, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
 
     osc.connect(gain);

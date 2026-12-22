@@ -170,9 +170,9 @@ test('resumed games restore difficulty and equipment with no free points', () =>
   assert.equal(arena.score, 0);
   const orbit = new OrbitEngine();
   orbit.start();
-  const initialSpeed = orbit.getAngularSpeed();
+  const initialSpeed = orbit.speed;
   orbit.start(3);
-  assert.ok(orbit.getAngularSpeed() > initialSpeed);
+  assert.ok(orbit.speed > initialSpeed);
   assert.equal(orbit.tier, 3);
   assert.equal(orbit.score, 0);
 });

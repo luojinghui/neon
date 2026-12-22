@@ -1,872 +1,366 @@
 'use client';
 
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { Tag } from '@/components/ui/display';
-import { Icon, type IconName } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { useStoredState } from '@/app/soul/games/shared';
-import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent
-} from 'react';
-import {
-  ArenaEngine,
-  ITEM_CATALOG,
-  type ArenaInput,
-  type ArenaSnapshot,
-  type ItemId
-} from './engine';
-import {
-  renderArenaFrame,
-  resolveArenaPalette,
-  type ArenaPalette,
-  type JoystickVisual
-} from './renderer';
+import { botInput } from './bot';
+import { ArenaEngine, saveCheckpoint, type ArenaSnapshot, type UpgradeId } from './engine';
+import { ArenaHud, SkillRow } from './ArenaHud';
+import { PauseOverlay, ResultOverlay, StartOverlay, UpgradeOverlay, type ArenaRecord, type RunMode } from './ArenaOverlays';
+import { CooldownRing, Glyph } from './glyphs';
+import { ArenaRenderer, type JoystickVisual } from './renderer';
 import { ArenaAudio } from './sound';
 import styles from './arena.module.css';
 
 const STORAGE_KEY = 'soul-game-arena';
-const JOYSTICK_RADIUS = 48;
-
-interface ArenaRecord {
-  best: number;
-  bestWave: number;
-  upgrades: string[];
-  games: number;
-}
-
-function vibrate(ms: number) {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(ms);
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
-function getItemIcon(id: ItemId): IconName {
-  if (id === 'pulse') return 'thunderbolt-filled';
-  if (id === 'slow') return 'clock-circle';
-  if (id === 'beam') return 'rocket';
-  return 'aim';
-}
-
-const INITIAL_SNAPSHOT: ArenaSnapshot = {
-  phase: 'idle',
-  score: 0,
-  wave: 1,
-  waveRemaining: 0,
-  kills: 0,
-  combo: 1,
-  maxCombo: 1,
-  hp: 5,
-  maxHp: 5,
-  dashRatio: 1,
-  items: [
-    { id: 'pulse', ratio: 1, cooldown: 0 },
-    { id: 'slow', ratio: 1, cooldown: 0 }
-  ],
-  upgrades: []
+const JOYSTICK_RADIUS = 52;
+const MOVE_KEYS: Record<string, readonly [number, number]> = {
+  KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]
 };
+/** 弹层刚出现时忽略操作，连按冲刺不会误选强化或立刻重开。 */
+const CHOICE_GUARD = 0.4;
+const RESTART_GUARD = 900;
 
-export function ArenaGame({
-  paused = false,
-  onShareScore,
-  onStatusChange,
-  mode
-}: EmbeddedGameProps = {}) {
-  const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, {
-    best: 0,
-    bestWave: 1,
-    upgrades: [],
-    games: 0
-  });
-  const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true, autoFire: true });
-  const soundOn = prefs.sound;
-  const autoFireDesktop = prefs.autoFire;
-  const [isMobileLayout, setIsMobileLayout] = useState(false);
+const now = () => performance.now();
+
+function startDemo(engine: ArenaEngine) {
+  engine.start(3, ['equip-turret', 'equip-beam']);
+}
+
+export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }: EmbeddedGameProps = {}) {
+  const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, { best: 0, bestWave: 1, upgrades: [], games: 0 });
+  const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true });
+  const [engine] = useState(() => new ArenaEngine());
+  const [demo] = useState(() => new ArenaEngine());
+  const [audio] = useState(() => new ArenaAudio());
+  const [snap, setSnap] = useState<ArenaSnapshot>(() => engine.getSnapshot());
   const [newBest, setNewBest] = useState(false);
-  const [snap, setSnap] = useState<ArenaSnapshot>(INITIAL_SNAPSHOT);
+  const [runMode, setRunMode] = useState<RunMode>('checkpoint');
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const engineRef = useRef<ArenaEngine | null>(null);
-  const audioRef = useRef<ArenaAudio | null>(null);
-  const paletteRef = useRef<ArenaPalette | null>(null);
-  const reducedMotionRef = useRef(false);
-
   const recordRef = useRef(record);
   recordRef.current = record;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const autoFireRef = useRef(autoFireDesktop);
-  autoFireRef.current = autoFireDesktop;
-  const mobileRef = useRef(isMobileLayout);
-  mobileRef.current = isMobileLayout;
+  const embedded = mode === 'embedded';
 
-  // Live input state (keyboard + mouse + virtual joystick)
-  const keysRef = useRef<Set<string>>(new Set());
-  const mouseDownRef = useRef(false);
-  const mouseScreenRef = useRef<{ x: number; y: number } | null>(null);
-  const joystickRef = useRef<{
-    pointerId: number | null;
-    originX: number;
-    originY: number;
-    knobX: number;
-    knobY: number;
-    moveX: number;
-    moveY: number;
-  }>({
-    pointerId: null,
-    originX: 0,
-    originY: 0,
-    knobX: 0,
-    knobY: 0,
-    moveX: 0,
-    moveY: 0
+  const keysRef = useRef(new Set<string>());
+  const stickRef = useRef<JoystickVisual & { pointerId: number; moveX: number; moveY: number }>({
+    active: false, pointerId: -1, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: JOYSTICK_RADIUS, moveX: 0, moveY: 0
   });
+  const resumedAtRef = useRef(0);
+  const endedAtRef = useRef(-RESTART_GUARD);
+  const startBestRef = useRef(0);
 
-  if (!engineRef.current) {
-    engineRef.current = new ArenaEngine();
-  }
-  if (!audioRef.current) {
-    audioRef.current = new ArenaAudio();
-  }
+  const sync = useCallback(() => setSnap(engine.getSnapshot()), [engine]);
 
-  useEffect(() => {
-    audioRef.current?.setEnabled(soundOn);
-  }, [soundOn]);
-
-  // Detect mobile portrait vs desktop landscape
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 640px), (pointer: coarse)');
-    const sync = () => setIsMobileLayout(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+  const releaseInput = useCallback(() => {
+    keysRef.current.clear();
+    Object.assign(stickRef.current, { active: false, pointerId: -1, moveX: 0, moveY: 0 });
   }, []);
 
-  const syncSnapshot = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    setSnap(engine.getSnapshot());
+  const readMove = useCallback(() => {
+    const stick = stickRef.current;
+    let moveX = stick.moveX, moveY = stick.moveY;
+    for (const code of keysRef.current) {
+      moveX += MOVE_KEYS[code][0];
+      moveY += MOVE_KEYS[code][1];
+    }
+    return { moveX, moveY };
   }, []);
 
-  // Wire engine callbacks
-  useEffect(() => {
-    const engine = engineRef.current;
-    const audio = audioRef.current;
-    if (!engine || !audio) return;
+  useEffect(() => { audio.setEnabled(prefs.sound); }, [audio, prefs.sound]);
+  useEffect(() => () => audio.dispose(), [audio]);
 
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const buzz = (ms: number) => { if (!reduced.matches) navigator.vibrate?.(ms); };
     engine.setCallbacks({
-      onShoot: (heavy) => audio.playShoot(heavy),
+      onShoot: () => audio.playShoot(),
       onHit: () => audio.playHit(),
-      onKill: (combo) => {
-        audio.playKill(combo);
-        vibrate(8);
+      onKill: combo => audio.playKill(combo),
+      onDash: () => { audio.playDash(); buzz(10); },
+      onDashHit: () => { audio.playBlast(); buzz(18); },
+      onPulse: reflected => audio.playPulse(reflected),
+      onSlowField: () => audio.playSlowField(),
+      onBeam: () => audio.playBeam(),
+      onTurret: () => audio.playTurret(),
+      onShard: () => audio.playShard(),
+      onHeal: () => audio.playPickup(),
+      onOverdrive: () => { audio.playOverdrive(); buzz(24); },
+      onBlast: () => audio.playBlast(),
+      onBoss: defeated => {
+        if (defeated) audio.playBossDown();
+        else audio.playAlarm();
+        buzz(defeated ? 60 : 30);
       },
-      onDash: () => {
-        audio.playDash();
-        vibrate(14);
-      },
-      onPulse: (reflected) => {
-        audio.playPulse(reflected);
-        vibrate(reflected > 0 ? 24 : 16);
-      },
-      onSlowField: () => {
-        audio.playSlowField();
-        vibrate(16);
-      },
-      onBeam: () => {
-        audio.playBeam();
-        vibrate(22);
-      },
-      onTurret: () => {
-        audio.playTurret();
-        vibrate(14);
-      },
-      onGraze: () => {
-        audio.playGraze();
-        vibrate(10);
-      },
-      onPickup: () => {
-        audio.playPickup();
-        vibrate(12);
-      },
-      onHurt: () => {
-        audio.playHurt();
-        vibrate(32);
-        syncSnapshot();
-      },
+      onHurt: () => { audio.playHurt(); buzz(36); sync(); },
       onWaveClear: wave => {
-        setRecord(current => ({ ...current, bestWave: Math.max(current.bestWave, wave + 1) }));
+        // 一清场就存，选强化前关掉页面也不会丢进度
+        setRecord(current => ({
+          ...saveCheckpoint(current, wave + 1, engine.upgrades),
+          best: Math.max(current.best, engine.score)
+        }));
         audio.playWaveClear();
-        vibrate(20);
-        syncSnapshot();
+        sync();
       },
-      onGameOver: (finalScore, finalWave) => {
+      onUpgrade: () => { releaseInput(); sync(); },
+      onGameOver: score => {
+        endedAtRef.current = now();
+        releaseInput();
         audio.playGameOver();
-        vibrate(45);
-        const prev = recordRef.current;
-        const isNew = finalScore > prev.best;
-        setNewBest(isNew);
-        setRecord({
-          ...prev,
-          best: Math.max(prev.best, finalScore),
-          bestWave: Math.max(prev.bestWave, finalWave),
-          games: prev.games + 1
-        });
-        syncSnapshot();
+        buzz(60);
+        setNewBest(score > startBestRef.current);
+        setRecord(current => ({ ...current, best: Math.max(current.best, score), games: current.games + 1 }));
+        sync();
       }
     });
-  }, [setRecord, syncSnapshot]);
+  }, [audio, engine, releaseInput, setRecord, sync]);
 
-  // Report live status to Mini-App pill if embedded
   useEffect(() => {
-    if (!onStatusChange) return;
-    if (snap.phase === 'playing' || snap.phase === 'upgrade' || snap.phase === 'paused') {
-      onStatusChange(`第 ${snap.wave} 波 · ${snap.score} 分`);
-    } else if (snap.phase === 'gameover') {
-      onStatusChange(`${snap.score} 分`);
-    } else {
-      onStatusChange('');
-    }
+    if (snap.phase === 'idle') onStatusChange?.('');
+    else onStatusChange?.(snap.phase === 'gameover' ? `${snap.score} 分` : `第 ${snap.wave} 波 · ${snap.score} 分`);
   }, [onStatusChange, snap.phase, snap.score, snap.wave]);
 
-  const computeMoveVector = useCallback(() => {
-    const keys = keysRef.current;
-    let mx = joystickRef.current.pointerId !== null ? joystickRef.current.moveX : 0;
-    let my = joystickRef.current.pointerId !== null ? joystickRef.current.moveY : 0;
-
-    if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-
-    const len = Math.hypot(mx, my);
-    if (len > 1) {
-      mx /= len;
-      my /= len;
-    }
-    return { mx, my };
-  }, []);
-
-  const handleStart = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
+  const start = useCallback((next: RunMode) => {
+    const saved = recordRef.current;
+    // 中途重开也保留已经打出的最高分
+    if (engine.score > saved.best) setRecord(current => ({ ...current, best: Math.max(current.best, engine.score) }));
+    startBestRef.current = Math.max(saved.best, engine.score);
+    releaseInput();
+    setRunMode(next);
     setNewBest(false);
-    keysRef.current.clear();
-    joystickRef.current.pointerId = null;
-    joystickRef.current.moveX = 0;
-    joystickRef.current.moveY = 0;
-    const { bestWave, upgrades } = recordRef.current;
-    engine.start(bestWave, upgrades);
+    if (next === 'fresh') engine.start();
+    else engine.start(saved.bestWave, saved.upgrades);
     (document.activeElement as HTMLElement | null)?.blur();
-    syncSnapshot();
-  }, [syncSnapshot]);
+    sync();
+  }, [engine, releaseInput, setRecord, sync]);
 
-  const handleDash = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const { mx, my } = computeMoveVector();
-    engine.triggerDash(mx, my);
-  }, [computeMoveVector]);
+  const setPause = useCallback((value: boolean) => {
+    if (engine.phase !== (value ? 'playing' : 'paused')) return;
+    releaseInput();
+    engine.togglePause();
+    resumedAtRef.current = now();
+    sync();
+  }, [engine, releaseInput, sync]);
 
-  const handleItem = useCallback((slot: 0 | 1) => {
-    engineRef.current?.triggerItem(slot);
-  }, []);
+  const dash = useCallback(() => {
+    const { moveX, moveY } = readMove();
+    engine.triggerDash(moveX, moveY);
+  }, [engine, readMove]);
 
-  const handleSelectUpgrade = useCallback(
-    (id: string) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-      const wave = engine.wave;
-      engine.selectUpgrade(id);
-      if (engine.wave > wave) {
-        setRecord(current => ({ ...current, upgrades: [...current.upgrades, id] }));
-      }
-      syncSnapshot();
-    },
-    [syncSnapshot, setRecord]
-  );
+  const select = useCallback((id: UpgradeId) => {
+    if (engine.time - engine.choicesAt < CHOICE_GUARD || !engine.selectUpgrade(id)) return;
+    setRecord(current => saveCheckpoint(current, engine.wave, engine.upgrades));
+    resumedAtRef.current = now();
+    (document.activeElement as HTMLElement | null)?.blur();
+    sync();
+  }, [engine, setRecord, sync]);
 
-  // Keyboard bindings (desktop)
+  // 排行榜打开或小窗收起时停在暂停界面，回来由玩家自己继续
+  useEffect(() => { if (paused) setPause(true); }, [paused, setPause]);
+
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+    const pause = () => setPause(true);
+    const onVisibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', pause);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', pause);
+    };
+  }, [setPause]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (pausedRef.current || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // 焦点在弹窗或输入框里时不抢键盘；小窗本身也是 dialog，游戏在里面时照常响应
+      const owner = target?.closest('input, textarea, [contenteditable], [role="dialog"]');
+      if (owner && !rootRef.current?.contains(target) && !owner.contains(rootRef.current)) return;
+      const { code } = event;
+      const confirm = code === 'Space' || code === 'Enter';
+      if (confirm && target?.closest('button, a')) return;
+      if (confirm || code in MOVE_KEYS) event.preventDefault();
+
+      if (engine.phase === 'playing') {
+        if (code in MOVE_KEYS) keysRef.current.add(code);
+        else if ((code === 'Space' || code.startsWith('Shift')) && !event.repeat) dash();
+        else if (code === 'KeyP' || (code === 'Escape' && !embedded)) setPause(true);
+      } else if (event.repeat) {
         return;
-      }
-
-      const engine = engineRef.current;
-      if (!engine) return;
-
-      if (
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
-          e.code
-        )
-      ) {
-        e.preventDefault();
-      }
-
-      if (engine.phase === 'upgrade') {
-        if (e.code === 'Digit1' && engine.upgradeChoices[0]) {
-          handleSelectUpgrade(engine.upgradeChoices[0].id);
-        } else if (e.code === 'Digit2' && engine.upgradeChoices[1]) {
-          handleSelectUpgrade(engine.upgradeChoices[1].id);
-        } else if (e.code === 'Digit3' && engine.upgradeChoices[2]) {
-          handleSelectUpgrade(engine.upgradeChoices[2].id);
-        }
-        return;
-      }
-
-      if ((engine.phase === 'idle' || engine.phase === 'gameover') && (e.code === 'Enter' || e.code === 'Space')) {
-        handleStart();
-        return;
-      }
-
-      if (engine.phase === 'paused' && (e.code === 'Enter' || e.code === 'Space')) {
-        engine.togglePause();
-        syncSnapshot();
-        return;
-      }
-
-      if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (engine.phase === 'playing' || engine.phase === 'paused') {
-          engine.togglePause();
-          syncSnapshot();
-        }
-        return;
-      }
-
-      if (engine.phase !== 'playing') return;
-
-      keysRef.current.add(e.code);
-
-      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        handleDash();
-      } else if (e.code === 'KeyQ' || e.code === 'Digit1') {
-        handleItem(0);
-      } else if (e.code === 'KeyE' || e.code === 'Digit2' || e.code === 'KeyF') {
-        handleItem(1);
+      } else if (engine.phase === 'upgrade') {
+        const option = engine.choices[['1', '2', '3'].findIndex(key => code === `Digit${key}` || code === `Numpad${key}`)];
+        if (option) select(option.id);
+      } else if (engine.phase === 'paused') {
+        if (confirm || code === 'KeyP' || (code === 'Escape' && !embedded)) setPause(false);
+      } else if (confirm && now() - endedAtRef.current > RESTART_GUARD) {
+        start(engine.phase === 'idle' ? 'checkpoint' : runMode);
       }
     };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.code);
-    };
-
-    const onBlur = () => {
-      keysRef.current.clear();
-      mouseDownRef.current = false;
-    };
-
+    const onKeyUp = (event: KeyboardEvent) => { keysRef.current.delete(event.code); };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
     };
-  }, [handleDash, handleItem, handleSelectUpgrade, handleStart, syncSnapshot]);
+  }, [dash, embedded, engine, runMode, select, setPause, start]);
 
-  // 切走标签页或窗口失焦时自动暂停，避免回来时已被围攻
   useEffect(() => {
-    const autoPause = () => {
-      const engine = engineRef.current;
-      if (!engine || engine.phase !== 'playing') return;
-      keysRef.current.clear();
-      mouseDownRef.current = false;
-      joystickRef.current.pointerId = null;
-      joystickRef.current.moveX = 0;
-      joystickRef.current.moveY = 0;
-      engine.togglePause();
-      syncSnapshot();
+    const canvas = canvasRef.current, stage = stageRef.current;
+    const ctx = canvas?.getContext('2d', { alpha: false });
+    if (!canvas || !stage || !ctx) return;
+    const renderer = new ArenaRenderer(ctx);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let dirty = true;
+
+    const resize = () => {
+      const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // 小窗收起时尺寸为 0，保留上一次的画布
+      if (!w || !h) return;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      renderer.resize(w, h, dpr);
+      const { scale } = renderer;
+      for (const item of [engine, demo]) item.setViewport(w / scale, h / scale, { top: 82 / scale, bottom: 112 / scale, side: 56 / scale });
+      dirty = true;
     };
-    const onVisibility = () => { if (document.hidden) autoPause(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('blur', autoPause);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('blur', autoPause);
-    };
-  }, [syncSnapshot]);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(stage);
 
-  // Main animation loop + responsive DPR canvas + live theme observer
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const stage = stageRef.current;
-    const engine = engineRef.current;
-    if (!canvas || !stage || !engine) return;
+    startDemo(demo);
+    demo.reducedFx = reduced.matches;
+    // 先跑几秒，开始界面一出来就是打斗场面；减弱动态效果时停在这一帧
+    for (let i = 0; i < 300; i++) demo.step(1 / 60, botInput(demo));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    reducedMotionRef.current = motionQuery.matches;
-    const onMotionChange = (e: MediaQueryListEvent) => {
-      reducedMotionRef.current = e.matches;
-    };
-    motionQuery.addEventListener('change', onMotionChange);
-
-    let cssW = 640;
-    let cssH = 400;
-    const syncCanvasSize = () => {
-      const rect = stage.getBoundingClientRect();
-      cssW = Math.max(240, Math.round(rect.width));
-      cssH = Math.max(240, Math.round(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      engine.setViewport(cssW, cssH);
-      paletteRef.current = resolveArenaPalette(stage);
-    };
-
-    syncCanvasSize();
-    const resizeObserver = new ResizeObserver(syncCanvasSize);
-    resizeObserver.observe(stage);
-
-    const refreshPalette = () => {
-      paletteRef.current = resolveArenaPalette(stage);
-    };
-    const themeObserver = new MutationObserver(refreshPalette);
-    themeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'data-skin', 'style']
-    });
-
-    let raf = 0;
-    let lastTime = performance.now();
-    let uiSyncAccum = 0;
-
-    const loop = (now: number) => {
-      const rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-
-      if (!pausedRef.current) {
-        const { mx, my } = computeMoveVector();
-        const isMobile = mobileRef.current;
-        const mouseScreen = mouseScreenRef.current;
-
-        let aimWorldX: number | null = null;
-        let aimWorldY: number | null = null;
-        if (!isMobile && mouseScreen) {
-          aimWorldX = mouseScreen.x - cssW / 2 + engine.camX;
-          aimWorldY = mouseScreen.y - cssH / 2 + engine.camY;
-        }
-
-        const input: ArenaInput = {
-          moveX: mx,
-          moveY: my,
-          aimWorldX,
-          aimWorldY,
-          aimDirX: 0,
-          aimDirY: 0,
-          useAutoAim: isMobile || mouseScreen === null,
-          firing: isMobile ? true : autoFireRef.current || mouseDownRef.current
-        };
-
-        engine.step(rawDt, input);
-
-        uiSyncAccum += rawDt;
-        if (uiSyncAccum >= 0.08) {
-          uiSyncAccum = 0;
-          setSnap(engine.getSnapshot());
-        }
-      }
-
-      if (paletteRef.current) {
-        const j = joystickRef.current;
-        const joystickVisual: JoystickVisual = {
-          active: j.pointerId !== null,
-          originX: j.originX,
-          originY: j.originY,
-          knobX: j.knobX,
-          knobY: j.knobY,
-          radius: JOYSTICK_RADIUS
-        };
-
-        renderArenaFrame(ctx, engine, paletteRef.current, cssW, cssH, {
-          reducedMotion: reducedMotionRef.current,
-          reticleScreenX: !mobileRef.current && mouseScreenRef.current ? mouseScreenRef.current.x : null,
-          reticleScreenY: !mobileRef.current && mouseScreenRef.current ? mouseScreenRef.current.y : null,
-          joystick: joystickVisual
-        });
-      }
-
+    let raf = 0, last = now(), sinceSync = 0;
+    const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, Math.max(0, (time - last) / 1000));
+      last = time;
+      if (pausedRef.current && !dirty) return;
+      dirty = false;
+      engine.reducedFx = reduced.matches;
+      if (engine.phase === 'idle') {
+        if (!reduced.matches && !pausedRef.current) {
+          if (demo.phase === 'upgrade') demo.selectUpgrade(demo.choices[0].id);
+          if (demo.phase === 'gameover' || demo.wave > 5) startDemo(demo);
+          const input = botInput(demo);
+          if (input.dash) demo.triggerDash(input.moveX, input.moveY);
+          demo.step(dt, input);
+        }
+        renderer.draw(demo, { reducedMotion: true, joystick: null });
+        return;
+      }
+      if (!pausedRef.current) {
+        // 从暂停或选卡回来时先慢半拍，给手指归位的时间
+        const ease = Math.min(1, 0.25 + Math.max(0, time - resumedAtRef.current) / 700);
+        engine.step(dt * ease, readMove());
+        sinceSync += dt;
+        if (sinceSync >= 0.08 && engine.phase === 'playing') {
+          sinceSync = 0;
+          sync();
+        }
+      }
+      renderer.draw(engine, { reducedMotion: reduced.matches, joystick: stickRef.current });
     };
-
     raf = requestAnimationFrame(loop);
-
     return () => {
       cancelAnimationFrame(raf);
-      resizeObserver.disconnect();
-      themeObserver.disconnect();
-      motionQuery.removeEventListener('change', onMotionChange);
+      observer.disconnect();
     };
-  }, [computeMoveVector]);
+  }, [demo, engine, readMove, sync]);
 
-  // Canvas pointer events: desktop mouse aim/shoot + mobile floating virtual joystick
-  const onCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const engine = engineRef.current;
-    if (!engine || engine.phase !== 'playing') return;
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    if (e.pointerType === 'touch' || isMobileLayout) {
-      if (joystickRef.current.pointerId === null) {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        joystickRef.current = {
-          pointerId: e.pointerId,
-          originX: x,
-          originY: y,
-          knobX: x,
-          knobY: y,
-          moveX: 0,
-          moveY: 0
-        };
-      }
-    } else {
-      mouseScreenRef.current = { x, y };
-      if (e.button === 2) {
-        handleItem(0);
-      } else if (e.button === 1) {
-        e.preventDefault();
-        handleItem(1);
-      } else {
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        mouseDownRef.current = true;
-      }
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (engine.phase !== 'playing' || event.button) return;
+    const stick = stickRef.current;
+    if (stick.active) {
+      // 一指走位时，另一指点战场任意位置也能冲刺
+      dash();
+      return;
     }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    Object.assign(stick, { active: true, pointerId: event.pointerId, originX: x, originY: y, knobX: x, knobY: y, moveX: 0, moveY: 0 });
   };
 
-  const onCanvasPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    if (e.pointerType === 'touch' || isMobileLayout) {
-      const j = joystickRef.current;
-      if (j.pointerId === e.pointerId) {
-        const dx = x - j.originX;
-        const dy = y - j.originY;
-        const d = Math.hypot(dx, dy);
-        const clamped = Math.min(d, JOYSTICK_RADIUS);
-        const angle = Math.atan2(dy, dx);
-        j.knobX = j.originX + Math.cos(angle) * clamped;
-        j.knobY = j.originY + Math.sin(angle) * clamped;
-        const norm = clamped / JOYSTICK_RADIUS;
-        j.moveX = norm > 0.1 ? Math.cos(angle) * norm : 0;
-        j.moveY = norm > 0.1 ? Math.sin(angle) * norm : 0;
-      }
-    } else {
-      mouseScreenRef.current = { x, y };
+  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const stick = stickRef.current;
+    if (!stick.active || stick.pointerId !== event.pointerId) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    stick.knobX = event.clientX - rect.left;
+    stick.knobY = event.clientY - rect.top;
+    let dx = stick.knobX - stick.originX, dy = stick.knobY - stick.originY;
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d;
+    dy /= d;
+    if (d > JOYSTICK_RADIUS) {
+      // 摇杆底座跟着手指走，反向时立刻就有响应
+      stick.originX += dx * (d - JOYSTICK_RADIUS);
+      stick.originY += dy * (d - JOYSTICK_RADIUS);
     }
+    const power = d < 6 ? 0 : Math.min(1, (d / JOYSTICK_RADIUS) * 1.5);
+    stick.moveX = dx * power;
+    stick.moveY = dy * power;
   };
 
-  const onCanvasPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (joystickRef.current.pointerId === e.pointerId) {
-      joystickRef.current.pointerId = null;
-      joystickRef.current.moveX = 0;
-      joystickRef.current.moveY = 0;
-    }
-    if (e.pointerType !== 'touch') {
-      mouseDownRef.current = false;
-    }
+  const onPointerEnd = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const stick = stickRef.current;
+    if (stick.pointerId === event.pointerId) Object.assign(stick, { active: false, pointerId: -1, moveX: 0, moveY: 0 });
   };
 
-  const onCanvasPointerLeave = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) mouseDownRef.current = false;
-  };
+  const { phase } = snap;
+  const inRun = phase === 'playing' || phase === 'paused' || phase === 'upgrade';
 
-  const item0Meta = ITEM_CATALOG[snap.items[0].id];
-  const item1Meta = ITEM_CATALOG[snap.items[1].id];
+  return <div ref={rootRef} className={styles.root} data-layout={embedded ? 'embedded' : 'page'}>
+    {/* 战场固定夜色，局部主题让 HUD 在亮色页面里也保持同一套霓虹配色 */}
+    <div ref={stageRef} className={`${styles.stage} dark`} data-skin="violet">
+      <canvas ref={canvasRef} className={styles.canvas} role="img" aria-label="霓虹特工战场"
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd} onContextMenu={event => event.preventDefault()} />
 
-  return (
-    <div className={styles.root} data-layout={mode === 'embedded' ? 'embedded' : 'page'}>
-      {/* Top HUD */}
-      <div className={styles.hud}>
-        <div className={styles.hudLeft}>
-          <div className={styles.hpBar} aria-label={`生命值 ${snap.hp}/${snap.maxHp}`}>
-            {Array.from({ length: snap.maxHp }, (_, idx) => (
-              <span
-                key={idx}
-                className={idx < snap.hp ? styles.hpHeart : styles.hpHeartEmpty}
-                data-danger={snap.hp === 1 && idx === 0 ? true : undefined}
-              >
-                <Icon name={idx < snap.hp ? 'heart-filled' : 'heart'} size="sm" />
-              </span>
-            ))}
-          </div>
+      {inRun ? <ArenaHud snap={snap} /> : null}
 
-          <div className={styles.statPill}>
-            <span className={styles.statLabel}>波次</span>
-            <span className={styles.statValue}>{snap.phase === 'idle' ? record.bestWave : snap.wave}</span>
-          </div>
-
-          <div className={styles.statPill}>
-            <span className={styles.statLabel}>得分</span>
-            <span className={styles.statValue}>{snap.score}</span>
-          </div>
-
-          {snap.combo > 1 ? (
-            <div className={`${styles.statPill} ${styles.comboPill}`}>
-              <span>×{snap.combo} 连击</span>
-            </div>
-          ) : null}
-        </div>
-
-        <div className={styles.hudRight}>
-          {!isMobileLayout ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-pressed={autoFireDesktop}
-              onClick={() => setPrefs((p) => ({ ...p, autoFire: !p.autoFire }))}
-              title="切换自动连发"
-            >
-              {autoFireDesktop ? '自动射击：开' : '自动射击：关（按住左键）'}
-            </Button>
-          ) : null}
-
-          {snap.phase === 'playing' || snap.phase === 'paused' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              aria-label={snap.phase === 'paused' ? '继续游戏' : '暂停游戏'}
-              onClick={() => {
-                engineRef.current?.togglePause();
-                syncSnapshot();
-              }}
-            >
-              <Icon name={snap.phase === 'paused' ? 'caret-right-filled' : 'pause'} />
-            </Button>
-          ) : null}
-
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            aria-label={soundOn ? '关闭音效' : '开启音效'}
-            onClick={() => setPrefs((p) => ({ ...p, sound: !p.sound }))}
-          >
-            <Icon name={soundOn ? 'audio' : 'audio-muted'} />
+      {phase === 'playing' ? <div className={styles.controls}>
+        <SkillRow items={snap.items} />
+        <div className={styles.dashSlot}>
+          {/* 按下即冲，不等抬手；阻止 mousedown 默认行为，免得焦点留在按钮上把空格吃掉 */}
+          <Button variant="ghost" data-ui-surface className={styles.dashButton} aria-label="冲刺闪避"
+            onPointerDown={event => { if (!event.button) dash(); }}
+            onMouseDown={event => event.preventDefault()}
+            onClick={event => { if (event.detail === 0) dash(); }}>
+            <span className={styles.dash} data-ready={snap.dashRatio >= 1 || undefined}>
+              <CooldownRing ratio={snap.dashRatio} className={styles.ring} />
+              <Glyph name="dash" />
+              <kbd className={styles.mouseOnly} aria-hidden="true">空格</kbd>
+            </span>
           </Button>
         </div>
-      </div>
+      </div> : null}
 
-      {/* Adaptive Canvas Stage */}
-      <div ref={stageRef} className={styles.stageWrap}>
-        <canvas
-          ref={canvasRef}
-          className={`${styles.canvas} ${snap.phase !== 'playing' ? styles.canvasIdle : ''}`}
-          onPointerDown={onCanvasPointerDown}
-          onPointerMove={onCanvasPointerMove}
-          onPointerUp={onCanvasPointerUp}
-          aria-label="霓虹特工战场"
-          onLostPointerCapture={onCanvasPointerUp}
-          onPointerCancel={onCanvasPointerUp}
-          onPointerLeave={onCanvasPointerLeave}
-          onContextMenu={(e) => e.preventDefault()}
-        />
+      {phase === 'idle' ? <StartOverlay record={record} onStart={start} /> : null}
+      {phase === 'paused' ? <PauseOverlay snap={snap} onResume={() => setPause(false)} onRestart={() => start(runMode)} /> : null}
+      {phase === 'upgrade' ? <UpgradeOverlay snap={snap} onSelect={select} /> : null}
+      {phase === 'gameover' ? <ResultOverlay snap={snap} record={record} newBest={newBest} mode={runMode} onRetry={() => start(runMode)}
+        onBack={() => { engine.toTitle(); sync(); }} onShareScore={onShareScore} /> : null}
 
-        {/* Mobile portrait touch controls */}
-        {snap.phase === 'playing' ? (
-          <div className={styles.touchControls}>
-
-            <div className={styles.touchPadGroup}>
-              {([1, 0] as const).map(slot => {
-                const item = snap.items[slot], meta = ITEM_CATALOG[item.id];
-                return <Button key={slot} className={styles.touchActionBtn} data-ready={item.ratio >= 1 || undefined}
-                  disabled={item.ratio < 1 || paused} aria-label={`释放 ${meta.name}`}
-                  onPointerDown={(e) => { if (e.pointerType === 'touch') handleItem(slot); }}
-                  onClick={(e) => { if (e.detail === 0 || (e.nativeEvent as PointerEvent).pointerType !== 'touch') handleItem(slot); }}
-                  icon={<Icon name={getItemIcon(item.id)}/>}>
-                  <span className={styles.skillFill} style={{ transform: `scaleX(${item.ratio})` }} />
-                  <span className={styles.touchLabel}>{meta.shortName}</span>
-                </Button>;
-              })}
-              <Button variant="primary" className={styles.touchDashBtn} aria-label="冲刺闪避" data-ready={snap.dashRatio >= 1 || undefined}
-                disabled={snap.dashRatio < 1 || paused}
-                onPointerDown={(e) => { if (e.pointerType === 'touch') handleDash(); }}
-                onClick={(e) => { if (e.detail === 0 || (e.nativeEvent as PointerEvent).pointerType !== 'touch') handleDash(); }}
-                icon={<Icon name="rocket"/>}>冲刺</Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Idle / Start Overlay */}
-        {snap.phase === 'idle' ? (
-          <div className={styles.overlay}>
-            <div className={styles.overlayCard}>
-              <h2 className={styles.overlayTitle}>霓虹特工</h2>
-              <p className={styles.overlayDesc}>{isMobileLayout ? '拖动战场移动，自动瞄准并射击。右下角冲刺、释放技能。' : 'WASD 移动，鼠标瞄准，空格冲刺，Q / E（或右键 / 中键）释放道具，P 暂停。'}</p>
-              {isMobileLayout ? null : <p className={styles.overlayHint}>按 Enter 开始</p>}
-              <Button variant="primary" size="lg" onClick={handleStart}>
-                {record.bestWave > 1 ? `继续第 ${record.bestWave} 波` : '开始行动'}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Paused Overlay */}
-        {snap.phase === 'paused' ? (
-          <div className={styles.overlay}>
-            <div className={styles.overlayCard}>
-              <h2 className={styles.overlayTitle}>战术暂停</h2>
-              <p className={styles.overlayDesc}>
-                第 {snap.wave} 波 · 当前得分 {snap.score}
-              </p>
-              <div className={styles.actionsRow}>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    engineRef.current?.togglePause();
-                    syncSnapshot();
-                  }}
-                >
-                  继续行动
-                </Button>
-                <Button variant="outline" onClick={handleStart}>
-                  重新开始
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Wave Clear Upgrade Overlay */}
-        {snap.phase === 'upgrade' ? (
-          <div className={styles.overlay}>
-            <div className={`${styles.overlayCard} ${styles.upgradeCardWide}`}>
-              <Tag color="success">第 {snap.wave} 波肃清</Tag>
-              <h2 className={styles.overlayTitle}>选择一项战术强化</h2>
-              <div className={styles.upgradeGrid}>
-                {snap.upgrades.map((up, idx) => (
-                  <Button
-                    key={up.id}
-                    variant="outline"
-                    className={styles.upgradeOption}
-                    onClick={() => handleSelectUpgrade(up.id)}
-                  >
-                    <Tag color={up.tone === 'primary' ? 'processing' : up.tone === 'info' ? 'processing' : up.tone}>
-                      {isMobileLayout ? up.badge : `${idx + 1} · ${up.badge}`}
-                    </Tag>
-                    <span className={styles.upgradeTitle}>{up.title}</span>
-                    <span className={styles.upgradeDesc}>{up.description}</span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Game Over Overlay */}
-        {snap.phase === 'gameover' ? (
-          <div className={styles.overlay}>
-            <div className={styles.overlayCard}>
-              {newBest ? <Tag color="warning">新纪录</Tag> : null}
-              <h2 className={styles.overlayTitle}>行动结束</h2>
-              {!newBest && record.best > 0 ? <p className={styles.overlayDesc}>最高纪录 {record.best} 分 · 第 {record.bestWave} 波</p> : null}
-              <div className={styles.resultStats}>
-                <div className={styles.resultBox}>
-                  <span className={styles.resultNum}>{snap.score}</span>
-                  <span className={styles.resultLbl}>本局得分</span>
-                </div>
-                <div className={styles.resultBox}>
-                  <span className={styles.resultNum}>第 {snap.wave} 波</span>
-                  <span className={styles.resultLbl}>抵达波次</span>
-                </div>
-                <div className={styles.resultBox}>
-                  <span className={styles.resultNum}>{snap.kills}</span>
-                  <span className={styles.resultLbl}>击毁敌机</span>
-                </div>
-              </div>
-              <div className={styles.actionsRow}>
-                <Button variant="primary" onClick={handleStart}>
-                  {record.bestWave > 1 ? `重试第 ${record.bestWave} 波` : '再来一局'}
-                </Button>
-                <ShareResultButton
-                  payload={{ kind: 'score', game: 'arena', score: snap.score }}
-                  onShareScore={onShareScore}
-                />
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {/* Desktop bottom skill bar */}
-      {snap.phase === 'playing' && <div className={styles.desktopBar}>
-        <div className={styles.skillList}>
-          <Button
-            disabled={snap.dashRatio < 1 || paused}
-            className={styles.skillChip}
-            data-ready={snap.dashRatio >= 1 || undefined}
-            onClick={handleDash}
-          >
-            <span
-              className={styles.skillFill}
-              style={{ transform: `scaleX(${snap.dashRatio})` }}
-            />
-            <span className={styles.skillKey}>Space</span>
-            <span className={styles.skillName}>无敌冲刺</span>
-          </Button>
-
-          <Button
-            disabled={snap.items[0].ratio < 1 || paused}
-            className={styles.skillChip}
-            data-ready={snap.items[0].ratio >= 1 || undefined}
-            onClick={() => handleItem(0)}
-          >
-            <span
-              className={styles.skillFill}
-              style={{ transform: `scaleX(${snap.items[0].ratio})` }}
-            />
-            <span className={styles.skillKey}>Q</span>
-            <span className={styles.skillName}>{item0Meta.name}</span>
-            {snap.items[0].cooldown > 0.05 ? (
-              <span className={styles.skillCd}>{snap.items[0].cooldown.toFixed(1)}s</span>
-            ) : null}
-          </Button>
-
-          <Button
-            disabled={snap.items[1].ratio < 1 || paused}
-            className={styles.skillChip}
-            data-ready={snap.items[1].ratio >= 1 || undefined}
-            onClick={() => handleItem(1)}
-          >
-            <span
-              className={styles.skillFill}
-              style={{ transform: `scaleX(${snap.items[1].ratio})` }}
-            />
-            <span className={styles.skillKey}>E</span>
-            <span className={styles.skillName}>{item1Meta.name}</span>
-            {snap.items[1].cooldown > 0.05 ? (
-              <span className={styles.skillCd}>{snap.items[1].cooldown.toFixed(1)}s</span>
-            ) : null}
-          </Button>
-        </div>
-
-      </div>}
+      {/* 开打后只留暂停，声音开关收在开始和暂停界面，战场上少一个按钮 */}
+      {phase !== 'upgrade' ? <div className={styles.corner}>
+        {phase === 'playing'
+          ? <Button variant="ghost" iconOnly aria-label="暂停游戏" onClick={() => setPause(true)}><Icon name="pause" /></Button>
+          : <Button variant="ghost" iconOnly aria-label={prefs.sound ? '关闭音效' : '开启音效'}
+            onClick={() => setPrefs(current => ({ ...current, sound: !current.sound }))}>
+            <Icon name={prefs.sound ? 'sound' : 'sound-muted'} />
+          </Button>}
+      </div> : null}
     </div>
-  );
+  </div>;
 }
