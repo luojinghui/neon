@@ -6,7 +6,9 @@
  */
 
 export type StickThemeId = 'sunset' | 'cyber' | 'dawn' | 'aurora';
-export type HeroSkinId = 'wanderer' | 'cat' | 'mecha' | 'spirit';
+/** 「旅途」随站点轮换场景，其余为固定场景。 */
+export type StickThemeChoice = 'journey' | StickThemeId;
+export type HeroSkinId = 'wanderer' | 'cat' | 'mecha' | 'spirit' | 'fox' | 'astro' | 'jelly' | 'phoenix';
 
 export interface StickTheme {
   id: StickThemeId;
@@ -50,6 +52,9 @@ export interface StickTheme {
   coinFill: string;
   coinRim: string;
   coinGlow: string;
+  /** 桥上障碍的主体与描边，和红心靶心明显区分。 */
+  hazardFill: string;
+  hazardEdge: string;
   /** HUD text tone over the sky ('light' for dark skies, 'dark' for bright skies). */
   hudInk: 'light' | 'dark';
 }
@@ -81,6 +86,8 @@ export const STICK_THEMES: readonly StickTheme[] = [
     coinFill: '#ffd166',
     coinRim: '#fff3c4',
     coinGlow: 'rgba(255, 209, 102, 0.55)',
+    hazardFill: '#2a1038',
+    hazardEdge: '#d78bff',
     hudInk: 'light'
   },
   {
@@ -112,6 +119,8 @@ export const STICK_THEMES: readonly StickTheme[] = [
     coinFill: '#ffe600',
     coinRim: '#ffffff',
     coinGlow: 'rgba(255, 230, 0, 0.6)',
+    hazardFill: '#3a1a05',
+    hazardEdge: '#ffa62b',
     hudInk: 'light'
   },
   {
@@ -139,6 +148,8 @@ export const STICK_THEMES: readonly StickTheme[] = [
     coinFill: '#ffb703',
     coinRim: '#fff8d6',
     coinGlow: 'rgba(255, 183, 3, 0.48)',
+    hazardFill: '#3b1d52',
+    hazardEdge: '#7a2fd0',
     hudInk: 'dark'
   },
   {
@@ -169,6 +180,8 @@ export const STICK_THEMES: readonly StickTheme[] = [
     coinFill: '#ffd166',
     coinRim: '#fff9e6',
     coinGlow: 'rgba(255, 209, 102, 0.55)',
+    hazardFill: '#241447',
+    hazardEdge: '#c9a0ff',
     hudInk: 'light'
   }
 ];
@@ -179,6 +192,8 @@ export interface HeroSkin {
   body: string;
   accent: string;
   eye: string;
+  /** 累计星币达到后解锁；缺省为一开始就能用。 */
+  unlockAt?: number;
 }
 
 export const HERO_SKINS: readonly HeroSkin[] = [
@@ -209,8 +224,44 @@ export const HERO_SKINS: readonly HeroSkin[] = [
     body: '#f7f4ff',
     accent: '#ff8a5b',
     eye: '#261b33'
+  },
+  {
+    id: 'fox',
+    name: '赤月灵狐',
+    body: '#d9642f',
+    accent: '#fff0de',
+    eye: '#2a1410',
+    unlockAt: 30
+  },
+  {
+    id: 'astro',
+    name: '星海航员',
+    body: '#eef2fa',
+    accent: '#5b9bff',
+    eye: '#8fe3ff',
+    unlockAt: 100
+  },
+  {
+    id: 'jelly',
+    name: '夜光水母',
+    body: '#7f6bff',
+    accent: '#8ff5ff',
+    eye: '#ffffff',
+    unlockAt: 220
+  },
+  {
+    id: 'phoenix',
+    name: '流金凤羽',
+    body: '#c22745',
+    accent: '#ffc24b',
+    eye: '#fff6d8',
+    unlockAt: 400
   }
 ];
+
+export function isSkinUnlocked(skin: HeroSkin, coins: number) {
+  return coins >= (skin.unlockAt ?? 0);
+}
 
 export function getStickTheme(id: string): StickTheme {
   return STICK_THEMES.find(item => item.id === id) ?? STICK_THEMES[0];
@@ -218,4 +269,89 @@ export function getStickTheme(id: string): StickTheme {
 
 export function getHeroSkin(id: string): HeroSkin {
   return HERO_SKINS.find(item => item.id === id) ?? HERO_SKINS[0];
+}
+
+/** 从黄昏走到清晨，走完一轮再重来。 */
+const JOURNEY: readonly StickThemeId[] = ['sunset', 'aurora', 'cyber', 'dawn'];
+
+export function getStationTheme(choice: StickThemeChoice, station: number): StickTheme {
+  return getStickTheme(choice === 'journey' ? JOURNEY[(station - 1) % JOURNEY.length] : choice);
+}
+
+/** 渲染用场景：开关类装饰换成透明度，才能在两个主题之间渐变。 */
+export interface StickScene extends StickTheme {
+  starsAlpha: number;
+  gridAlpha: number;
+  stripeAlpha: number;
+  auroraAlpha: number;
+}
+
+export function toScene(theme: StickTheme): StickScene {
+  return {
+    ...theme,
+    starsAlpha: theme.stars ? 1 : 0,
+    gridAlpha: theme.cyberGrid ? 1 : 0,
+    stripeAlpha: theme.celestial.striped ? 1 : 0,
+    auroraAlpha: theme.auroraRibbons ? 1 : 0
+  };
+}
+
+type Rgba = [number, number, number, number];
+
+function parseColor(value: string): Rgba {
+  if (value.startsWith('#')) {
+    const n = parseInt(value.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+  }
+  const [r, g, b, a = 1] = value.slice(value.indexOf('(') + 1, -1).split(',').map(Number);
+  return [r, g, b, a];
+}
+
+function mixColor(from: string | undefined, to: string | undefined, t: number): string {
+  // 一侧没有该颜色时沿用另一侧的色相，只渐变透明度
+  const a = parseColor(from ?? to ?? 'rgba(0,0,0,0)');
+  const b = parseColor(to ?? from ?? 'rgba(0,0,0,0)');
+  if (!from) a[3] = 0;
+  if (!to) b[3] = 0;
+  const mix = (i: number) => a[i] + (b[i] - a[i]) * t;
+  return `rgba(${Math.round(mix(0))}, ${Math.round(mix(1))}, ${Math.round(mix(2))}, ${mix(3).toFixed(3)})`;
+}
+
+export function mixScenes(a: StickScene, b: StickScene, t: number): StickScene {
+  const num = (x: number, y: number) => x + (y - x) * t;
+  const color = (key: 'ambientColor' | 'pillarTop' | 'pillarBottom' | 'pillarRim' | 'pillarEdge' | 'pillarRail'
+    | 'stickColor' | 'stickGlow' | 'bullseyeColor' | 'bullseyeGlow' | 'coinFill' | 'coinRim' | 'coinGlow'
+    | 'hazardFill' | 'hazardEdge') => mixColor(a[key], b[key], t);
+  return {
+    ...b,
+    sky: [mixColor(a.sky[0], b.sky[0], t), mixColor(a.sky[1], b.sky[1], t), mixColor(a.sky[2], b.sky[2], t)],
+    celestial: {
+      color: mixColor(a.celestial.color, b.celestial.color, t),
+      glow: mixColor(a.celestial.glow, b.celestial.glow, t),
+      radius: num(a.celestial.radius, b.celestial.radius),
+      xRatio: num(a.celestial.xRatio, b.celestial.xRatio),
+      yRatio: num(a.celestial.yRatio, b.celestial.yRatio)
+    },
+    hills: [mixColor(a.hills[0], b.hills[0], t), mixColor(a.hills[1], b.hills[1], t)],
+    auroraRibbons: b.auroraRibbons ?? a.auroraRibbons,
+    ambientColor: color('ambientColor'),
+    pillarTop: color('pillarTop'),
+    pillarBottom: color('pillarBottom'),
+    pillarRim: color('pillarRim'),
+    pillarEdge: color('pillarEdge'),
+    pillarRail: color('pillarRail'),
+    stickColor: color('stickColor'),
+    stickGlow: color('stickGlow'),
+    bullseyeColor: color('bullseyeColor'),
+    bullseyeGlow: color('bullseyeGlow'),
+    coinFill: color('coinFill'),
+    coinRim: color('coinRim'),
+    coinGlow: color('coinGlow'),
+    hazardFill: color('hazardFill'),
+    hazardEdge: color('hazardEdge'),
+    starsAlpha: num(a.starsAlpha, b.starsAlpha),
+    gridAlpha: num(a.gridAlpha, b.gridAlpha),
+    stripeAlpha: num(a.stripeAlpha, b.stripeAlpha),
+    auroraAlpha: num(a.auroraAlpha, b.auroraAlpha)
+  };
 }

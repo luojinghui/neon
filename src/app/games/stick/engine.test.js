@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  bullseyePoints,
+  cancelGrowing,
   createInitialState,
   createPlatform,
+  ENERGY_MAX,
   evaluateStickLanding,
+  generateNextStage,
+  pressAction,
+  releaseAction,
   releaseStick,
   startGrowing,
+  STATION_LENGTH,
   stepGame,
   toggleInvert,
   WORLD
@@ -176,4 +183,195 @@ test('moving platform oscillates during idle/growing and locks once stick falls'
   const lockedX = state.platforms[1].x;
   stepGame(state, 0.04);
   assert.equal(state.platforms[1].x, lockedX);
+});
+
+/** 把桥搭到目标平台中心偏移 offset 处，返回走桥前的事件。 */
+function build(state, offset = 0) {
+  const current = state.platforms[state.currentIndex];
+  const next = state.platforms[state.currentIndex + 1];
+  startGrowing(state);
+  state.stick.length = next.x + next.w / 2 + offset - (current.x + current.w);
+  releaseStick(state);
+  return advanceUntil(state, s => s.phase === 'walking');
+}
+
+function seeded(seed) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('combo streaks pay more from the third bullseye and stay capped', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 7, 9, 30].map(bullseyePoints), [2, 2, 3, 3, 4, 5, 6, 6]);
+  const state = createInitialState(makeRng([0.5]));
+  state.combo = 2;
+  const bullseye = build(state).find(e => e.type === 'bullseye');
+  assert.equal(bullseye.points, 3);
+  assert.equal(state.score, 3);
+});
+
+test('coins and bullseyes fill the starlight meter into a single shield', () => {
+  const state = createInitialState(makeRng([0.5]));
+  build(state);
+  assert.equal(state.energy, 2);
+
+  state.energy = ENERGY_MAX - 1;
+  state.coins = [{ id: 'c', x: state.hero.x + 60, y: WORLD.platformTop + 26, collected: false, bobPhase: 0 }];
+  state.hero.inverted = true;
+  const events = advanceUntil(state, s => s.runCoins === 1);
+  assert.ok(events.some(e => e.type === 'shield-ready'));
+  assert.equal(state.shield, true);
+  assert.equal(state.energy, ENERGY_MAX);
+});
+
+test('a shield rescues a missed bridge once, without points', () => {
+  const state = createInitialState(makeRng([0.5]));
+  state.shield = true;
+  state.energy = ENERGY_MAX;
+  state.combo = 4;
+  build(state, -140);
+  const events = advanceUntil(state, s => s.phase === 'idle');
+  assert.ok(events.some(e => e.type === 'rescue'));
+  assert.equal(state.phase, 'idle');
+  assert.equal(state.bridges, 1);
+  assert.equal(state.score, 0);
+  assert.equal(state.combo, 0);
+  assert.equal(state.shield, false);
+  assert.equal(state.energy, 0);
+  assert.equal(state.hero.y, WORLD.platformTop);
+
+  build(state, -200);
+  advanceUntil(state, s => s.phase === 'gameover');
+  assert.equal(state.phase, 'gameover');
+});
+
+test('holding during the slide starts growing as soon as the platform is ready', () => {
+  const state = createInitialState(makeRng([0.5]));
+  build(state);
+  advanceUntil(state, s => s.phase === 'sliding');
+  assert.equal(pressAction(state), 'queue');
+  const events = advanceUntil(state, s => s.phase === 'growing');
+  assert.equal(state.phase, 'growing');
+  events.push(...stepGame(state, 0.016));
+  assert.ok(events.some(e => e.type === 'grow-start'));
+  assert.ok(state.stick.length > 0);
+
+  // 过渡期间就松开则作废，不会搭出一根过短的桥
+  const released = createInitialState(makeRng([0.5]));
+  build(released);
+  advanceUntil(released, s => s.phase === 'sliding');
+  pressAction(released);
+  releaseAction(released);
+  advanceUntil(released, s => s.phase === 'idle');
+  stepGame(released, 0.016);
+  assert.equal(released.phase, 'idle');
+});
+
+test('a flip tapped before stepping onto the bridge runs at the edge', () => {
+  const state = createInitialState(makeRng([0.5]));
+  build(state);
+  assert.equal(pressAction(state), 'flip');
+  assert.equal(state.hero.inverted, false);
+  const events = advanceUntil(state, s => s.hero.inverted);
+  assert.ok(events.some(e => e.type === 'flip' && e.inverted));
+});
+
+test('pausing while growing takes the bridge back instead of failing the run', () => {
+  const state = createInitialState(makeRng([0.5]));
+  startGrowing(state);
+  stepGame(state, 0.04);
+  assert.equal(cancelGrowing(state), true);
+  assert.equal(state.phase, 'idle');
+  assert.equal(state.stick.length, 0);
+});
+
+test('an accidental tap takes the bridge back instead of dropping a hopeless one', () => {
+  const state = createInitialState(makeRng([0.5]));
+  pressAction(state);
+  stepGame(state, 0.05);
+  releaseAction(state);
+  assert.equal(state.phase, 'idle');
+
+  pressAction(state);
+  for (let i = 0; i < 4; i++) stepGame(state, 0.05);
+  releaseAction(state);
+  assert.equal(state.phase, 'falling');
+});
+
+test('reaching ten bridges arrives at a wide resting station', () => {
+  const state = createInitialState(makeRng([0.5]));
+  const events = [];
+  for (let i = 0; i < STATION_LENGTH; i++) {
+    build(state);
+    events.push(...advanceUntil(state, s => s.phase === 'idle'));
+  }
+  const arrivals = events.filter(e => e.type === 'station');
+  assert.equal(arrivals.length, 1);
+  assert.equal(arrivals[0].station, 2);
+  assert.equal(state.station, 2);
+  assert.equal(state.platforms[state.currentIndex].station, 2);
+});
+
+test('hazards hit upright heroes and are cleared underneath the bridge', () => {
+  const setup = () => {
+    const state = createInitialState(makeRng([0.5]));
+    const edge = state.platforms[0].x + state.platforms[0].w;
+    state.platforms[1] = createPlatform(edge + 200, 80, { id: 2 });
+    state.coins = [];
+    state.hazards = [{ id: 'h', x: edge + 100, phase: 0, cleared: false }];
+    build(state);
+    return state;
+  };
+
+  const upright = setup();
+  const hit = advanceUntil(upright, s => s.phase === 'dying');
+  assert.ok(hit.some(e => e.type === 'hazard-hit'));
+
+  const saved = setup();
+  saved.shield = true;
+  advanceUntil(saved, s => s.phase === 'idle');
+  assert.equal(saved.bridges, 1);
+
+  const under = setup();
+  pressAction(under);
+  const passed = advanceUntil(under, s => s.hazards[0].cleared);
+  assert.ok(passed.some(e => e.type === 'hazard-pass'));
+  pressAction(under);
+  advanceUntil(under, s => s.phase === 'idle');
+  assert.equal(under.phase, 'idle');
+});
+
+test('every generated stage is reachable and hazards always leave time to flip both ways', () => {
+  let hazards = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const rng = seeded(seed);
+    let current = createPlatform(WORLD.anchorLeft, WORLD.initialPlatformWidth);
+    for (let bridges = 0; bridges < 120; bridges++) {
+      const stage = generateNextStage(current, bridges, bridges + 2, rng);
+      const { platform } = stage;
+      const edge = current.x + current.w;
+      const gap = platform.x - edge;
+      const step = bridges % STATION_LENGTH;
+      assert.ok(gap - platform.moveRange > WORLD.minStickLength && gap + platform.moveRange + platform.w < WORLD.maxStickLength);
+      assert.ok(platform.w > WORLD.bullseyeHalfWidth * 2);
+      assert.equal(platform.station > 0, step === STATION_LENGTH - 1);
+
+      if (bridges < STATION_LENGTH) assert.equal(stage.hazards.length, 0);
+      if (bridges > STATION_LENGTH && step === 3) assert.equal(stage.hazards.length, 1);
+      for (const hazard of stage.hazards) {
+        hazards += 1;
+        assert.equal(platform.moveRange, 0);
+        assert.ok(hazard.x - WORLD.hazardReach - edge >= WORLD.hazardMargin - 1);
+        assert.ok(platform.x - hazard.x - WORLD.hazardReach >= WORLD.hazardMargin - 1);
+        // 只要为躲障碍翻下去，就一定经过金币的拾取范围
+        for (const coin of stage.coins) assert.ok(Math.abs(coin.x - hazard.x) <= WORLD.hazardReach);
+      }
+      current = platform;
+    }
+  }
+  assert.ok(hazards > 1000);
 });

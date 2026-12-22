@@ -42,6 +42,58 @@ class StickAudio {
     return this.ctx;
   }
 
+  /** 在用户手势里提前唤醒音频，声音本身由引擎事件触发。 */
+  unlock() {
+    this.ensureContext();
+  }
+
+  private chime(notes: Array<{ freq: number; at: number; dur: number; amp: number; type?: OscillatorType }>) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    for (const note of notes) {
+      const t = ctx.currentTime + note.at;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = note.type ?? 'sine';
+      osc.frequency.setValueAtTime(note.freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(note.amp, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + note.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + note.dur + 0.02);
+    }
+  }
+
+  /** 星光蓄满。 */
+  shieldReady() {
+    this.chime([
+      { freq: 783.99, at: 0.06, dur: 0.3, amp: 0.08 },
+      { freq: 1174.66, at: 0.14, dur: 0.36, amp: 0.08 },
+      { freq: 1567.98, at: 0.22, dur: 0.46, amp: 0.07 }
+    ]);
+  }
+
+  /** 护盾救回：先低后高，和坠落声明显不同。 */
+  rescue() {
+    this.chime([
+      { freq: 196, at: 0, dur: 0.22, amp: 0.13, type: 'triangle' },
+      { freq: 392, at: 0.18, dur: 0.3, amp: 0.09 },
+      { freq: 587.33, at: 0.28, dur: 0.34, amp: 0.09 },
+      { freq: 880, at: 0.38, dur: 0.5, amp: 0.09 }
+    ]);
+  }
+
+  /** 到站。 */
+  station() {
+    this.chime([
+      { freq: 523.25, at: 0, dur: 0.5, amp: 0.09 },
+      { freq: 659.25, at: 0.12, dur: 0.5, amp: 0.08 },
+      { freq: 783.99, at: 0.24, dur: 0.7, amp: 0.08 }
+    ]);
+  }
+
   /** Begin subtle rising tone while the player holds to grow the stick. */
   startGrow() {
     this.stopGrow();

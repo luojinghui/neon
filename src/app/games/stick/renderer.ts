@@ -1,5 +1,6 @@
-import { WORLD, type GameEvent, type GameState } from './engine';
-import type { HeroSkin, StickTheme } from './themes';
+import { canvasFont } from '../canvasFont';
+import { WORLD, type GameEvent, type GameState, type Hazard } from './engine';
+import { mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
 
 interface Particle {
   x: number;
@@ -51,7 +52,18 @@ interface StarDot {
   phase: number;
 }
 
+/** 站点换景的渐变时长（秒）。 */
+const SCENE_FADE = 1.6;
+
 export class StickFxLayer {
+  reducedMotion = false;
+  /** 镜头构图，见 frameCamera。zoom 为 0 表示下一帧直接就位。 */
+  view = { zoom: 0, offset: 0 };
+  private theme: StickTheme | null = null;
+  private sceneFrom: StickScene | null = null;
+  private sceneTo: StickScene | null = null;
+  private sceneT = 1;
+  private sceneNow: StickScene | null = null;
   particles: Particle[] = [];
   ripples: Ripple[] = [];
   pops: FloatingPop[] = [];
@@ -83,9 +95,24 @@ export class StickFxLayer {
     this.particles = [];
     this.ripples = [];
     this.pops = [];
+    this.view.zoom = 0;
   }
 
-  consumeEvents(events: GameEvent[], theme: StickTheme) {
+  setTheme(theme: StickTheme) {
+    if (this.theme === theme) return;
+    // 渐变途中再次切换时，从当前画面继续过渡
+    this.sceneFrom = this.sceneNow;
+    this.sceneTo = toScene(theme);
+    this.sceneT = this.sceneFrom ? 0 : 1;
+    this.sceneNow = this.sceneFrom ?? this.sceneTo;
+    this.theme = theme;
+  }
+
+  getScene(): StickScene {
+    return this.sceneNow as StickScene;
+  }
+
+  consumeEvents(events: GameEvent[], theme: StickScene) {
     for (const ev of events) {
       if (ev.type === 'stick-land') {
         this.spawnBurst(ev.x, ev.y, ev.isBullseye ? 10 : 6, theme.pillarRim, 'circle', 95);
@@ -104,7 +131,7 @@ export class StickFxLayer {
           x: ev.x,
           y: ev.y - 26,
           vy: -68,
-          text: '+2',
+          text: `+${ev.points}`,
           subtext: ev.combo > 1 ? `×${ev.combo}` : undefined,
           color: theme.bullseyeColor,
           life: 0,
@@ -146,8 +173,52 @@ export class StickFxLayer {
         this.spawnBurst(ev.x, ev.y + (ev.inverted ? 10 : -10), 6, theme.pillarRim, 'circle', 80);
       } else if (ev.type === 'bonk') {
         this.spawnBurst(ev.x, ev.y, 14, theme.bullseyeColor, 'star', 165);
+      } else if (ev.type === 'hazard-hit') {
+        this.spawnBurst(ev.x + 10, ev.y, 16, theme.hazardEdge, 'star', 185);
+      } else if (ev.type === 'hazard-pass') {
+        this.spawnBurst(ev.x, ev.y - 14, 6, theme.hazardEdge, 'circle', 60);
+      } else if (ev.type === 'shield-ready') {
+        this.spawnBurst(ev.x, ev.y - 16, 14, theme.coinFill, 'star', 150);
+        this.addRipple(ev.x, ev.y - 16, 10, 58, theme.coinFill);
+      } else if (ev.type === 'rescue') {
+        this.spawnBurst(ev.x, ev.y, 20, theme.coinFill, 'star', 190);
+        this.addRipple(ev.x, ev.y, 14, 96, theme.coinFill);
+        this.addRipple(ev.x, ev.y, 6, 60, theme.coinRim);
+        this.pops.push({
+          x: ev.x,
+          y: ev.y + 44,
+          vy: 26,
+          text: '护盾',
+          color: theme.coinFill,
+          life: 0,
+          maxLife: 1.1,
+          scale: 1
+        });
+      } else if (ev.type === 'station') {
+        this.spawnBurst(ev.x, ev.y - 30, 18, theme.coinFill, 'star', 210);
+        this.spawnBurst(ev.x, ev.y - 30, 12, theme.pillarRim, 'circle', 150);
       }
     }
+  }
+
+  /** 护盾救回途中的星光尾迹。 */
+  trail(x: number, y: number, color: string) {
+    this.particles.push({
+      x: x + (Math.random() - 0.5) * 14,
+      y: y + (Math.random() - 0.5) * 14,
+      vx: (Math.random() - 0.5) * 36,
+      vy: -20 + Math.random() * 30,
+      size: 1.8 + Math.random() * 2.6,
+      alpha: 1,
+      life: 0,
+      maxLife: 0.4 + Math.random() * 0.35,
+      color,
+      shape: 'star'
+    });
+  }
+
+  private addRipple(x: number, y: number, radius: number, maxRadius: number, color: string) {
+    this.ripples.push({ x, y, radius, maxRadius, alpha: 0.9, color });
   }
 
   private spawnBurst(
@@ -178,6 +249,16 @@ export class StickFxLayer {
 
   step(dt: number) {
     const clamped = Math.min(Math.max(dt, 0), 0.05);
+
+    if (this.sceneFrom && this.sceneTo) {
+      this.sceneT = Math.min(1, this.sceneT + clamped / SCENE_FADE);
+      if (this.sceneT >= 1) {
+        this.sceneNow = this.sceneTo;
+        this.sceneFrom = null;
+      } else {
+        this.sceneNow = mixScenes(this.sceneFrom, this.sceneTo, this.sceneT);
+      }
+    }
 
     for (const m of this.motes) {
       m.x += m.speedX * clamped;
@@ -284,32 +365,42 @@ function drawParallaxHills(
   ctx.fill();
 }
 
-function drawHero(
-  ctx: CanvasRenderingContext2D,
-  state: GameState,
-  skin: HeroSkin,
-  theme: StickTheme
-) {
-  const { hero, time, phase, combo } = state;
-  const isWalking = phase === 'walking';
-  const bounce = isWalking ? Math.abs(Math.sin(hero.walkCycle)) * 4.5 : Math.sin(time * 3.1) * 1.2;
-  const flipScaleY = Math.abs(hero.flipAnim) < 0.08 ? (hero.flipAnim >= 0 ? 0.08 : -0.08) : hero.flipAnim;
-  const sx = 1 + hero.squash * 0.55;
-  const sy = 1 - hero.squash * 0.45;
+interface HeroPose {
+  x: number;
+  y: number;
+  flipAnim: number;
+  squash: number;
+  rotation: number;
+  walkCycle: number;
+  walking: boolean;
+  time: number;
+  /** 连击光晕颜色，null 表示不画。 */
+  aura: string | null;
+}
+
+/** 没有腿、悬浮行走的角色。 */
+const FLOATING_SKINS = new Set(['spirit', 'jelly']);
+
+function drawHero(ctx: CanvasRenderingContext2D, pose: HeroPose, skin: HeroSkin, rim?: string) {
+  const { time, walking: isWalking } = pose;
+  const bounce = isWalking ? Math.abs(Math.sin(pose.walkCycle)) * 4.5 : Math.sin(time * 3.1) * 1.2;
+  const flipScaleY = Math.abs(pose.flipAnim) < 0.08 ? (pose.flipAnim >= 0 ? 0.08 : -0.08) : pose.flipAnim;
+  const sx = 1 + pose.squash * 0.55;
+  const sy = 1 - pose.squash * 0.45;
 
   ctx.save();
-  ctx.translate(hero.x, hero.y);
-  if (hero.rotation !== 0) {
-    ctx.rotate(hero.rotation);
+  ctx.translate(pose.x, pose.y);
+  if (pose.rotation !== 0) {
+    ctx.rotate(pose.rotation);
   }
   // Flip cleanly across the bridge surface
   ctx.scale(sx, flipScaleY * sy);
   ctx.translate(0, -bounce);
 
   // Subtle combo aura when on a hot streak (>= 2 bullseyes)
-  if (combo >= 2 && phase !== 'dying' && phase !== 'gameover') {
+  if (pose.aura) {
     const aura = ctx.createRadialGradient(0, -16, 4, 0, -16, 26);
-    aura.addColorStop(0, theme.bullseyeGlow);
+    aura.addColorStop(0, pose.aura);
     aura.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
@@ -318,8 +409,8 @@ function drawHero(
   }
 
   // Animated legs (for non-spirit skins)
-  if (skin.id !== 'spirit') {
-    const legSwing = isWalking ? Math.sin(hero.walkCycle) * 5.5 : 0;
+  if (!FLOATING_SKINS.has(skin.id)) {
+    const legSwing = isWalking ? Math.sin(pose.walkCycle) * 5.5 : 0;
     ctx.strokeStyle = skin.body;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
@@ -374,6 +465,57 @@ function drawHero(
     ctx.arc(-11, -13 + flutter * 0.5, 4.5, 0, Math.PI * 2);
     ctx.arc(-17, -11 + flutter * 0.8, 2.6, 0, Math.PI * 2);
     ctx.fill();
+  } else if (skin.id === 'fox') {
+    // 蓬松的大尾巴，尾尖浅色
+    ctx.fillStyle = skin.body;
+    ctx.beginPath();
+    ctx.moveTo(-6, -9);
+    ctx.quadraticCurveTo(-18, -4 + flutter * 0.4, -24, -19 + flutter);
+    ctx.quadraticCurveTo(-14, -24 + flutter * 0.6, -6, -16);
+    ctx.fill();
+    ctx.fillStyle = skin.accent;
+    ctx.beginPath();
+    ctx.moveTo(-24, -19 + flutter);
+    ctx.quadraticCurveTo(-22, -11 + flutter * 0.8, -17.5, -10.5 + flutter * 0.6);
+    ctx.quadraticCurveTo(-16, -17 + flutter * 0.7, -17, -21.5 + flutter * 0.8);
+    ctx.fill();
+  } else if (skin.id === 'astro') {
+    // 背包与喷气
+    ctx.fillStyle = skin.accent;
+    ctx.beginPath();
+    ctx.roundRect(-13, -20, 6, 12, 2.5);
+    ctx.fill();
+    if (isWalking) {
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      ctx.ellipse(-10, -5 + Math.abs(flutter) * 0.5, 2, 3 + Math.abs(flutter), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else if (skin.id === 'jelly') {
+    // 发光触须
+    ctx.strokeStyle = skin.accent;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const tx = -7 + i * 4.7;
+      const sway = Math.sin(time * (isWalking ? 9 : 4) + i * 1.1) * 2.6;
+      ctx.moveTo(tx, -12);
+      ctx.quadraticCurveTo(tx + sway, -7, tx - sway - (isWalking ? 2 : 0), -1.5);
+    }
+    ctx.stroke();
+  } else if (skin.id === 'phoenix') {
+    // 三根尾羽
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      ctx.strokeStyle = i === 1 ? skin.accent : skin.body;
+      ctx.beginPath();
+      ctx.moveTo(-6, -12 - i * 2);
+      ctx.quadraticCurveTo(-15, -12 - i * 5 + flutter * 0.5, -23 + i * 2, -9 - i * 8 + flutter);
+      ctx.stroke();
+    }
   }
 
   // Main torso / capsule silhouette
@@ -388,10 +530,22 @@ function drawHero(
     ctx.closePath();
   } else if (skin.id === 'mecha') {
     ctx.roundRect(-9.5, -29, 19, 22, 5);
+  } else if (skin.id === 'jelly') {
+    ctx.arc(0, -19, 11.5, Math.PI, 0, false);
+    ctx.quadraticCurveTo(11.5, -10, 6, -11.5);
+    ctx.quadraticCurveTo(0, -9, -6, -11.5);
+    ctx.quadraticCurveTo(-11.5, -10, -11.5, -19);
+    ctx.closePath();
   } else {
     ctx.roundRect(-8.5, -28, 17, 21, 7.5);
   }
   ctx.fill();
+  if (rim) {
+    // 细轮廓光，深色角色在深色山影前也能看清
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
 
   // Skin-specific details
   if (skin.id === 'wanderer') {
@@ -427,6 +581,59 @@ function drawHero(
     ctx.lineTo(5, -28);
     ctx.closePath();
     ctx.fill();
+  } else if (skin.id === 'fox') {
+    ctx.beginPath();
+    ctx.moveTo(-8.2, -23);
+    ctx.lineTo(-8.5, -36);
+    ctx.lineTo(-0.8, -27.5);
+    ctx.moveTo(8.2, -23);
+    ctx.lineTo(8.5, -36);
+    ctx.lineTo(0.8, -27.5);
+    ctx.fill();
+    // 浅色脸颊与胸口
+    ctx.fillStyle = skin.accent;
+    ctx.beginPath();
+    ctx.ellipse(3.6, -15.5, 4.6, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skin.id === 'astro') {
+    // 圆头盔和深色面罩
+    ctx.beginPath();
+    ctx.arc(0, -22, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1d2a4a';
+    ctx.beginPath();
+    ctx.ellipse(2.4, -22, 7, 6.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = skin.accent;
+    ctx.fillRect(-5, -11.5, 10, 2.4);
+  } else if (skin.id === 'jelly') {
+    ctx.fillStyle = skin.accent;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.arc(-4.5, -25, 1.8, 0, Math.PI * 2);
+    ctx.arc(-0.5, -27.5, 1.2, 0, Math.PI * 2);
+    ctx.arc(-7.5, -21, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  } else if (skin.id === 'phoenix') {
+    ctx.fillStyle = skin.accent;
+    ctx.beginPath();
+    // 冠羽
+    ctx.moveTo(-3, -27);
+    ctx.quadraticCurveTo(-8, -32, -9, -37);
+    ctx.quadraticCurveTo(-2, -35, 0, -28);
+    ctx.moveTo(0, -27.5);
+    ctx.quadraticCurveTo(-1, -33, 1, -38.5);
+    ctx.quadraticCurveTo(5, -34, 4, -27.5);
+    // 喙
+    ctx.moveTo(8, -21.5);
+    ctx.lineTo(14, -18.8);
+    ctx.lineTo(8, -16.8);
+    ctx.fill();
+    // 翅膀
+    ctx.beginPath();
+    ctx.ellipse(-2.5, -14, 5.6, 3.4, -0.35 + (isWalking ? flutter * 0.06 : 0), 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Expressive eye(s) with occasional natural blink
@@ -454,13 +661,165 @@ function drawHero(
   ctx.restore();
 }
 
+/** 衣橱里的角色预览；locked 时只画剪影。 */
+export function renderHeroPreview(canvas: HTMLCanvasElement, skin: HeroSkin, locked: string | null) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const size = 44;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  ctx.scale(dpr, dpr);
+  drawHero(ctx, {
+    x: 25, y: 42, flipAnim: 1, squash: 0, rotation: 0, walkCycle: 0, walking: false, time: 0.4, aura: null
+  }, skin);
+  if (locked) {
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = locked;
+    ctx.fillRect(0, 0, size, size);
+  }
+}
+
+function drawShield(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, scene: StickScene, strong: boolean) {
+  const r = strong ? 25 : 22;
+  ctx.save();
+  ctx.translate(x, y);
+  const glow = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  glow.addColorStop(1, scene.coinGlow);
+  ctx.globalAlpha = strong ? 0.95 : 0.5;
+  ctx.fillStyle = glow;
+  ctx.strokeStyle = scene.coinFill;
+  ctx.lineWidth = strong ? 2 : 1.3;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // 绕行的小星点，待机时也能一眼看出护盾在身
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = scene.coinFill;
+  for (let i = 0; i < 3; i++) {
+    const a = time * (strong ? 7 : 1.7) + (i * Math.PI * 2) / 3;
+    drawFourPointStar(ctx, Math.cos(a) * r, Math.sin(a) * r, strong ? 4.6 : 3.4);
+  }
+  ctx.restore();
+}
+
+/** 悬在桥面高度的带刺陨石。 */
+function drawHazard(ctx: CanvasRenderingContext2D, hazard: Hazard, time: number, scene: StickScene) {
+  const y = WORLD.platformTop - 17 + Math.sin(time * 2.4 + hazard.phase) * 1.6;
+  ctx.save();
+  ctx.translate(hazard.x, y);
+  const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 27);
+  glow.addColorStop(0, scene.hazardEdge);
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.globalAlpha = hazard.cleared ? 0.12 : 0.34 + Math.sin(time * 5 + hazard.phase) * 0.08;
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 27, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = hazard.cleared ? 0.4 : 1;
+  ctx.rotate(time * 0.7 + hazard.phase);
+  ctx.beginPath();
+  for (let i = 0; i < 18; i++) {
+    const rad = i % 2 === 0 ? 15.5 : 9.2;
+    const a = (i * Math.PI) / 9;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fillStyle = scene.hazardFill;
+  ctx.fill();
+  ctx.strokeStyle = scene.hazardEdge;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.fillStyle = scene.hazardEdge;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** 站台上的路灯和站牌。 */
+function drawStation(ctx: CanvasRenderingContext2D, x: number, station: number, time: number, scene: StickScene) {
+  const top = WORLD.platformTop;
+  ctx.save();
+  ctx.translate(x, top);
+  ctx.strokeStyle = scene.pillarTop;
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -66);
+  ctx.quadraticCurveTo(0, -76, 11, -76);
+  ctx.stroke();
+
+  const pulse = 0.85 + Math.sin(time * 2.2) * 0.15;
+  const glow = ctx.createRadialGradient(13, -67, 2, 13, -67, 34);
+  glow.addColorStop(0, scene.coinGlow);
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(13, -67, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = scene.coinFill;
+  ctx.beginPath();
+  ctx.roundRect(8, -74, 10, 13, 4);
+  ctx.fill();
+
+  ctx.fillStyle = scene.pillarTop;
+  ctx.strokeStyle = scene.pillarRim;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(-13, -50, 26, 20, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = scene.coinFill;
+  ctx.font = canvasFont(13, 600);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(station), 0, -39.5);
+  ctx.restore();
+}
+
+/**
+ * 竖屏手机的可视宽度放不下最宽的间隙，目标平台会露不全甚至在屏外。
+ * 先把镜头右移，仍不够再缩小；矮屏（横屏手机）则放大一些，角色不至于太小。
+ */
+function frameCamera(state: GameState, fx: StickFxLayer, viewW: number, scale: number, leftPad: number, dt: number) {
+  const current = state.platforms[state.currentIndex];
+  const next = state.platforms[state.currentIndex + 1];
+  let zoom = Math.min(1.4, Math.max(1, 0.68 / scale));
+  let start = leftPad + WORLD.anchorLeft * zoom;
+  const right = next.baseX + next.moveRange + next.w + 18;
+  const overflow = start + (right - current.x) * zoom - viewW;
+  if (overflow > 0) {
+    const heroPad = 56;
+    start -= overflow;
+    if (start + current.w * zoom < heroPad) {
+      zoom = Math.min(zoom, (viewW - heroPad) / (right - current.x - current.w));
+      start = heroPad - current.w * zoom;
+    }
+  }
+  const offset = start - WORLD.anchorLeft * zoom;
+  const k = fx.view.zoom === 0 ? 1 : Math.min(1, dt * 7);
+  fx.view.zoom += (zoom - fx.view.zoom) * k;
+  fx.view.offset += (offset - fx.view.offset) * k;
+  return fx.view;
+}
+
 export function renderStickScene(
   canvas: HTMLCanvasElement,
   state: GameState,
-  theme: StickTheme,
   skin: HeroSkin,
-  fx: StickFxLayer
+  fx: StickFxLayer,
+  dt: number
 ) {
+  const theme = fx.getScene();
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -484,8 +843,9 @@ export function renderStickScene(
   ctx.scale(dpr * scale, dpr * scale);
 
   // Subtle screen shake
-  const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.4 : 0;
-  const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.4 : 0;
+  const shaking = state.shake > 0 && !fx.reducedMotion;
+  const shakeX = shaking ? (Math.random() - 0.5) * state.shake * 1.4 : 0;
+  const shakeY = shaking ? (Math.random() - 0.5) * state.shake * 1.4 : 0;
   ctx.translate(shakeX, shakeY);
 
   // 1. Sky Gradient
@@ -497,10 +857,10 @@ export function renderStickScene(
   ctx.fillRect(-16, -16, viewW + 32, WORLD.height + 32);
 
   // 2. Stars
-  if (theme.stars) {
+  if (theme.starsAlpha > 0) {
     for (const s of fx.getStars()) {
       const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(state.time * 1.4 + s.phase));
-      ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * 0.72).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * 0.72 * theme.starsAlpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(s.x * viewW, s.y * WORLD.height, s.r, 0, Math.PI * 2);
       ctx.fill();
@@ -508,18 +868,21 @@ export function renderStickScene(
   }
 
   // 3. Aurora Ribbons (aurora theme)
-  if (theme.auroraRibbons) {
+  if (theme.auroraRibbons && theme.auroraAlpha > 0) {
     theme.auroraRibbons.forEach((ribbonColor, idx) => {
       ctx.save();
+      ctx.globalAlpha = theme.auroraAlpha;
       ctx.fillStyle = ribbonColor;
       ctx.beginPath();
       const baseY = 140 + idx * 65;
-      ctx.moveTo(0, baseY);
-      for (let x = 0; x <= viewW + 40; x += 40) {
+      const steps = Math.ceil(viewW / 40) + 1;
+      for (let i = 0; i <= steps; i++) {
+        const x = i * 40;
         const wave = Math.sin(x * 0.008 + state.time * (0.55 + idx * 0.25) + idx * 2) * 34;
         ctx.lineTo(x, baseY + wave);
       }
-      for (let x = viewW + 40; x >= 0; x -= 40) {
+      for (let i = steps; i >= 0; i--) {
+        const x = i * 40;
         const wave = Math.sin(x * 0.008 + state.time * (0.55 + idx * 0.25) + idx * 2) * 34;
         ctx.lineTo(x, baseY + wave + 56);
       }
@@ -558,7 +921,8 @@ export function renderStickScene(
     theme.celestial.radius * 2,
     theme.celestial.radius * 2
   );
-  if (theme.celestial.striped) {
+  if (theme.stripeAlpha > 0) {
+    ctx.globalAlpha = theme.stripeAlpha;
     ctx.fillStyle = theme.sky[1];
     for (let i = 0; i < 5; i++) {
       const sy = celY + 6 + i * 11;
@@ -572,8 +936,9 @@ export function renderStickScene(
   drawParallaxHills(ctx, viewW, state.cameraX, theme.hills[1], 505, 26, 0.0085, 0.16, 3.7);
 
   // 6. Cyber Synthwave Grid (cyber theme)
-  if (theme.cyberGrid) {
+  if (theme.gridAlpha > 0) {
     ctx.save();
+    ctx.globalAlpha = theme.gridAlpha;
     ctx.strokeStyle = 'rgba(0, 245, 212, 0.14)';
     ctx.lineWidth = 1;
     const horizon = WORLD.platformTop - 22;
@@ -609,10 +974,14 @@ export function renderStickScene(
 
   // ---- WORLD SPACE ----
   ctx.save();
-  ctx.translate(leftPad - state.cameraX, 0);
+  const view = frameCamera(state, fx, viewW, scale, leftPad, dt);
+  // 以桥面为基准缩放，桥面高度始终不变
+  ctx.translate(view.offset, WORLD.platformTop * (1 - view.zoom));
+  ctx.scale(view.zoom, view.zoom);
+  ctx.translate(-state.cameraX, 0);
 
   // 8. Platforms & Red Heart Bullseyes
-  const pillarHeight = WORLD.height - WORLD.platformTop + 40;
+  const pillarHeight = (WORLD.height - WORLD.platformTop + 40) / Math.min(1, view.zoom);
   for (let i = 0; i < state.platforms.length; i++) {
     const p = state.platforms[i];
     const isTarget = i === state.currentIndex + 1;
@@ -664,6 +1033,10 @@ export function renderStickScene(
     ctx.beginPath();
     ctx.roundRect(p.x + 1, WORLD.platformTop, p.w - 2, 3, 1.5);
     ctx.fill();
+
+    if (p.station > 0) {
+      drawStation(ctx, p.x + 18, p.station, state.time, theme);
+    }
 
     // Red Heart Bullseye on target platform (and glowing faintly when hit)
     if (isTarget || p.bullseyeHit) {
@@ -723,6 +1096,10 @@ export function renderStickScene(
     ctx.restore();
   }
 
+  for (const hazard of state.hazards) {
+    drawHazard(ctx, hazard, state.time, theme);
+  }
+
   // 10. Bridge Stick
   if (state.stick.length > 0) {
     ctx.save();
@@ -741,6 +1118,14 @@ export function renderStickScene(
     ctx.moveTo(0, 0);
     ctx.lineTo(0, -state.stick.length);
     ctx.stroke();
+    // 桥身描一条亮边，深色桥在深色背景上也清楚
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = theme.pillarRim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-1.5, 0);
+    ctx.lineTo(-1.5, -state.stick.length);
+    ctx.stroke();
 
     // Growing tip spark for juicy tactile feedback
     if (state.phase === 'growing') {
@@ -753,7 +1138,23 @@ export function renderStickScene(
   }
 
   // 11. Hero
-  drawHero(ctx, state, skin, theme);
+  const { hero } = state;
+  const alive = state.phase !== 'dying' && state.phase !== 'gameover';
+  const shieldY = hero.y - 16 * hero.flipAnim;
+  drawHero(ctx, {
+    x: hero.x,
+    y: hero.y,
+    flipAnim: hero.flipAnim,
+    squash: hero.squash,
+    rotation: hero.rotation,
+    walkCycle: hero.walkCycle,
+    walking: state.phase === 'walking',
+    time: state.time,
+    aura: state.combo >= 2 && alive ? theme.bullseyeGlow : null
+  }, skin, theme.pillarRim);
+  if (state.shield || state.phase === 'rescuing') {
+    drawShield(ctx, hero.x, shieldY, state.time, theme, state.phase === 'rescuing');
+  }
 
   // 12. Ripples
   for (const r of fx.ripples) {
@@ -790,7 +1191,7 @@ export function renderStickScene(
     const alpha = progress < 0.2 ? progress / 0.2 : 1 - (progress - 0.2) / 0.8;
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = `700 ${Math.round(22 * pop.scale)}px var(--font-sans, sans-serif)`;
+    ctx.font = canvasFont(22 * pop.scale, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pop.color;
@@ -798,7 +1199,7 @@ export function renderStickScene(
     ctx.shadowBlur = 6;
     ctx.fillText(pop.text, pop.x, pop.y);
     if (pop.subtext) {
-      ctx.font = `700 13px var(--font-sans, sans-serif)`;
+      ctx.font = canvasFont(13, 600);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(pop.subtext, pop.x, pop.y - 20);
     }

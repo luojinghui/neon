@@ -99,7 +99,9 @@ import {
   UserOutlined,
   VideoCameraOutlined,
   ZoomInOutlined,
-  ZoomOutOutlined
+  ZoomOutOutlined,
+  MutedOutlined,
+  SoundOutlined
 } from '@ant-design/icons';
 import styles from './icon.module.css';
 
@@ -122,6 +124,8 @@ export const iconRegistry = {
   'arrow-right': ArrowRightOutlined,
   'audio': AudioOutlined,
   'audio-muted': AudioMutedOutlined,
+  'sound': SoundOutlined,
+  'sound-muted': MutedOutlined,
   'bar-chart': BarChartOutlined,
   'bell': BellOutlined,
   'border': BorderOutlined,

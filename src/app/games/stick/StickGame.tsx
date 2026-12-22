@@ -6,31 +6,33 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
 import { GameLeaderboardModal } from '../components/GameLeaderboardModal';
-import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
 import { stickAudio } from './audio';
 import {
+  cancelGrowing,
   createInitialState,
-  releaseStick,
-  startGrowing,
+  pressAction,
+  releaseAction,
   stepGame,
   toggleInvert,
   WORLD,
-  type GamePhase,
   type GameState
 } from './engine';
 import { renderStickScene, StickFxLayer } from './renderer';
+import { sameSnapshot, StickHud, takeHudSnapshot, type HudSnapshot } from './StickHud';
+import { StickResult, type RunSummary } from './StickResult';
+import { StickWardrobe } from './StickWardrobe';
 import {
   getHeroSkin,
-  getStickTheme,
+  getStationTheme,
   HERO_SKINS,
+  isSkinUnlocked,
   STICK_THEMES,
   type HeroSkinId,
-  type StickThemeId
+  type StickThemeChoice
 } from './themes';
 import styles from './stick.module.css';
 
@@ -38,8 +40,10 @@ const STORAGE_KEYS = {
   best: 'neon:stick-best',
   coins: 'neon:stick-coins',
   theme: 'neon:stick-theme',
+  themePicked: 'neon:stick-theme-picked',
   skin: 'neon:stick-skin',
-  muted: 'neon:stick-muted'
+  muted: 'neon:stick-muted',
+  hazardSeen: 'neon:stick-hazard-seen'
 } as const;
 
 function readInt(key: string, fallback = 0): number {
@@ -69,69 +73,60 @@ function saveStorage(key: string, value: string) {
   }
 }
 
-interface HudSnapshot {
-  phase: GamePhase;
-  score: number;
-  runCoins: number;
-  combo: number;
-  maxCombo: number;
-  hasCoinAhead: boolean;
+/** 旧版每次打开都会写入默认的 sunset，无法区分是否主动选过，这种情况改用新默认「旅途」。 */
+function readTheme(): StickThemeChoice {
+  const saved = readChoice<StickThemeChoice>(STORAGE_KEYS.theme, 'journey', ['journey', ...STICK_THEMES.map(t => t.id)]);
+  return saved === 'sunset' && readInt(STORAGE_KEYS.themePicked) === 0 ? 'journey' : saved;
+}
+
+function readSkin(coins: number): HeroSkinId {
+  const id = readChoice(STORAGE_KEYS.skin, 'wanderer', HERO_SKINS.map(s => s.id));
+  return isSkinUnlocked(getHeroSkin(id), coins) ? id : 'wanderer';
+}
+
+function buzz(pattern: number | number[]) {
+  try { navigator.vibrate?.(pattern); } catch { /* 部分浏览器在无手势时会抛错 */ }
 }
 
 export function StickGame({ mode = 'standalone', paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
   const embedded = mode === 'embedded';
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef<GameState>(createInitialState());
-  const fxRef = useRef<StickFxLayer>(new StickFxLayer());
-  const rafRef = useRef<number | null>(null);
-  const lastFrameRef = useRef<number>(0);
-  const pointerActiveRef = useRef<boolean>(false);
-  const pausedRef = useRef<boolean>(paused);
-  pausedRef.current = paused;
+  const [initialState] = useState(() => createInitialState());
+  const stateRef = useRef<GameState>(initialState);
+  const [fx] = useState(() => new StickFxLayer());
+  const pointerActiveRef = useRef(false);
+  const lastFrameRef = useRef(0);
+  /** 恢复后停顿片刻再继续走，给玩家看清局面的时间。 */
+  const resumeHoldRef = useRef(0);
+  const hazardPassedRef = useRef(false);
+  const gameoverAtRef = useRef(0);
+
   const [boardOpen, setBoardOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [totalCoins, setTotalCoins] = useState(() => readInt(STORAGE_KEYS.coins, 0));
+  const [bestScore, setBestScore] = useState(() => readInt(STORAGE_KEYS.best, 0));
+  const [themeId, setThemeId] = useState(readTheme);
+  const [skinId, setSkinId] = useState<HeroSkinId>(() => readSkin(totalCoins));
+  const [muted, setMuted] = useState(() => readChoice(STORAGE_KEYS.muted, '0', ['0', '1']) === '1');
+  const [hud, setHud] = useState<HudSnapshot>(() => takeHudSnapshot(initialState));
+  const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [banner, setBanner] = useState<{ station: number; name: string } | null>(null);
+  // 吃到过星币说明已经会翻身，不再提示
+  const [flipLearned, setFlipLearned] = useState(() => totalCoins > 0);
+  const [hazardLearned, setHazardLearned] = useState(() => readInt(STORAGE_KEYS.hazardSeen) > 0);
 
-  const [themeId, setThemeId] = useState<StickThemeId>(() =>
-    readChoice(
-      STORAGE_KEYS.theme,
-      'sunset',
-      STICK_THEMES.map(t => t.id)
-    )
-  );
-  const [skinId, setSkinId] = useState<HeroSkinId>(() =>
-    readChoice(
-      STORAGE_KEYS.skin,
-      'wanderer',
-      HERO_SKINS.map(s => s.id)
-    )
-  );
-  const [muted, setMuted] = useState<boolean>(() => readChoice(STORAGE_KEYS.muted, '0', ['0', '1']) === '1');
-  const [bestScore, setBestScore] = useState<number>(() => readInt(STORAGE_KEYS.best, 0));
-  const [totalCoins, setTotalCoins] = useState<number>(() => readInt(STORAGE_KEYS.coins, 0));
-  const [isNewRecord, setIsNewRecord] = useState<boolean>(false);
-  const [hasFlippedOnce, setHasFlippedOnce] = useState<boolean>(false);
-  const [styleOpen, setStyleOpen] = useState<boolean>(false);
-  const [hud, setHud] = useState<HudSnapshot>({
-    phase: 'idle',
-    score: 0,
-    runCoins: 0,
-    combo: 0,
-    maxCombo: 0,
-    hasCoinAhead: true
-  });
-
-  const themeRef = useRef(getStickTheme(themeId));
+  const theme = getStationTheme(themeId, hud.station);
+  const pausedRef = useRef(paused);
+  const heldRef = useRef(false);
   const skinRef = useRef(getHeroSkin(skinId));
+  const themeIdRef = useRef(themeId);
   const bestRef = useRef(bestScore);
+  const coinsRef = useRef(totalCoins);
+  const unlockedRef = useRef<RunSummary['unlocked']>(null);
 
-  useEffect(() => {
-    themeRef.current = getStickTheme(themeId);
-    saveStorage(STORAGE_KEYS.theme, themeId);
-  }, [themeId]);
-
-  useEffect(() => {
-    skinRef.current = getHeroSkin(skinId);
-    saveStorage(STORAGE_KEYS.skin, skinId);
-  }, [skinId]);
+  useEffect(() => { fx.setTheme(theme); }, [fx, theme]);
+  useEffect(() => { skinRef.current = getHeroSkin(skinId); }, [skinId]);
+  useEffect(() => { themeIdRef.current = themeId; }, [themeId]);
 
   useEffect(() => {
     stickAudio.setMuted(muted);
@@ -139,61 +134,101 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
   }, [muted]);
 
   useEffect(() => {
-    bestRef.current = bestScore;
-  }, [bestScore]);
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => { fx.reducedMotion = query.matches; };
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, [fx]);
 
-  useEffect(() => {
-    if (paused) {
-      stickAudio.stopGrow();
-      pointerActiveRef.current = false;
-      lastFrameRef.current = 0;
-    }
-  }, [paused]);
+  const chooseTheme = (id: StickThemeChoice) => {
+    setThemeId(id);
+    saveStorage(STORAGE_KEYS.theme, id);
+    saveStorage(STORAGE_KEYS.themePicked, '1');
+  };
+
+  const chooseSkin = (id: HeroSkinId) => {
+    setSkinId(id);
+    saveStorage(STORAGE_KEYS.skin, id);
+  };
 
   useEffect(() => {
     onStatusChange?.(hud.score > 0 ? `${hud.score} 分` : '');
   }, [hud.score, onStatusChange]);
 
-  const syncHud = useCallback((st: GameState) => {
-    const hasCoinAhead = st.coins.some(c => !c.collected);
-    setHud(prev => {
-      if (
-        prev.phase === st.phase &&
-        prev.score === st.score &&
-        prev.runCoins === st.runCoins &&
-        prev.combo === st.combo &&
-        prev.maxCombo === st.maxCombo &&
-        prev.hasCoinAhead === hasCoinAhead
-      ) {
-        return prev;
-      }
-      return {
-        phase: st.phase,
-        score: st.score,
-        runCoins: st.runCoins,
-        combo: st.combo,
-        maxCombo: st.maxCombo,
-        hasCoinAhead
-      };
-    });
+  useEffect(() => {
+    if (!banner) return;
+    const timer = window.setTimeout(() => setBanner(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [banner]);
+
+  const syncHud = useCallback(() => {
+    const next = takeHudSnapshot(stateRef.current);
+    setHud(prev => (sameSnapshot(prev, next) ? prev : next));
   }, []);
+
+  /** 中断输入：桥还在伸长就收回，不算失误。 */
+  const interrupt = useCallback(() => {
+    pointerActiveRef.current = false;
+    lastFrameRef.current = 0;
+    if (cancelGrowing(stateRef.current)) syncHud();
+    stickAudio.stopGrow();
+    resumeHoldRef.current = 0.5;
+  }, [syncHud]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (paused) interrupt();
+  }, [paused, interrupt]);
+
+  const held = boardOpen || styleOpen;
+  useEffect(() => {
+    heldRef.current = held;
+    if (held) interrupt();
+  }, [held, interrupt]);
+
+  useEffect(() => {
+    const onHidden = () => { if (document.hidden) interrupt(); };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('blur', interrupt);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('blur', interrupt);
+    };
+  }, [interrupt]);
 
   const restartGame = useCallback(() => {
     stickAudio.stopGrow();
-    const fresh = createInitialState();
-    stateRef.current = fresh;
-    fxRef.current.reset();
+    stateRef.current = createInitialState();
+    fx.reset();
     pointerActiveRef.current = false;
-    setIsNewRecord(false);
-    syncHud(fresh);
-  }, [syncHud]);
+    hazardPassedRef.current = false;
+    unlockedRef.current = null;
+    resumeHoldRef.current = 0;
+    setSummary(null);
+    setBanner(null);
+    syncHud();
+  }, [fx, syncHud]);
 
   // Main animation loop
   useEffect(() => {
+    let raf = 0;
+
+    const addCoin = () => {
+      // 联网同步可能已经写入更大的累计值，取较大者再加，保证只增不减
+      const before = Math.max(coinsRef.current, readInt(STORAGE_KEYS.coins, 0));
+      const next = before + 1;
+      coinsRef.current = next;
+      saveStorage(STORAGE_KEYS.coins, String(next));
+      setTotalCoins(next);
+      const unlocked = HERO_SKINS.find(skin => skin.unlockAt === next);
+      if (unlocked) unlockedRef.current = unlocked;
+    };
+
     const loop = (now: number) => {
+      raf = window.requestAnimationFrame(loop);
       if (pausedRef.current) {
         lastFrameRef.current = 0;
-        rafRef.current = window.requestAnimationFrame(loop);
         return;
       }
       if (!lastFrameRef.current) lastFrameRef.current = now;
@@ -201,148 +236,156 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
       lastFrameRef.current = now;
 
       const state = stateRef.current;
-      const fx = fxRef.current;
-      const theme = themeRef.current;
-      const skin = skinRef.current;
-
-      const events = stepGame(state, dt);
+      let running = !heldRef.current;
+      if (running && resumeHoldRef.current > 0) {
+        resumeHoldRef.current -= dt;
+        running = state.phase === 'idle' || resumeHoldRef.current <= 0;
+      }
+      const events = running ? stepGame(state, dt) : [];
       fx.step(dt);
 
       if (state.phase === 'growing') {
         stickAudio.updateGrow(state.stick.length / WORLD.maxStickLength);
+      } else if (state.phase === 'rescuing' && running) {
+        fx.trail(state.hero.x, state.hero.y - 14, fx.getScene().coinFill);
       }
 
       if (events.length > 0) {
-        fx.consumeEvents(events, theme);
+        fx.consumeEvents(events, fx.getScene());
 
         for (const ev of events) {
-          if (ev.type === 'grow-end') {
-            stickAudio.stopGrow();
-          } else if (ev.type === 'stick-land') {
-            stickAudio.stickLand(ev.landedOnPlatform);
-          } else if (ev.type === 'bullseye') {
-            stickAudio.bullseye(ev.combo);
-            try { navigator.vibrate?.(14); } catch {}
-          } else if (ev.type === 'score') {
-            stickAudio.normalScore();
-          } else if (ev.type === 'flip') {
-            stickAudio.flip(ev.inverted);
-          } else if (ev.type === 'coin') {
-            stickAudio.coin();
-            try { navigator.vibrate?.(8); } catch {}
-            setTotalCoins(prev => {
-              const next = prev + 1;
-              saveStorage(STORAGE_KEYS.coins, String(next));
-              return next;
-            });
-          } else if (ev.type === 'bonk') {
-            stickAudio.fall(true);
-            try { navigator.vibrate?.([18, 24, 18]); } catch {}
-          } else if (ev.type === 'fall') {
-            stickAudio.fall(false);
-          } else if (ev.type === 'gameover') {
-            if (ev.score > bestRef.current) {
-              bestRef.current = ev.score;
-              setBestScore(ev.score);
-              setIsNewRecord(true);
-              saveStorage(STORAGE_KEYS.best, String(ev.score));
+          switch (ev.type) {
+            case 'grow-start':
+              stickAudio.startGrow();
+              break;
+            case 'grow-end':
+              stickAudio.stopGrow();
+              break;
+            case 'stick-land':
+              stickAudio.stickLand(ev.landedOnPlatform);
+              break;
+            case 'bullseye':
+              stickAudio.bullseye(ev.combo);
+              buzz(14);
+              break;
+            case 'score':
+              stickAudio.normalScore();
+              break;
+            case 'flip':
+              stickAudio.flip(ev.inverted);
+              if (!ev.inverted) setFlipLearned(true);
+              break;
+            case 'coin':
+              stickAudio.coin();
+              buzz(8);
+              addCoin();
+              break;
+            case 'shield-ready':
+              stickAudio.shieldReady();
+              break;
+            case 'rescue':
+              stickAudio.rescue();
+              buzz([12, 40, 24]);
+              break;
+            case 'hazard-pass':
+              hazardPassedRef.current = true;
+              break;
+            case 'platform-reach':
+              if (hazardPassedRef.current) {
+                setHazardLearned(true);
+                saveStorage(STORAGE_KEYS.hazardSeen, '1');
+              }
+              break;
+            case 'station':
+              stickAudio.station();
+              setBanner({ station: ev.station, name: getStationTheme(themeIdRef.current, ev.station).name });
+              break;
+            case 'bonk':
+            case 'hazard-hit':
+              stickAudio.fall(true);
+              buzz([18, 24, 18]);
+              break;
+            case 'fall':
+              stickAudio.fall(false);
+              break;
+            case 'gameover': {
+              gameoverAtRef.current = now;
+              const previousBest = Math.max(bestRef.current, readInt(STORAGE_KEYS.best, 0));
+              setSummary({ previousBest, unlocked: unlockedRef.current });
+              bestRef.current = Math.max(previousBest, ev.score);
+              setBestScore(bestRef.current);
+              saveStorage(STORAGE_KEYS.best, String(bestRef.current));
+              void syncProgress();
+              break;
             }
-            void syncProgress();
           }
         }
 
-        syncHud(state);
+        syncHud();
       }
 
       const canvas = canvasRef.current;
-      if (canvas) {
-        renderStickScene(canvas, state, theme, skin, fx);
-      }
-
-      rafRef.current = window.requestAnimationFrame(loop);
+      if (canvas) renderStickScene(canvas, state, skinRef.current, fx, dt);
     };
 
-    rafRef.current = window.requestAnimationFrame(loop);
+    raf = window.requestAnimationFrame(loop);
     return () => {
-      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      window.cancelAnimationFrame(raf);
       stickAudio.stopGrow();
     };
+  }, [fx, syncHud]);
+
+  // 单指操作：按住伸长、松手放下，走桥时点一下翻身
+  const press = useCallback(() => {
+    stickAudio.unlock();
+    if (pressAction(stateRef.current)) syncHud();
   }, [syncHud]);
 
-  // Unified primary press action (Hold to grow | Tap to flip while walking)
-  const handlePressStart = useCallback(() => {
-    const state = stateRef.current;
-    if (state.phase === 'idle') {
-      if (startGrowing(state)) {
-        stickAudio.startGrow();
-        syncHud(state);
-      }
-    } else if (state.phase === 'walking') {
-      if (toggleInvert(state)) {
-        setHasFlippedOnce(true);
-        syncHud(state);
-      }
-    }
+  const release = useCallback(() => {
+    if (releaseAction(stateRef.current)) syncHud();
   }, [syncHud]);
 
-  const handlePressEnd = useCallback(() => {
-    const state = stateRef.current;
-    if (state.phase === 'growing') {
-      if (releaseStick(state)) {
-        stickAudio.stopGrow();
-        syncHud(state);
-      }
-    }
-  }, [syncHud]);
-
-  // Pointer handlers on the interactive game stage
   const onStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // 多指时只认第一根手指
+    if (!e.isPrimary || (e.button !== 0 && e.pointerType === 'mouse')) return;
     if (stateRef.current.phase === 'gameover') return;
     setStyleOpen(false);
     pointerActiveRef.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    handlePressStart();
+    press();
   };
 
-  const onStagePointerUp = () => {
-    if (!pointerActiveRef.current) return;
+  const onStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary || !pointerActiveRef.current) return;
     pointerActiveRef.current = false;
-    handlePressEnd();
+    release();
   };
 
   // Keyboard support: Space / Enter / ArrowUp to grow/flip/restart; ArrowDown to flip
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current || e.repeat) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.tagName === 'INPUT')) {
-        return;
-      }
+    const isAction = (e: KeyboardEvent) => e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp';
 
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp') {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (pausedRef.current || heldRef.current || e.repeat) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('button, a, input, textarea, [contenteditable="true"]')) return;
+
+      if (isAction(e)) {
         e.preventDefault();
         if (stateRef.current.phase === 'gameover') {
-          restartGame();
+          // 坠落时的连按不应直接跳过结算
+          if (performance.now() - gameoverAtRef.current > 350) restartGame();
           return;
         }
-        setStyleOpen(false);
-        handlePressStart();
+        press();
       } else if (e.code === 'ArrowDown') {
         e.preventDefault();
-        if (stateRef.current.phase === 'walking') {
-          if (toggleInvert(stateRef.current)) {
-            setHasFlippedOnce(true);
-            syncHud(stateRef.current);
-          }
-        }
+        if (toggleInvert(stateRef.current)) syncHud();
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp') {
-        handlePressEnd();
-      }
+      if (isAction(e)) release();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -351,275 +394,122 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handlePressStart, handlePressEnd, restartGame, syncHud]);
+  }, [press, release, restartGame, syncHud]);
 
-  const stylePickerContent = (
-    <div className={styles.stylePanel}>
-      <div className={styles.styleSection} role="group" aria-label="场景主题">
-        <span className={styles.styleLabel}>氛围</span>
-        <div className={styles.swatchRow}>
-          {STICK_THEMES.map(item => (
-            <Button
-              key={item.id}
-              size="sm"
-              variant={item.id === themeId ? 'primary' : 'ghost'}
-              iconOnly
-              className={styles.swatchBtn}
-              aria-label={item.name}
-              aria-pressed={item.id === themeId}
-              title={item.name}
-              onClick={() => setThemeId(item.id)}
-            >
-              <span
-                className={styles.themeDot}
-                style={{
-                  background: `linear-gradient(135deg, ${item.swatch[0]}, ${item.swatch[1]})`
-                }}
-                aria-hidden="true"
-              />
-            </Button>
-          ))}
-        </div>
-      </div>
+  let hint: { text: string; icon?: 'swap' } | null = null;
+  if (!hazardLearned && hud.hazard !== 'none') {
+    if (hud.hazard === 'passed') hint = { text: '再点翻回', icon: 'swap' };
+    else if (hud.phase === 'walking') hint = hud.inverted ? null : { text: '点击翻身', icon: 'swap' };
+    else if (hud.phase === 'idle' || hud.phase === 'growing') hint = { text: '前方障碍，过桥时翻到桥下' };
+  } else if (!flipLearned && hud.phase === 'walking') {
+    if (hud.inverted) hint = hud.coinAhead ? null : { text: '再点翻回', icon: 'swap' };
+    else if (hud.coinAhead) hint = { text: '点击翻身，吃到星币', icon: 'swap' };
+  }
 
-      <div className={styles.styleSection} role="group" aria-label="角色外观">
-        <span className={styles.styleLabel}>角色</span>
-        <div className={styles.skinGrid}>
-          {HERO_SKINS.map(skin => (
-            <Button
-              key={skin.id}
-              size="sm"
-              variant={skin.id === skinId ? 'primary' : 'outline'}
-              className={styles.skinBtn}
-              aria-pressed={skin.id === skinId}
-              onClick={() => setSkinId(skin.id)}
-            >
-              <span
-                className={styles.skinDot}
-                style={{ backgroundColor: skin.body, borderColor: skin.accent }}
-                aria-hidden="true"
-              />
-              <span>{skin.name}</span>
-            </Button>
-          ))}
-        </div>
-      </div>
-    </div>
+  // 局部深浅范围会按默认皮肤重算，曜黑这类整套改色的皮肤要在同一层重新声明
+  const siteSkin = document.documentElement.dataset.skin;
+
+  const controls = (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        aria-label={muted ? '开启音效' : '静音'}
+        aria-pressed={muted}
+        title={muted ? '开启音效' : '静音'}
+        onClick={() => setMuted(m => !m)}
+      >
+        <Icon name={muted ? 'sound-muted' : 'sound'} />
+      </Button>
+      <Popover
+        trigger="click"
+        placement="bottomRight"
+        open={styleOpen}
+        onOpenChange={setStyleOpen}
+        fitViewport
+        boundaryPadding={12}
+        width="min(320px, calc(100vw - 24px))"
+        content={
+          <StickWardrobe theme={themeId} skin={skinId} coins={totalCoins} onTheme={chooseTheme} onSkin={chooseSkin} />
+        }
+      >
+        <Button size="sm" variant="ghost" iconOnly aria-label="场景与角色" aria-expanded={styleOpen} title="场景与角色">
+          <Icon name="skin" />
+        </Button>
+      </Popover>
+    </>
   );
 
-  const showHoldHint = hud.phase === 'idle' && hud.score === 0;
-  const showFlipHint = hud.phase === 'walking' && hud.hasCoinAhead && !hasFlippedOnce;
-
   return (
-    <div className={`${embedded ? styles.embedded : 'app-screen'} ${styles.root}`}>
-      {embedded ? (
-        <div className={styles.embeddedControls} onPointerDown={(e) => e.stopPropagation()}>
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            aria-label={muted ? '开启音效' : '静音'}
-            aria-pressed={muted}
-            title={muted ? '开启音效' : '静音'}
-            onClick={() => setMuted(m => !m)}
-          >
-            <Icon name={muted ? 'audio-muted' : 'audio'} />
-          </Button>
-          <Popover
-            trigger="click"
-            placement="bottomRight"
-            open={styleOpen}
-            onOpenChange={setStyleOpen}
-            fitViewport
-            boundaryPadding={12}
-            width="min(256px, calc(100vw - 24px))"
-            content={stylePickerContent}
-          >
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              aria-label="切换氛围与角色"
-              aria-expanded={styleOpen}
-              title="氛围与角色"
-            >
-              <Icon name="palette" />
-            </Button>
-          </Popover>
-        </div>
-      ) : (
-        <TopBar
-          className={styles.topBar}
-          middle="星桥"
-          backHref="/games?from=stick"
-          backLabel="星游"
-          primaryAction={
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              aria-label="全站排行"
-              title="排行"
-              onClick={() => setBoardOpen(true)}
-            >
-              <Icon name="trophy" />
-            </Button>
-          }
-          right={
-            <div className={styles.topControls}>
-              <span className={styles.coinPill} aria-label={`星币 ${totalCoins}`}>
-                <Icon name="star-filled" size="sm" className={styles.coinIcon} />
-                <span>{totalCoins}</span>
-              </span>
-
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
-                aria-label={muted ? '开启音效' : '静音'}
-                aria-pressed={muted}
-                title={muted ? '开启音效' : '静音'}
-                onClick={() => setMuted(m => !m)}
-              >
-                <Icon name={muted ? 'audio-muted' : 'audio'} />
+    <>
+      {/* 界面浮在天空上，深浅跟随场景而不是页面主题，否则浅色页面里的标题在夜空上看不清 */}
+      <div data-skin={siteSkin} className={`${theme.hudInk === 'light' ? 'dark' : 'light'} ${embedded ? styles.embedded : 'app-screen'} ${styles.root}`}>
+        {embedded ? (
+          <div className={styles.embeddedControls}>{controls}</div>
+        ) : (
+          <TopBar
+            className={styles.topBar}
+            middle="星桥"
+            backHref="/games?from=stick"
+            backLabel="星游"
+            primaryAction={
+              <Button size="sm" variant="ghost" iconOnly aria-label="全站排行" title="排行" onClick={() => setBoardOpen(true)}>
+                <Icon name="trophy" />
               </Button>
+            }
+            right={
+              <div className={styles.topControls}>
+                {controls}
+                <ThemeToggle />
+              </div>
+            }
+          />
+        )}
 
-              <Popover
-                trigger="click"
-                placement="bottomRight"
-                open={styleOpen}
-                onOpenChange={setStyleOpen}
-                fitViewport
-                boundaryPadding={12}
-                width="min(256px, calc(100vw - 24px))"
-                content={stylePickerContent}
-              >
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  aria-label="切换氛围与角色"
-                  aria-expanded={styleOpen}
-                  title="氛围与角色"
-                >
-                  <Icon name="palette" />
-                </Button>
-              </Popover>
+        <main className={styles.stage} onPointerDown={onStagePointerDown} onPointerUp={onStagePointerUp} onPointerCancel={interrupt}>
+          <canvas ref={canvasRef} className={styles.canvas} aria-label="星桥：按住搭桥，走桥时点击翻身" />
 
-              <ThemeToggle />
+          <StickHud hud={hud} best={bestScore} />
+
+          {banner && hud.phase !== 'gameover' ? (
+            <div key={banner.station} className={styles.banner} role="status">
+              <span className={styles.bannerTitle}>第 {banner.station} 站</span>
+              {themeId === 'journey' ? <span className={styles.bannerName}>{banner.name}</span> : null}
             </div>
-          }
-        />
-      )}
+          ) : null}
 
-      <main className={styles.stage} onPointerDown={onStagePointerDown} onPointerUp={onStagePointerUp} onPointerCancel={onStagePointerUp}>
-        <canvas
-          ref={canvasRef}
-          className={styles.canvas}
-          aria-label="星桥游戏画布：按住搭桥，走桥时点击倒挂收集星币"
-        />
-
-        {/* Floating Minimalist Score HUD */}
-        <div className={styles.hud} aria-live="polite">
-          <div key={hud.score} className={`${styles.scoreBadge} ${hud.score > 0 ? styles.scorePop : ''}`}>
-            {hud.score}
-          </div>
-
-          <div className={styles.metaRow}>
-            {bestScore > 0 ? (
-              <span className={styles.bestPill}>
-                <Icon name="thunderbolt-filled" size="sm" />
-                <span>{bestScore}</span>
+          {hud.phase === 'idle' && hud.bridges === 0 ? (
+            <div className={styles.hintDock} aria-hidden="true">
+              <span className={styles.pulseRing}>
+                <span className={styles.pulseDot} />
               </span>
-            ) : null}
-
-            {hud.combo >= 1 ? (
-              <span key={hud.combo} className={styles.comboPill}>
-                <Icon name="heart-filled" size="sm" />
-                <span>×{hud.combo}</span>
+              <span className={styles.hintPill}>按住搭桥，松手放下</span>
+            </div>
+          ) : hint ? (
+            <div className={styles.flipHint} role="status">
+              <span className={styles.hintPill}>
+                {hint.icon ? <Icon name={hint.icon} size="sm" /> : null}
+                {hint.text}
               </span>
-            ) : null}
-          </div>
-        </div>
+            </div>
+          ) : null}
 
-        {/* Ultra-minimalist initial hold cue */}
-        {showHoldHint ? (
-          <div className={styles.hintDock} aria-hidden="true">
-            <span className={styles.pulseRing}>
-              <span className={styles.pulseDot} />
-            </span>
-            <span className={styles.hintPill}>按住搭桥</span>
-          </div>
-        ) : null}
-
-        {/* One-time flip cue when walking over the first star coin */}
-        {showFlipHint ? (
-          <div className={styles.flipHint} aria-hidden="true">
-            <span className={styles.hintPill}>
-              <Icon name="swap" size="sm" />
-              <span>点击倒挂</span>
-            </span>
-          </div>
-        ) : null}
-
-        {/* Sleek Game Over Overlay */}
-        {hud.phase === 'gameover' ? (
-          <div
-            className={styles.overlay}
-            onPointerDown={e => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label="本局结算"
-          >
-            <Card className={styles.resultCard} padding="none" bodyWrap={false}>
-              <div className={styles.resultHeader}>
-                {isNewRecord ? <span className={styles.recordTag}>新纪录</span> : null}
-                <div className={styles.resultScore}>{hud.score}</div>
-              </div>
-
-              <div className={styles.statsGrid}>
-                <div className={styles.statBox}>
-                  <span className={styles.statValue}>{bestScore}</span>
-                  <span className={styles.statLabel}>最高</span>
-                </div>
-                <div className={styles.statBox}>
-                  <span className={styles.statValue}>
-                    <Icon name="star-filled" size="sm" className={styles.coinIcon} />
-                    {hud.runCoins}
-                  </span>
-                  <span className={styles.statLabel}>星币</span>
-                </div>
-                <div className={styles.statBox}>
-                  <span className={styles.statValue}>
-                    {hud.maxCombo > 0 ? `×${hud.maxCombo}` : '—'}
-                  </span>
-                  <span className={styles.statLabel}>连击</span>
-                </div>
-              </div>
-
-              <div className={styles.resultActions}>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className={styles.restartBtn}
-                  icon={<Icon name="reload" />}
-                  onClick={restartGame}
-                >
-                  再来一局
-                </Button>
-                <ShareResultButton
-                  payload={{ kind: 'score', game: 'stick', score: hud.score }}
-                  onShareScore={onShareScore}
-                  size="lg"
-                />
-              </div>
-            </Card>
-          </div>
-        ) : null}
-      </main>
+          {hud.phase === 'gameover' && summary ? (
+            <StickResult
+              hud={hud}
+              summary={summary}
+              skinId={skinId}
+              onWear={skin => chooseSkin(skin.id)}
+              onRestart={restartGame}
+              onShareScore={onShareScore}
+            />
+          ) : null}
+        </main>
+      </div>
       {!embedded ? (
         <GameLeaderboardModal open={boardOpen} gameId="stick" onClose={() => setBoardOpen(false)} />
       ) : null}
-    </div>
+    </>
   );
 }

@@ -6,6 +6,8 @@ export interface Platform {
   moveRange: number;
   moveSpeed: number;
   movePhase: number;
+  /** 站台所属的站点序号，0 表示普通平台。 */
+  station: number;
   bullseyeHit: boolean;
 }
 
@@ -17,12 +19,20 @@ export interface StarCoin {
   bobPhase: number;
 }
 
+export interface Hazard {
+  id: string;
+  x: number;
+  phase: number;
+  cleared: boolean;
+}
+
 export type GamePhase =
   | 'idle'
   | 'growing'
   | 'falling'
   | 'walking'
   | 'sliding'
+  | 'rescuing'
   | 'dying'
   | 'gameover';
 
@@ -37,8 +47,13 @@ export type GameEvent =
   | { type: 'bonk'; x: number; y: number }
   | { type: 'platform-reach'; x: number; y: number }
   | { type: 'fall'; x: number; y: number }
+  | { type: 'hazard-hit'; x: number; y: number }
+  | { type: 'hazard-pass'; x: number; y: number }
+  | { type: 'shield-ready'; x: number; y: number }
+  | { type: 'rescue'; x: number; y: number }
+  | { type: 'station'; station: number; x: number; y: number }
   | { type: 'ready' }
-  | { type: 'gameover'; score: number; runCoins: number; maxCombo: number };
+  | { type: 'gameover'; score: number; runCoins: number; maxCombo: number; bridges: number; station: number };
 
 export interface StickState {
   originX: number;
@@ -70,6 +85,13 @@ export interface GameState {
   combo: number;
   maxCombo: number;
   perfectCount: number;
+  bridges: number;
+  station: number;
+  energy: number;
+  shield: boolean;
+  holdQueued: boolean;
+  flipQueued: boolean;
+  rescue: { t: number; fromX: number; toX: number } | null;
   nextPlatformId: number;
   cameraX: number;
   targetCameraX: number;
@@ -78,9 +100,11 @@ export interface GameState {
   platforms: Platform[];
   currentIndex: number;
   coins: StarCoin[];
+  hazards: Hazard[];
   stick: StickState;
   hero: HeroState;
   events: GameEvent[];
+  pending: GameEvent[];
 }
 
 export declare const WORLD: {
@@ -90,6 +114,7 @@ export declare const WORLD: {
   initialPlatformWidth: number;
   stickGrowSpeed: number;
   maxStickLength: number;
+  minStickLength: number;
   stickFallGravity: number;
   walkSpeed: number;
   slideSpeed: number;
@@ -99,20 +124,29 @@ export declare const WORLD: {
   heroHeight: number;
   coinPickupRadius: number;
   invertBonkGrace: number;
+  hazardReach: number;
+  hazardMargin: number;
+  hazardWalkSpeed: number;
+  rescueDuration: number;
 };
+
+export declare const STATION_LENGTH: number;
+export declare const ENERGY_MAX: number;
+export declare function bullseyePoints(combo: number): number;
+export declare function stationOf(bridges: number): number;
 
 export declare function createPlatform(
   x: number,
   w: number,
-  opts?: { id?: number; moveRange?: number; moveSpeed?: number; movePhase?: number }
+  opts?: { id?: number; moveRange?: number; moveSpeed?: number; movePhase?: number; station?: number }
 ): Platform;
 
 export declare function generateNextStage(
   currentPlatform: Platform,
-  score: number,
+  bridges: number,
   nextId: number,
   rng?: () => number
-): { platform: Platform; coins: StarCoin[] };
+): { platform: Platform; coins: StarCoin[]; hazards: Hazard[] };
 
 export declare function createInitialState(rng?: () => number): GameState;
 
@@ -124,5 +158,8 @@ export declare function evaluateStickLanding(state: GameState): {
 
 export declare function startGrowing(state: GameState): boolean;
 export declare function releaseStick(state: GameState): boolean;
+export declare function cancelGrowing(state: GameState): boolean;
 export declare function toggleInvert(state: GameState): boolean;
+export declare function pressAction(state: GameState): 'grow' | 'flip' | 'queue' | null;
+export declare function releaseAction(state: GameState): boolean;
 export declare function stepGame(state: GameState, dt: number, rng?: () => number): GameEvent[];
