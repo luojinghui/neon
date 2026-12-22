@@ -141,6 +141,64 @@ function drawDiamondMark(ctx: CanvasRenderingContext2D, x: number, y: number, r:
   ctx.fill();
 }
 
+/** Deterministic noise so grain and nap stay identical between redraws. */
+function seededRandom(start: number) {
+  let seed = start;
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+
+/** Long, slightly wavy fibres following the length of each hardwood rail. */
+function drawRailGrain(ctx: CanvasRenderingContext2D, s: number) {
+  const rand = seededRandom(4211);
+  const outerL = OUTER_HALF_L * s;
+  const outerW = OUTER_HALF_W * s;
+  const railW = RAIL_W * s;
+  ctx.lineWidth = Math.max(0.6, s * 0.0026);
+  for (const vertical of [false, true]) {
+    const length = vertical ? outerW : outerL;
+    const edge = vertical ? outerL : outerW;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 26; i += 1) {
+        const across = side * (edge - rand() * railW);
+        const start = -length + rand() * length * 1.4;
+        const span = length * (0.3 + rand() * 0.9);
+        const bend = (rand() - 0.5) * railW * 0.16;
+        ctx.strokeStyle = rand() > 0.32 ? `rgba(28, 12, 4, ${0.08 + rand() * 0.16})` : `rgba(255, 214, 160, ${0.05 + rand() * 0.08})`;
+        ctx.beginPath();
+        if (vertical) {
+          ctx.moveTo(across, start);
+          ctx.quadraticCurveTo(across + bend, start + span / 2, across, start + span);
+        } else {
+          ctx.moveTo(start, across);
+          ctx.quadraticCurveTo(start + span / 2, across + bend, start + span, across);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+/** Slotted screw that fixes the metal castings to the rail. */
+function drawScrew(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, slot: number) {
+  const head = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  head.addColorStop(0, '#fff3cf');
+  head.addColorStop(0.55, '#b98d48');
+  head.addColorStop(1, '#5a3d18');
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = head;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - Math.cos(slot) * r * 0.7, y - Math.sin(slot) * r * 0.7);
+  ctx.lineTo(x + Math.cos(slot) * r * 0.7, y + Math.sin(slot) * r * 0.7);
+  ctx.strokeStyle = 'rgba(40, 22, 6, 0.75)';
+  ctx.lineWidth = Math.max(0.7, r * 0.26);
+  ctx.stroke();
+}
+
 /** Shared Chinese 8-ball (中式八球) table geometry: hardwood rail, metallic castings, rounded cushion jaws & high-contrast pockets. */
 function drawChinese8BallTable(
   ctx: CanvasRenderingContext2D,
@@ -178,6 +236,10 @@ function drawChinese8BallTable(
   ctx.roundRect(-outerW / 2, -outerH / 2, outerW, outerH, cornerRadius);
   ctx.fillStyle = railGrad;
   ctx.fill();
+  ctx.save();
+  ctx.clip();
+  drawRailGrain(ctx, s);
+  ctx.restore();
 
   // 3. Chinese 8-ball flush metallic corner castings & side pocket saddle plates
   ctx.save();
@@ -196,12 +258,18 @@ function drawChinese8BallTable(
         sx * (outerW / 2),
         sz * (outerH / 2)
       );
-      metalGrad.addColorStop(0, theme.trim);
-      metalGrad.addColorStop(0.35, '#fbf9f3');
-      metalGrad.addColorStop(0.68, theme.trim);
-      metalGrad.addColorStop(1, 'rgba(66, 52, 34, 0.92)');
+      // Brushed metal: narrow specular band between darker shoulders
+      metalGrad.addColorStop(0, '#6f5228');
+      metalGrad.addColorStop(0.24, theme.trim);
+      metalGrad.addColorStop(0.5, theme.trim);
+      metalGrad.addColorStop(0.6, '#fdf6e2');
+      metalGrad.addColorStop(0.7, theme.trim);
+      metalGrad.addColorStop(1, '#54391a');
       ctx.fillStyle = metalGrad;
       ctx.fillRect(x0, z0, cornerArm, cornerArm);
+      const screwR = Math.max(1.6, s * 0.0105);
+      drawScrew(ctx, sx * (outerW / 2 - cornerArm * 0.86), sz * (outerH / 2 - RAIL_W * s * 0.4), screwR, 0.6 * sx * sz);
+      drawScrew(ctx, sx * (outerW / 2 - RAIL_W * s * 0.4), sz * (outerH / 2 - cornerArm * 0.86), screwR, 1.9 * sx * sz);
 
       // Crisp seam where metallic corner casting meets the hardwood rail
       ctx.strokeStyle = 'rgba(18, 12, 8, 0.52)';
@@ -231,13 +299,18 @@ function drawChinese8BallTable(
     const zStart = sz > 0 ? hw + cw - 2 : -outerH / 2;
     const plateH = outerH / 2 - (hw + cw) + 2;
     const sideGrad = ctx.createLinearGradient(-sidePlateHalfW, 0, sidePlateHalfW, 0);
-    sideGrad.addColorStop(0, 'rgba(72, 56, 36, 0.88)');
-    sideGrad.addColorStop(0.2, theme.trim);
-    sideGrad.addColorStop(0.5, '#fbf9f3');
-    sideGrad.addColorStop(0.8, theme.trim);
-    sideGrad.addColorStop(1, 'rgba(72, 56, 36, 0.88)');
+    sideGrad.addColorStop(0, '#6f5228');
+    sideGrad.addColorStop(0.22, theme.trim);
+    sideGrad.addColorStop(0.42, theme.trim);
+    sideGrad.addColorStop(0.5, '#fdf6e2');
+    sideGrad.addColorStop(0.58, theme.trim);
+    sideGrad.addColorStop(0.78, theme.trim);
+    sideGrad.addColorStop(1, '#6f5228');
     ctx.fillStyle = sideGrad;
     ctx.fillRect(-sidePlateHalfW, zStart, sidePlateHalfW * 2, plateH);
+    for (const side of [-1, 1]) {
+      drawScrew(ctx, side * sidePlateHalfW * 0.82, sz * (outerH / 2 - RAIL_W * s * 0.4), Math.max(1.6, s * 0.0105), 0.9 * side);
+    }
 
     // Seam lines against hardwood rail
     ctx.strokeStyle = 'rgba(18, 12, 8, 0.5)';
@@ -283,11 +356,7 @@ function drawChinese8BallTable(
 
   if (detailed) {
     // Woven wool nap: deterministic fine speckle batched into two fills
-    let seed = 1337;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
+    const rand = seededRandom(1337);
     const count = Math.min(6000, Math.round((innerBedW * innerBedH) / 55));
     const light = new Path2D();
     const dark = new Path2D();
@@ -1360,6 +1429,30 @@ export class PoolCanvasRenderer {
         }
       }
     }
+    this.fadeEdges(ctx);
+  }
+
+  /** A long cue leaves the canvas: dissolve it in the empty margin instead of cutting it off hard. */
+  private fadeEdges(ctx: CanvasRenderingContext2D) {
+    const m = 12; // never exceeds the minimum table margin in resize()
+    const w = this.width;
+    const h = this.height;
+    const strips: Array<[number, number, number, number, number, number, number, number]> = [
+      [0, 0, m, h, 0, 0, m, 0],
+      [w - m, 0, m, h, w, 0, w - m, 0],
+      [0, 0, w, m, 0, 0, 0, m],
+      [0, h - m, w, m, 0, h, 0, h - m]
+    ];
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    for (const [x, y, sw, sh, x0, y0, x1, y1] of strips) {
+      const fade = ctx.createLinearGradient(x0, y0, x1, y1);
+      fade.addColorStop(0, '#000000');
+      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = fade;
+      ctx.fillRect(x, y, sw, sh);
+    }
+    ctx.restore();
   }
 
   private drawTrails(ctx: CanvasRenderingContext2D) {
@@ -1792,7 +1885,12 @@ export class PoolCanvasRenderer {
 
     // Drop shadow under cue stick
     ctx.save();
-    ctx.translate(4, 6);
+    // The context is rotated with the cue: undo that so the shadow always falls down-right on screen
+    const shadowAngle = -(screenAngle + Math.PI);
+    ctx.translate(
+      4 * Math.cos(shadowAngle) - 7 * Math.sin(shadowAngle),
+      4 * Math.sin(shadowAngle) + 7 * Math.cos(shadowAngle)
+    );
     ctx.beginPath();
     ctx.moveTo(gap, -tipHalf);
     ctx.lineTo(gap + cueLen, -buttHalf);
@@ -1862,6 +1960,14 @@ export class PoolCanvasRenderer {
     drawSegment(wrapEnd, cueLen, style.butt);
     drawSegment(cueLen - Math.max(5, 0.016 * s), cueLen, style.ring);
 
+    // Rounded cylinder shading: darker flanks across the whole taper
+    const flank = ctx.createLinearGradient(0, -buttHalf, 0, buttHalf);
+    flank.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+    flank.addColorStop(0.32, 'rgba(0, 0, 0, 0)');
+    flank.addColorStop(0.62, 'rgba(0, 0, 0, 0)');
+    flank.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
+    drawSegment(0, cueLen, flank);
+
     // Subtle cylindrical top highlight along entire cue length
     ctx.beginPath();
     ctx.moveTo(gap + tipLen, -tipHalf * 0.42);
@@ -1874,7 +1980,41 @@ export class PoolCanvasRenderer {
   }
 }
 
-/** Lightweight miniature pool table preview for the Lobby hero card. */
+const lobbyTableCache = new WeakMap<HTMLCanvasElement, { key: string; table: HTMLCanvasElement }>();
+
+/** The static table (with a thick wooden body under it) only changes with cloth or size. */
+function lobbyTable(canvas: HTMLCanvasElement, theme: ClothTheme, scale: number, dpr: number) {
+  const key = `${canvas.width}x${canvas.height}|${theme.id}`;
+  const cached = lobbyTableCache.get(canvas);
+  if (cached?.key === key) return cached.table;
+  const table = document.createElement('canvas');
+  table.width = canvas.width;
+  table.height = canvas.height;
+  const ctx = table.getContext('2d');
+  if (ctx) {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(dpr, dpr);
+    const bodyW = OUTER_HALF_L * 2 * scale;
+    const bodyH = OUTER_HALF_W * 2 * scale;
+    const depth = scale * 0.13;
+    const body = ctx.createLinearGradient(0, bodyH / 2 - depth, 0, bodyH / 2 + depth);
+    body.addColorStop(0, theme.railDark);
+    body.addColorStop(1, '#1b0e07');
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = scale * 0.09 * dpr;
+    ctx.shadowOffsetY = scale * 0.03 * dpr;
+    ctx.beginPath();
+    ctx.roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH + depth, RAIL_W * scale);
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    drawChinese8BallTable(ctx, theme, scale, { detailed: true });
+  }
+  lobbyTableCache.set(canvas, { key, table });
+  return table;
+}
+
+/** Lightweight miniature pool table preview for the Lobby hero. */
 export function drawLobbyTablePreview(
   canvas: HTMLCanvasElement,
   clothId: string,
@@ -1905,15 +2045,15 @@ export function drawLobbyTablePreview(
   ctx.clearRect(0, 0, pw, ph);
   ctx.scale(dpr, dpr);
 
-  const pad = 16;
-  const scale = Math.min((w - pad * 2) / (OUTER_HALF_L * 2), (h - pad * 2) / (OUTER_HALF_W * 2));
+  // Leave room for the cue butt on the left and the table body plus its shadow below
+  const scale = Math.min((w - 8) / ((OUTER_HALF_L + 0.14) * 2), (h - 8) / ((OUTER_HALF_W + 0.24) * 2));
   const cx = w / 2;
   const cy = h / 2;
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  drawChinese8BallTable(ctx, theme, scale, { detailed: false });
+  ctx.drawImage(lobbyTable(canvas, theme, scale, dpr), -w / 2, -h / 2, w, h);
 
   // Cue ball & 15-ball triangle preview
   const rPx = Math.max(4, R * scale);
@@ -1938,9 +2078,14 @@ export function drawLobbyTablePreview(
       ctx.fillRect(bx - rPx, by - rPx * 0.48, rPx * 2, rPx * 0.96);
       ctx.restore();
     }
+    const shade = ctx.createRadialGradient(bx - rPx * 0.34, by - rPx * 0.36, rPx * 0.05, bx, by, rPx);
+    shade.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+    shade.addColorStop(0.22, 'rgba(255, 255, 255, 0.22)');
+    shade.addColorStop(0.55, 'rgba(0, 0, 0, 0.04)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
     ctx.beginPath();
-    ctx.arc(bx - rPx * 0.28, by - rPx * 0.3, rPx * 0.28, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.arc(bx, by, rPx, 0, Math.PI * 2);
+    ctx.fillStyle = shade;
     ctx.fill();
   };
 

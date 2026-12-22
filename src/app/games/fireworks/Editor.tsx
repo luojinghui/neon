@@ -7,7 +7,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { characters, validGreeting, validSign, validEmoji } from '@/lib/fireworksText';
 import { surface } from './landscape';
 import { analyse, thumbnail } from './media';
-import { analysePortrait, createPortraitDetector } from './portrait';
+import { analysePhoto, createPortraitDetector } from './portrait';
 import { paintOutline } from './renderer';
 import { endings, palette, presets, sequenceFor, showDuration, showLengths, type Show, type Outline, type Segment } from './show';
 import { CueList, label } from './CueList';
@@ -118,13 +118,14 @@ async function processPhoto(
   density: number,
   detector: () => Promise<Detector | undefined>
 ): Promise<Photo> {
-  const pixels = thumbnail(source, region(source, crop));
+  const frame = region(source, crop);
+  const pixels = thumbnail(source, frame);
   const { canvas } = pixels;
   // Transparent artwork already has a foreground mask. Avoid loading the models for it.
   const data = pixels.getImageData(0, 0, canvas.width, canvas.height).data;
   let clear = 0;
   for (let i = 3; i < data.length; i += 4) if (data[i] < 30) clear++;
-  const { sample } = analysePortrait(canvas, clear > canvas.width * canvas.height * 0.25 ? undefined : await detector(), data);
+  const { sample } = analysePhoto(source, frame, clear > canvas.width * canvas.height * 0.25 ? undefined : await detector(), pixels);
   return { source, crop, preview: canvas.toDataURL('image/webp', 0.86), density, sample, points: sample(density) };
 }
 

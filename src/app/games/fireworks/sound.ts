@@ -1,3 +1,4 @@
+import { LIFT_VARIANTS, synthesizeLift } from './lift';
 import { duration as legacyDuration, rhythm, type sequenceFor, type Shell, type Show } from './show';
 
 const clips = ['bloom-0', 'bloom-1', 'bloom-2', 'bloom-3'] as const;
@@ -124,7 +125,7 @@ export class Sound {
   private fx?: GainNode;
   private limiter?: DynamicsCompressorNode;
   private capture?: MediaStreamAudioDestinationNode;
-  private noise?: AudioBuffer;
+  private lifts = new Map<number, AudioBuffer>();
   private notes?: GainNode;
   private files = new Map<Clip, Promise<ArrayBuffer | null>>();
   private samples = new Map<Clip, Promise<AudioBuffer | null>>();
@@ -278,43 +279,34 @@ export class Sound {
     });
   }
 
-  // A short mortar puff, a thinning exhaust and a soft, slightly uneven
-  // whistle all filter the same air noise. Schedule on the show's audio clock.
-  private lift(c: AudioContext, output: AudioNode, at: number, x: number, level: number) {
-    if (!this.noise) {
-      this.noise = c.createBuffer(1, 72000, 24000);
-      const data = this.noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  // Variants are rendered on first use and shared by every later launch, so
+  // a shot costs one source node instead of a bank of automated filters.
+  private lift(c: AudioContext, output: AudioNode, at: number, x: number, level: number, seed: number) {
+    const variant = Math.floor(seed * 977) % LIFT_VARIANTS;
+    let buffer = this.lifts.get(variant);
+    if (!buffer) {
+      const samples = synthesizeLift(32000, variant);
+      buffer = c.createBuffer(1, samples.length, 32000);
+      buffer.copyToChannel(samples, 0);
+      this.lifts.set(variant, buffer);
     }
     const source = c.createBufferSource();
-    source.buffer = this.noise;
+    source.buffer = buffer;
+    // Small shells are lighter and higher. Keep the change subtle enough for
+    // the ascent to still meet its break.
+    source.playbackRate.value = 0.97 + 0.07 * ((seed * 61) % 1) + 0.05 * Math.max(0, 1 - level);
     const pan = c.createStereoPanner();
     const position = (x - 0.5) * 1.56;
     pan.pan.setValueAtTime(position * 0.72, at);
     pan.pan.linearRampToValueAtTime(position, at + 0.86);
-    const bus = c.createGain();
-    bus.gain.value = level;
-    bus.connect(pan).connect(output);
-
-    const layer = (q: number, pitch: [number, number][], volume: [number, number][]) => {
-      const filter = c.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.Q.value = q;
-      const tune = 0.9 + Math.random() * 0.2;
-      filter.frequency.setValueAtTime(pitch[0][1] * tune, at);
-      for (const [s, hz] of pitch.slice(1)) filter.frequency.exponentialRampToValueAtTime(hz * tune, at + s);
-      const gain = c.createGain();
-      gain.gain.setValueAtTime(0, at);
-      for (const [s, v] of volume) gain.gain.linearRampToValueAtTime(v, at + s);
-      source.connect(filter).connect(gain).connect(bus);
-    };
-    layer(0.75, [[0, 295], [0.17, 88]], [[0.006, 0.84], [0.054, 0.31], [0.17, 0]]);
-    layer(0.68, [[0, 930], [0.315, 1790], [0.9, 590]],
-      [[0.018, 0.105], [0.234, 0.084], [0.63, 0.034], [0.9, 0]]);
-    layer(24, [[0, 1110], [0.342, 1700], [0.504, 1630], [0.9, 1020]],
-      [[0.072, 0], [0.288, 0.067 + Math.random() * 0.063], [0.594, 0.055], [0.864, 0]]);
-    source.start(at, 2 * Math.random());
-    source.stop(at + 0.9);
+    const air = c.createBiquadFilter();
+    air.type = 'lowpass';
+    air.Q.value = -3;
+    air.frequency.value = 2600 + 7400 * Math.min(1, level);
+    const gain = c.createGain();
+    gain.gain.value = level;
+    source.connect(air).connect(gain).connect(pan).connect(output);
+    source.start(at);
     return source;
   }
 
@@ -322,7 +314,7 @@ export class Sound {
     const c = this.unlock();
     if (!c) return;
     // An explicit audition doesn't change the show's mute settings.
-    this.remember(this.lift(c, c.destination, c.currentTime, 0.5, 1));
+    this.remember(this.lift(c, c.destination, c.currentTime, 0.5, 1, Math.random()));
   }
 
   async effect(rising: boolean, shell: Shell, when?: number) {
@@ -350,7 +342,7 @@ export class Sound {
     if (rising) {
       if (concurrent >= 4) return;
       const level = size ** 1.2 / Math.sqrt(1 + concurrent * 0.36);
-      this.remember(this.lift(c, this.fx!, at, x, level), effect);
+      this.remember(this.lift(c, this.fx!, at, x, level, seed), effect);
       return;
     }
     if (!buffer || concurrent >= 8) return;
@@ -377,7 +369,7 @@ export class Sound {
     this.capture?.stream.getTracks().forEach(track => track.stop());
     this.capture = undefined;
     this.limiter = undefined;
-    this.noise = undefined;
+    this.lifts.clear();
     this.context = undefined;
     this.samples.clear();
   }

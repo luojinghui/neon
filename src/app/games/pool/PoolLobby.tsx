@@ -1,30 +1,29 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Icon, type IconName } from '@/components/ui/icon';
-import { Tabs } from '@/components/ui/tabs';
+import { Icon } from '@/components/ui/icon';
 import type { AiDifficulty } from './ai';
-import { CLOTH_THEMES, CUE_STYLES } from './cues';
+import { poolAudio } from './audio';
+import { CLOTH_THEMES, clothTheme, CUE_STYLES, cueStyle } from './cues';
+import { ChoiceGroup, clothVars, GameKey, hallClass, PoolBall } from './parts';
 import { loadRecord, type PoolRecord } from './record';
 import { drawLobbyTablePreview } from './renderer';
-import styles from './pool.module.css';
+import styles from './lobby.module.css';
 
 export type PoolMode = 'ai' | 'pvp' | 'practice';
 
-const MODE_OPTIONS: Array<{ id: PoolMode; title: string; icon: IconName }> = [
-  { id: 'ai', title: '人机', icon: 'rocket' },
-  { id: 'pvp', title: '双人', icon: 'team' },
-  { id: 'practice', title: '练习', icon: 'aim' }
+const MODE_OPTIONS: Array<{ id: PoolMode; name: string; ball: number; mark: ReactNode }> = [
+  { id: 'ai', name: '人机', ball: 8, mark: 'AI' },
+  { id: 'pvp', name: '双人', ball: 10, mark: '2P' },
+  { id: 'practice', name: '练习', ball: 3, mark: <Icon name="aim" size={14} /> }
 ];
 
-const DIFFICULTY_OPTIONS: Array<{ id: AiDifficulty; label: string }> = [
-  { id: 'easy', label: '轻松' },
-  { id: 'medium', label: '标准' },
-  { id: 'pro', label: '大师' }
+const DIFFICULTY_OPTIONS: Array<{ id: AiDifficulty; name: string }> = [
+  { id: 'easy', name: '轻松' },
+  { id: 'medium', name: '标准' },
+  { id: 'pro', name: '大师' }
 ];
 
 export function PoolLobby({
@@ -86,147 +85,134 @@ export function PoolLobby({
 
   const aiGames = record ? record.aiWins + record.aiLosses : 0;
   const winRate = record && aiGames > 0 ? `${Math.round((record.aiWins / aiGames) * 100)}%` : '–';
-  const stats: Array<{ icon: IconName; label: string; value: string | number }> = [
-    { icon: 'trophy', label: '人机胜场', value: record ? record.aiWins : '–' },
-    { icon: 'bar-chart', label: '胜率', value: winRate },
-    { icon: 'thunderbolt', label: '最长连杆', value: record ? record.bestRun : '–' }
+  const stats: Array<{ label: string; value: string | number }> = [
+    { label: '人机胜场', value: record ? record.aiWins : '–' },
+    { label: '胜率', value: winRate },
+    { label: '最长连杆', value: record ? record.bestRun : '–' }
   ];
 
   return (
-    <div className={`${embedded ? styles.embeddedLobby : 'app-page'} flex flex-col bg-background text-foreground`}>
+    <div
+      className={`${hallClass} ${embedded ? styles.embedded : 'app-page'} ${styles.lobby}`}
+      data-embedded={embedded || undefined}
+      style={clothVars(clothId)}
+    >
       {!embedded ? <TopBar middle="中式八球" backHref="/games?from=pool" backLabel="星游" primaryAction={<ThemeToggle />} /> : null}
 
-      <main className={`${styles.lobbyMain} ${embedded ? styles.lobbyMainEmbedded : ''}`}>
-        <div className={styles.lobbyShell}>
-          <Card className={styles.previewCard} padding="none" bodyWrap={false}>
-            <div className={styles.previewStage}>
-              <canvas ref={previewRef} className={styles.previewCanvas} aria-label="中式八球球台预览" />
-              {record ? (
-                <div className={styles.statChips} aria-label="我的战绩">
-                  {stats.map(item => (
-                    <span key={item.label} className={styles.statChip} title={item.label} aria-label={`${item.label} ${item.value}`}>
-                      <Icon name={item.icon} size={12} />
-                      <b>{item.value}</b>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+      <main className={styles.room}>
+        <section className={styles.stage}>
+          <div className={styles.lamp} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <canvas ref={previewRef} className={styles.table} aria-label="中式八球球台预览" />
+        </section>
 
-            <div className={styles.pickerBar}>
-              <div className={styles.pickerGroup} role="group" aria-label="台呢配色">
-                <span className={styles.pickerIcon} title="台呢" aria-hidden="true">
-                  <Icon name="palette" size="sm" />
-                </span>
-                <div className={styles.pickerItems}>
-                  {CLOTH_THEMES.map(theme => {
-                    const selected = theme.id === clothId;
-                    return (
-                      <Button
-                        key={theme.id}
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        aria-label={theme.name}
-                        aria-pressed={selected}
-                        title={theme.name}
-                        onClick={() => onClothChange(theme.id)}
-                      >
-                        <span
-                          className={styles.clothSwatch}
-                          data-selected={selected || undefined}
-                          style={{
-                            background: `radial-gradient(circle at 35% 35%, ${theme.feltCenter}, ${theme.feltEdge})`,
-                            borderColor: theme.railLight
-                          }}
-                          aria-hidden="true"
-                        />
-                      </Button>
-                    );
-                  })}
-                </div>
+        <section className={styles.console}>
+          <dl className={styles.record} aria-label="我的战绩">
+            {stats.map(item => (
+              <div key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
               </div>
+            ))}
+          </dl>
 
-              <div className={styles.pickerGroup} role="group" aria-label="球杆款式">
-                <span className={styles.pickerIcon} title="球杆" aria-hidden="true">
-                  <Icon name="skin" size="sm" />
+          <ChoiceGroup label="对局模式" className={styles.modes} value={mode} options={MODE_OPTIONS} onChange={onModeChange}>
+            {(id, selected) => {
+              const item = MODE_OPTIONS.find(option => option.id === id)!;
+              return (
+                <span className={styles.mode} data-selected={selected || undefined}>
+                  <PoolBall id={item.ball} className={styles.modeBall}>{item.mark}</PoolBall>
+                  <span className={styles.modeName}>{item.name}</span>
                 </span>
-                <div className={styles.pickerItems}>
-                  {CUE_STYLES.map(cue => {
-                    const selected = cue.id === cueId;
-                    return (
-                      <Button
-                        key={cue.id}
-                        size="sm"
-                        variant="ghost"
-                        aria-label={cue.name}
-                        aria-pressed={selected}
-                        title={`${cue.name} · ${cue.subtitle}`}
-                        onClick={() => onCueChange(cue.id)}
-                      >
-                        <span
-                          className={styles.cueSwatchBar}
-                          data-selected={selected || undefined}
-                          style={{
-                            background: `linear-gradient(90deg, ${cue.butt} 0%, ${cue.wrap} 26%, ${cue.ring} 30%, ${cue.shaftMid} 58%, ${cue.shaft} 90%, ${cue.tip} 100%)`
-                          }}
-                          aria-hidden="true"
-                        />
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </Card>
+              );
+            }}
+          </ChoiceGroup>
 
-          <Card bodyClassName={styles.actionBody}>
-            <div className={styles.modeGrid} role="radiogroup" aria-label="对局模式">
-              {MODE_OPTIONS.map(item => {
-                const selected = item.id === mode;
+          <div className={styles.gear}>
+            <div className={styles.gearLabel}>
+              <span>台呢</span>
+              <b>{clothTheme(clothId).name}</b>
+            </div>
+            <ChoiceGroup
+              label="台呢配色"
+              className={styles.slots}
+              value={clothId}
+              options={CLOTH_THEMES.map(theme => ({ id: theme.id, name: theme.name, title: theme.name }))}
+              onChange={onClothChange}
+            >
+              {(id, selected) => {
+                const theme = clothTheme(id);
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={styles.modeCard}
+                  <span
+                    className={styles.clothSlot}
                     data-selected={selected || undefined}
-                    onClick={() => onModeChange(item.id)}
-                  >
-                    <span className={styles.modeIcon} aria-hidden="true">
-                      <Icon name={item.icon} size="md" />
-                    </span>
-                    <span className={styles.modeTitle}>{item.title}</span>
-                  </button>
+                    style={{ ...clothVars(id), '--rail': theme.railLight, '--trim': theme.trim } as CSSProperties}
+                  />
                 );
-              })}
-            </div>
+              }}
+            </ChoiceGroup>
+          </div>
 
-            <div className={styles.launchRow}>
-              {mode === 'ai' ? (
-                <Tabs
-                  size="sm"
-                  aria-label="AI 难度"
-                  activeKey={difficulty}
-                  onChange={key => onDifficultyChange(key as AiDifficulty)}
-                  items={DIFFICULTY_OPTIONS.map(opt => ({ key: opt.id, label: opt.label }))}
-                />
-              ) : (
-                <span />
-              )}
-              <Button
-                variant="primary"
-                size="lg"
-                className={styles.startBtn}
-                icon={<Icon name="play-circle-filled" size="md" />}
-                onClick={onStart}
-              >
-                开始对局
-              </Button>
+          <div className={styles.gear}>
+            <div className={styles.gearLabel}>
+              <span>球杆</span>
+              <b>{cueStyle(cueId).name}</b>
             </div>
-          </Card>
-        </div>
+            <ChoiceGroup
+              label="球杆款式"
+              className={styles.slots}
+              value={cueId}
+              options={CUE_STYLES.map(cue => ({ id: cue.id, name: cue.name, title: `${cue.name} · ${cue.subtitle}` }))}
+              onChange={onCueChange}
+            >
+              {(id, selected) => {
+                const cue = cueStyle(id);
+                return (
+                  <span className={styles.cueSlot} data-selected={selected || undefined}>
+                    <span
+                      className={styles.cue}
+                      style={{
+                        background: `linear-gradient(180deg, rgb(255 255 255 / 0.4), transparent 45%, rgb(0 0 0 / 0.45)), linear-gradient(90deg, ${cue.ring} 0 2%, ${cue.butt} 2% 16%, ${cue.wrap} 16% 38%, ${cue.ring} 38% 41%, ${cue.shaftMid} 41%, ${cue.shaft} 92%, ${cue.ferrule} 92% 96%, ${cue.tip} 96%)`
+                      }}
+                    />
+                  </span>
+                );
+              }}
+            </ChoiceGroup>
+          </div>
+
+          {mode === 'ai' ? (
+            <ChoiceGroup label="AI 难度" className={styles.levels} value={difficulty} options={DIFFICULTY_OPTIONS} onChange={onDifficultyChange}>
+              {(id, selected) => {
+                const index = DIFFICULTY_OPTIONS.findIndex(option => option.id === id);
+                return (
+                  <span className={styles.level} data-selected={selected || undefined}>
+                    {DIFFICULTY_OPTIONS[index].name}
+                    <span className={styles.pips} aria-hidden="true">
+                      {DIFFICULTY_OPTIONS.map((option, pip) => <i key={option.id} data-on={pip <= index || undefined} />)}
+                    </span>
+                  </span>
+                );
+              }}
+            </ChoiceGroup>
+          ) : null}
+
+          <GameKey
+            tone="brass"
+            className={styles.start}
+            data-solo={mode !== 'ai' || undefined}
+            icon={<PoolBall id={0} className={styles.startBall} />}
+            onClick={() => {
+              poolAudio.cueStrike(0.5);
+              onStart();
+            }}
+          >
+            开始对局
+          </GameKey>
+        </section>
       </main>
     </div>
   );
