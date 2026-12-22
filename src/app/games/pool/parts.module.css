@@ -1,0 +1,204 @@
+/*
+ * 球厅场景的材质与共用道具。
+ * 木、铜、台呢、球面属于游戏内容调色板（同 cues.js），不随皮肤变化；
+ * 文字、边框、焦点等仍走语义变量，仅在 .hall 范围内改为暖木色阶，UIKit 控件与浮层自动跟随。
+ */
+.materials {
+  --wood-grain: repeating-linear-gradient(90.6deg, rgb(0 0 0 / 0.12) 0 1px, transparent 1px 5px, rgb(255 224 178 / 0.035) 5px 6px, transparent 6px 17px, rgb(0 0 0 / 0.07) 17px 18px, transparent 18px 29px);
+  --wood: var(--wood-grain), linear-gradient(180deg, #67432a 0%, #4a2d1b 46%, #372013 100%);
+  --wood-dark: var(--wood-grain), linear-gradient(180deg, #38241a 0%, #251710 100%);
+  --wood-edge: #1d110a;
+  --brass: linear-gradient(180deg, #fbeabb 0%, #e6c077 28%, #c0903f 66%, #9a6c2a 100%);
+  --brass-line: #d3a95c;
+  --brass-edge: #6b4617;
+  --brass-ink: #331f0a;
+  --well: linear-gradient(180deg, #0c0806 0%, #1a110c 100%);
+  --well-shadow: inset 0 2px 5px rgb(0 0 0 / 0.75), inset 0 -1px 0 rgb(255 224 178 / 0.1), 0 1px 0 rgb(255 224 178 / 0.12);
+  --plaque-shadow: inset 0 1px 0 rgb(255 224 178 / 0.3), inset 0 -2px 3px rgb(0 0 0 / 0.35), 0 8px 18px -6px rgb(0 0 0 / 0.6);
+  --lamp: 255 214 140;
+  --digits: 'DIN Alternate', 'Bahnschrift', 'Roboto Condensed', var(--font-sans);
+}
+
+.hall.hall {
+  --background: 24 26% 9%;
+  --surface: 24 26% 15%;
+  --surface-inset: 22 28% 10%;
+  --surface-hover: 25 26% 20%;
+  --surface-active: 27 28% 25%;
+  --foreground: 40 48% 92%;
+  --foreground-secondary: 36 26% 77%;
+  --foreground-muted: 34 18% 63%;
+  --border: 30 26% 27%;
+  --border-hover: 36 34% 42%;
+  --primary: 41 66% 62%;
+  --primary-hover: 42 74% 70%;
+  --primary-soft: 36 38% 21%;
+  --primary-foreground: 26 54% 12%;
+  --ring: 43 88% 68%;
+  --border-focus: var(--ring);
+
+  /* 夜场 */
+  --room-top: #1d130d;
+  --room-bottom: #0d0806;
+  --room-light: rgb(var(--lamp) / 0.2);
+  --room:
+    radial-gradient(ellipse 72% 58% at 50% 40%, var(--room-light), transparent 74%),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.36) 0 2px, rgb(255 224 178 / 0.05) 2px 3px, transparent 3px 96px),
+    linear-gradient(180deg, var(--room-top), var(--room-bottom));
+
+  position: relative;
+  isolation: isolate;
+  color: hsl(var(--foreground));
+}
+
+/* 日场：浅色模式下提亮木墙 */
+:global(html.light) .hall.hall {
+  --room-top: #6d4a31;
+  --room-bottom: #39241a;
+  --room-light: rgb(255 226 170 / 0.32);
+}
+
+/* 独立页铺满整个视口（含安全区），窗口内只铺自身。 */
+.hall::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--room);
+}
+
+.hall[data-embedded] {
+  background: var(--room);
+}
+
+.hall[data-embedded]::before {
+  content: none;
+}
+
+/* ==================== 台球 ==================== */
+
+.ball {
+  --size: var(--ball-size, 20px);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--ball-color);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
+}
+
+.ball[data-stripe] {
+  background: linear-gradient(180deg, #fbfaf5 20%, var(--ball-color) 20% 80%, #fbfaf5 80%);
+}
+
+/* 球面明暗与高光 */
+.ball::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 26% 18% at 32% 22%, rgb(255 255 255 / 0.85), transparent),
+    radial-gradient(circle at 36% 30%, rgb(255 255 255 / 0.28) 0%, transparent 38%, rgb(0 0 0 / 0.18) 72%, rgb(0 0 0 / 0.5) 100%);
+}
+
+.ballMark {
+  display: grid;
+  place-items: center;
+  width: 60%;
+  height: 60%;
+  border-radius: 50%;
+  background: #fcfbf7;
+  color: #181a1e;
+  font-family: var(--digits);
+  font-size: calc(var(--size) * 0.44);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+/* ==================== 实体按键 ==================== */
+
+.key {
+  display: flex;
+  min-width: 0;
+}
+
+.keyCap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--wood-edge);
+  background: var(--wood);
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgb(255 224 178 / 0.34), 0 3px 0 var(--wood-edge), 0 7px 12px -2px rgb(0 0 0 / 0.5);
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 160ms ease;
+}
+
+.keyCap[data-tone='brass'] {
+  border-color: var(--brass-edge);
+  background: linear-gradient(100deg, transparent 38%, rgb(255 255 255 / 0.5) 48%, transparent 58%) no-repeat 260% 0 / 60% 100%, var(--brass);
+  color: var(--brass-ink);
+  text-shadow: 0 1px 0 rgb(255 246 214 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 252 235 / 0.9), 0 4px 0 var(--brass-edge), 0 10px 20px -4px rgb(0 0 0 / 0.55);
+}
+
+.keyCap[data-shape='round'] {
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border-color: var(--brass-line);
+}
+
+.key[aria-pressed='true'] .keyCap,
+.key[aria-expanded='true'] .keyCap {
+  background: var(--wood-dark);
+  color: hsl(var(--primary));
+}
+
+.key:active:not(:disabled) .keyCap {
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.35), 0 0 0 var(--wood-edge), 0 2px 4px rgb(0 0 0 / 0.5);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .key:hover:not(:disabled) .keyCap {
+    filter: brightness(1.12);
+  }
+
+  .key:hover:not(:disabled) .keyCap[data-tone='brass'] {
+    background-position: -160% 0, 0 0;
+    transition: transform 110ms ease, box-shadow 110ms ease, filter 160ms ease, background-position 620ms ease;
+  }
+}
+
+/* ==================== 单选道具热区 ==================== */
+
+.choice {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keyCap,
+  .key:hover:not(:disabled) .keyCap[data-tone='brass'] {
+    transition: none;
+  }
+}

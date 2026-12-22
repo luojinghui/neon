@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
@@ -9,6 +9,7 @@ import type { GameScorePayload } from '../types';
 import { planAiShot, type AiDifficulty } from './ai';
 import { poolAudio } from './audio';
 import { ballColor, CLOTH_THEMES, cueStyle } from './cues';
+import { clothVars, GameKey, hallClass, materialsClass, PoolBall } from './parts';
 import { powerToSpeed } from './physics';
 import { updateRecord } from './record';
 import type { PoolMode } from './PoolLobby';
@@ -63,6 +64,8 @@ interface ShotBanner {
   key: number;
   tone: 'good' | 'warn' | 'info';
   title: string;
+  /** 本杆进袋的球，横幅上直接摆出实物。 */
+  balls?: number[];
   sub?: string;
 }
 
@@ -71,16 +74,22 @@ function foulReason(message: string) {
   return reason || '';
 }
 
-function ballsLabel(ids: number[]) {
-  return ids.map(id => `${id} 号`).join(' · ');
-}
-
 function shortEndReason(message: string): string {
   if (message.includes('获胜')) return '黑八进袋';
   if (message.includes('离台')) return '黑八离台';
   if (message.includes('再次开球')) return '二次开球犯规';
   if (message.includes('不合法')) return '黑八犯规';
   return '本局结束';
+}
+
+/** 音效开关用喇叭，避免与语音麦克风混淆。 */
+function SpeakerGlyph({ muted }: { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" fill="currentColor" />
+      {muted ? <path d="m16 9.5 5 5m0-5-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}
+    </svg>
+  );
 }
 
 export function PoolTable({
@@ -145,10 +154,6 @@ export function PoolTable({
   const cueBall = game.balls.find(b => b.id === 0);
   const canInteract = game.phase === 'aim' && !rolling && !isAiTurn;
   const canShoot = canInteract && !!cueBall && !cueBall.pocketed;
-
-  useEffect(() => {
-    poolAudio.setMuted(muted);
-  }, [muted]);
 
   useEffect(() => {
     const check = () => setIsPortrait(window.innerHeight > window.innerWidth * 1.06);
@@ -222,7 +227,7 @@ export function PoolTable({
       if (prev.practice) {
         if (cueDown) return { key, tone: 'warn', title: '母球落袋', sub: '点击台面摆回母球' };
         if (potted.length === 0) return null;
-        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '进球', sub: ballsLabel(potted) };
+        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '进球', balls: potted };
       }
       if (next.phase === 'choice') return { key, tone: 'warn', title: '开球犯规', sub: `${nameOf(next.current === prev.current ? 1 - prev.current : next.current)}选择处理方式` };
       if (next.message.includes('犯规')) {
@@ -230,17 +235,17 @@ export function PoolTable({
       }
       if (prev.isBreak) {
         return next.current === prev.current
-          ? { key, tone: 'good', title: '开球进球', sub: `${ballsLabel(potted)} · 继续击球` }
+          ? { key, tone: 'good', title: '开球进球', balls: potted, sub: '继续击球' }
           : { key, tone: 'info', title: '开球合法', sub: `换${nameOf(next.current)}击球` };
       }
       if (next.message.includes('选定')) {
         const group = groupShort(next.groups[prev.current]);
-        return { key, tone: 'good', title: `选定${group}`, sub: `${ballsLabel(potted)} · 继续击球` };
+        return { key, tone: 'good', title: `选定${group}`, balls: potted, sub: '继续击球' };
       }
       if (next.current === prev.current && potted.length > 0) {
-        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '漂亮进球', sub: ballsLabel(potted) };
+        return { key, tone: 'good', title: run >= 2 ? `连杆 ×${run}` : '漂亮进球', balls: potted };
       }
-      return { key, tone: 'info', title: `换${nameOf(next.current)}击球`, sub: potted.length ? `${ballsLabel(potted)} 进袋但非己方球` : undefined };
+      return { key, tone: 'info', title: `换${nameOf(next.current)}击球`, balls: potted, sub: potted.length ? '进袋但非己方球' : undefined };
     },
     [nameOf]
   );
@@ -536,6 +541,7 @@ export function PoolTable({
 
   // --- Fine-Aim Wheel ---
   const fineDragRef = useRef<{ pointerId: number; lastPos: number } | null>(null);
+  const fineRollRef = useRef(0);
 
   const onFineDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!canInteract) return;
@@ -553,6 +559,9 @@ export function PoolTable({
     const delta = pos - drag.lastPos;
     drag.lastPos = pos;
     rendererRef.current?.nudgeAim(delta * 0.0014);
+    // Knurled wheel turns under the finger
+    fineRollRef.current += delta;
+    event.currentTarget.style.setProperty('--roll', `${fineRollRef.current}px`);
   };
 
   const onFineUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -603,6 +612,7 @@ export function PoolTable({
   const powerLevel = powerPct >= 85 ? 'max' : powerPct >= 55 ? 'high' : 'low';
   const activeRun = stats[game.current]?.run ?? 0;
   const playerWon = game.winner === 0;
+  const celebrate = mode !== 'ai' || playerWon;
 
   const renderPlayerSlot = (index: number) => {
     const name = index === 0 ? p1Name : p2Name;
@@ -617,11 +627,8 @@ export function PoolTable({
         data-active={active || undefined}
       >
         <div className={styles.playerHeader}>
-          <span className={styles.playerAvatar} data-ai={(mode === 'ai' && index === 1) || undefined} aria-hidden="true">
-            {mode === 'ai' && index === 1 ? <Icon name="rocket" size={12} /> : name.slice(0, 1)}
-          </span>
-          <span className={`${styles.playerName} text-body font-semibold text-foreground`}>{name}</span>
-          {group && <span className={styles.groupTag}>{group}</span>}
+          <span className={styles.playerName}>{name}</span>
+          <span className={styles.groupTag}>{group || (game.isBreak ? '待开球' : '未分组')}</span>
           {thinking ? (
             <span className={styles.thinkingDots} aria-label="AI 思考中">
               <span />
@@ -632,32 +639,28 @@ export function PoolTable({
             <span className={styles.runTag}>连杆 {activeRun}</span>
           ) : null}
         </div>
-        {slots.length > 0 ? (
-          <div className={styles.ballTray} aria-label={`${name}目标球`}>
-            {slots.map(slot => (
-              <span
-                key={slot.id}
-                className={styles.miniBall}
-                data-stripe={slot.id >= 9 || undefined}
-                data-pocketed={slot.pocketed || undefined}
-                data-target={slot.target || undefined}
-                data-eight={slot.id === 8 || undefined}
-                title={slot.pocketed ? `${slot.id} 号已进袋` : `${slot.id} 号`}
-                style={{ '--ball-color': ballColor(slot.id) } as React.CSSProperties}
-              >
-                <span className={styles.miniBallNum}>{slot.id}</span>
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className={styles.openNote}>{game.isBreak ? '待开球' : '未分组'}</span>
-        )}
+        <div className={styles.ballTray} aria-label={slots.length ? `${name}目标球` : undefined}>
+          {slots.length > 0
+            ? slots.map(slot => (
+                <span
+                  key={slot.id}
+                  className={styles.traySlot}
+                  data-pocketed={slot.pocketed || undefined}
+                  data-target={slot.target || undefined}
+                  data-eight={slot.id === 8 || undefined}
+                  title={slot.pocketed ? `${slot.id} 号已进袋` : `${slot.id} 号`}
+                >
+                  <PoolBall id={slot.id} label={slot.pocketed ? `${slot.id} 号已进袋` : `${slot.id} 号`} />
+                </span>
+              ))
+            : Array.from({ length: 8 }, (_, hole) => <span key={hole} className={styles.traySlot} aria-hidden="true" />)}
+        </div>
       </div>
     );
   };
 
   const spinPopoverContent = (
-    <div className={styles.spinPopover}>
+    <div className={`${materialsClass} ${styles.spinPopover}`}>
       <div className={styles.spinCompass}>
         <span className={styles.spinDirTop} aria-hidden="true">高</span>
         <span className={styles.spinDirBottom} aria-hidden="true">低</span>
@@ -763,101 +766,98 @@ export function PoolTable({
     </div>
   );
 
+  const statusSign = statusBadge ? (
+    <div className={styles.statusSign} role="status" aria-live="polite">{statusBadge}</div>
+  ) : null;
+
   return (
-    <div className={`${styles.tableScreen} ${embedded ? styles.tableScreenEmbedded : ''}`}>
-      {/* Compact Symmetric Top HUD */}
+    <div
+      className={`${hallClass} ${styles.tableScreen} ${embedded ? styles.tableScreenEmbedded : ''}`}
+      data-embedded={embedded || undefined}
+      data-portrait={isPortrait || undefined}
+      style={clothVars(clothId)}
+    >
       <header className={styles.hudTop}>
         <div className={styles.hudGroup}>
-          <Button
-            variant="outline"
-            size="sm"
-            icon={<Icon name="left" size="sm" />}
-            aria-label="返回大厅"
-            onClick={onExit}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Icon name={muted ? 'audio-muted' : 'audio'} size="sm" />}
+          <GameKey shape="round" icon={<Icon name="left" size="sm" />} aria-label="返回大厅" onClick={onExit} />
+          <GameKey
+            shape="round"
+            icon={<SpeakerGlyph muted={muted} />}
             aria-label={muted ? '开启音效' : '静音'}
             aria-pressed={muted}
             onClick={() => onMutedChange(!muted)}
           />
         </div>
 
+        {isPortrait ? <div className={styles.hudStatus}>{statusSign}</div> : null}
+
         {/* Center Match Scoreboard */}
         {game.practice ? (
-          <div className={styles.practicePill}>
-            <span className="text-body font-semibold text-foreground">自由练习</span>
-            <span className={styles.practiceStat}>
-              余 <b>{practiceRemaining}</b> 球
-            </span>
-            <span className={styles.practiceStat}>
-              进球 <b>{stats[0].pots}</b>
-            </span>
-            {stats[0].bestRun >= 2 ? (
-              <span className={styles.practiceStat}>
-                最长连杆 <b>{stats[0].bestRun}</b>
-              </span>
-            ) : null}
-            <Button
-              size="sm"
-              variant="outline"
+          <div className={styles.scoreboard} data-practice="">
+            <span className={styles.playerName}>自由练习</span>
+            <dl className={styles.counters}>
+              <div>
+                <dt>余球</dt>
+                <dd>{practiceRemaining}</dd>
+              </div>
+              <div>
+                <dt>进球</dt>
+                <dd>{stats[0].pots}</dd>
+              </div>
+              <div>
+                <dt>连杆</dt>
+                <dd>{stats[0].bestRun}</dd>
+              </div>
+            </dl>
+            <GameKey
+              className={styles.placeKey}
               disabled={!canInteract}
               onClick={() => setGame(curr => ({ ...curr, ballInHand: 'table' }))}
             >
               摆母球
-            </Button>
+            </GameKey>
           </div>
         ) : (
           <div className={styles.scoreboard} aria-label="对局比分">
             {renderPlayerSlot(0)}
-            <span className={styles.vsDivider} aria-hidden="true">VS</span>
+            <span className={styles.turnMedal} data-turn={game.phase === 'over' ? undefined : game.current} aria-hidden="true">
+              <PoolBall id={8} />
+            </span>
             {renderPlayerSlot(1)}
           </div>
         )}
 
-        <div className={styles.hudGroup}>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Icon name="reload" size="sm" />}
-            aria-label="重新开局"
-            onClick={restart}
-          />
+        <div className={styles.hudGroup} data-side="right">
+          <GameKey shape="round" icon={<Icon name="reload" size="sm" />} aria-label="重新开局" onClick={restart} />
           <Popover
             trigger="click"
             placement="bottomRight"
             open={settingsOpen}
             onOpenChange={setSettingsOpen}
+            radius="lg"
             fitViewport
             boundaryPadding={12}
             width="min(232px, calc(100vw - 24px))"
             content={settingsPopoverContent}
           >
-            <Button
-              variant="outline"
-              size="sm"
-              icon={<Icon name="setting" size="sm" />}
-              aria-label="设置"
-              aria-expanded={settingsOpen}
-            />
+            <GameKey shape="round" icon={<Icon name="setting" size="sm" />} aria-label="设置" aria-expanded={settingsOpen} />
           </Popover>
         </div>
       </header>
 
       {/* Main Stage: Complete Table Canvas + Dedicated Controls Dock */}
-      <div className={styles.tableBody} data-portrait={isPortrait || undefined}>
+      <div className={styles.tableBody}>
         <div className={styles.stageWrap}>
-          {statusBadge && (
-            <div className={styles.statusToast} role="status" aria-live="polite">
-              <span className="text-caption font-semibold text-foreground">{statusBadge}</span>
-            </div>
-          )}
+          {!isPortrait ? statusSign : null}
           {banner && (
             <div key={banner.key} className={styles.shotBanner} data-tone={banner.tone} role="status" aria-live="polite">
               <span className={styles.shotBannerTitle}>{banner.title}</span>
-              {banner.sub ? <span className={styles.shotBannerSub}>{banner.sub}</span> : null}
+              {banner.balls?.length || banner.sub ? (
+                <span className={styles.shotBannerSub}>
+                  {banner.balls?.map(id => <PoolBall key={id} id={id} label={`${id} 号`} />)}
+                  {banner.sub}
+                </span>
+              ) : null}
             </div>
           )}
           {hintOpen && canInteract && (
@@ -868,16 +868,14 @@ export function PoolTable({
                 <span><Icon name="thunderbolt" size="sm" /> {isPortrait ? '向右' : '向下'}拉动拉杆蓄力，松手出杆</span>
                 <span className={styles.coachDesktop}><Icon name="desktop" size="sm" /> 键盘：← → 瞄准，按住空格蓄力</span>
               </div>
-              <Button size="sm" variant="primary" onClick={dismissHint}>
-                知道了
-              </Button>
+              <GameKey tone="brass" onClick={dismissHint}>知道了</GameKey>
             </div>
           )}
           <div ref={hostRef} className={styles.canvasStage} />
         </div>
 
         {/* Dedicated Controls Dock */}
-        <aside className={styles.controlDock} data-portrait={isPortrait || undefined} aria-label="击球控制">
+        <aside className={styles.controlDock} aria-label="击球控制">
           <Popover
             trigger="click"
             placement={isPortrait ? 'topLeft' : 'leftTop'}
@@ -890,21 +888,23 @@ export function PoolTable({
             content={spinPopoverContent}
           >
             <Button
-              variant="outline"
-              iconOnly
-              className={styles.spinTriggerBtn}
+              variant="ghost"
+              data-ui-surface=""
+              className={styles.spinTrigger}
               aria-label="调整母球击点"
               aria-expanded={spinOpen}
               disabled={!canInteract}
             >
-              <span className={styles.spinBallMini}>
-                <span
-                  className={styles.spinDotMini}
-                  style={{
-                    left: `${(spin.x + 1) * 50}%`,
-                    top: `${(-spin.y + 1) * 50}%`
-                  }}
-                />
+              <span className={styles.spinSocket}>
+                <span className={styles.spinBallMini}>
+                  <span
+                    className={styles.spinDotMini}
+                    style={{
+                      left: `${(spin.x + 1) * 50}%`,
+                      top: `${(-spin.y + 1) * 50}%`
+                    }}
+                  />
+                </span>
               </span>
             </Button>
           </Popover>
@@ -923,13 +923,7 @@ export function PoolTable({
             onPointerCancel={onFineUp}
           >
             <span className={styles.fineLabel}>微调</span>
-            <div className={styles.fineNotches} aria-hidden="true">
-              <span />
-              <span />
-              <span />
-              <span />
-              <span />
-            </div>
+            <span className={styles.fineDrum} aria-hidden="true" />
           </div>
 
           <div
@@ -943,37 +937,27 @@ export function PoolTable({
             aria-valuemax={100}
             aria-valuenow={powerPct}
             aria-disabled={!canShoot}
+            style={{ '--power': pullPower } as CSSProperties}
             onPointerDown={onPowerDown}
             onPointerMove={onPowerMove}
             onPointerUp={onPowerUp}
             onPointerCancel={onPowerUp}
           >
-            <div className={styles.powerTicks} aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className={styles.powerTrackBg}>
-              <div
-                className={styles.powerMeterFill}
-                style={
-                  isPortrait
-                    ? { width: `${powerPct}%`, height: '100%' }
-                    : { height: `${powerPct}%`, width: '100%' }
-                }
-              />
-            </div>
-            <div
-              className={styles.powerCueHandle}
-              style={
-                isPortrait
-                  ? { left: `calc(${powerPct}% * 0.72 + 12px)` }
-                  : { top: `calc(${powerPct}% * 0.72 + 12px)` }
-              }
-            >
-              <span className={styles.powerCueTip} style={{ background: cueMeta.tip }} />
-              <span className={styles.powerCueShaft} style={{ background: cueMeta.shaft }} />
-            </div>
+            <span className={styles.powerLamps} aria-hidden="true" />
+            <span className={styles.powerLamps} data-lit="" aria-hidden="true" />
+            <span
+              className={styles.powerCue}
+              aria-hidden="true"
+              style={{
+                '--cue-tip': cueMeta.tip,
+                '--cue-ferrule': cueMeta.ferrule,
+                '--cue-shaft': cueMeta.shaft,
+                '--cue-mid': cueMeta.shaftMid,
+                '--cue-ring': cueMeta.ring,
+                '--cue-wrap': cueMeta.wrap,
+                '--cue-butt': cueMeta.butt
+              } as CSSProperties}
+            />
             <span className={styles.powerBadge}>
               {pulling || charging ? (powerPct < 6 ? (pulling ? '取消' : '0%') : `${powerPct}%`) : '拉杆'}
             </span>
@@ -985,29 +969,19 @@ export function PoolTable({
       {game.phase === 'choice' && !(mode === 'ai' && game.current === 0) && (
         <div className={styles.overlay}>
           <div className={styles.resultCard} role="dialog" aria-modal="true" aria-label="开球犯规">
-            <h2 className="text-title font-semibold text-foreground">开球犯规</h2>
+            <h2 className={styles.resultTitle}>开球犯规</h2>
             <div className={styles.choiceActions}>
               {game.choice?.kind === 'break' && (
                 <>
-                  <Button variant="primary" block onClick={() => setGame(curr => choose(curr, 'take'))}>
-                    自由球接打
-                  </Button>
-                  <Button block onClick={() => setGame(curr => choose(curr, 'self'))}>
-                    我来重开
-                  </Button>
-                  <Button variant="ghost" block onClick={() => setGame(curr => choose(curr, 'again'))}>
-                    对方重开
-                  </Button>
+                  <GameKey tone="brass" onClick={() => setGame(curr => choose(curr, 'take'))}>自由球接打</GameKey>
+                  <GameKey onClick={() => setGame(curr => choose(curr, 'self'))}>我来重开</GameKey>
+                  <GameKey onClick={() => setGame(curr => choose(curr, 'again'))}>对方重开</GameKey>
                 </>
               )}
               {game.choice?.kind === 'break-eight' && (
                 <>
-                  <Button variant="primary" block onClick={() => setGame(curr => choose(curr, 'as-is'))}>
-                    原位继续
-                  </Button>
-                  <Button block onClick={() => setGame(curr => choose(curr, 'kitchen'))}>
-                    线后自由球
-                  </Button>
+                  <GameKey tone="brass" onClick={() => setGame(curr => choose(curr, 'as-is'))}>原位继续</GameKey>
+                  <GameKey onClick={() => setGame(curr => choose(curr, 'kitchen'))}>线后自由球</GameKey>
                 </>
               )}
             </div>
@@ -1017,18 +991,27 @@ export function PoolTable({
 
       {/* Game Over Modal */}
       {game.phase === 'over' && (
-        <div className={styles.overlay}>
-          <div className={styles.resultCard} role="dialog" aria-modal="true" aria-label="本局结果">
-            <div
-              className={styles.resultEmblem}
-              data-win={(mode === 'ai' ? playerWon : true) || undefined}
-              aria-hidden="true"
-            >
-              <span className={styles.resultEightBall}>
-                <span className={styles.resultEightNum}>8</span>
-              </span>
+        <div className={styles.overlay} data-win={celebrate || undefined}>
+          {celebrate ? (
+            <div className={styles.confetti} aria-hidden="true">
+              {Array.from({ length: 18 }, (_, index) => (
+                <i
+                  key={index}
+                  style={{
+                    left: `${(index * 37) % 100}%`,
+                    background: ballColor((index % 7) + 1),
+                    animationDelay: `${(index % 6) * 0.22}s`,
+                    animationDuration: `${2.4 + (index % 5) * 0.35}s`
+                  }}
+                />
+              ))}
             </div>
-            <h2 className="text-heading font-semibold text-foreground">
+          ) : null}
+          <div className={styles.resultCard} role="dialog" aria-modal="true" aria-label="本局结果">
+            <div className={styles.resultEmblem} data-win={celebrate || undefined} aria-hidden="true">
+              <PoolBall id={8} />
+            </div>
+            <h2 className={styles.resultTitle}>
               {mode === 'ai'
                 ? playerWon ? '你赢了' : 'AI 获胜'
                 : `${game.winner === 0 ? p1Name : p2Name}获胜`}
@@ -1036,7 +1019,6 @@ export function PoolTable({
             <span className={styles.resultReason}>{shortEndReason(game.message)}</span>
             <div className={styles.resultStats} aria-label="本局数据">
               <div className={styles.resultStatsHead}>
-                <span />
                 <span>{p1Name}</span>
                 <span>{p2Name}</span>
               </div>
@@ -1045,17 +1027,15 @@ export function PoolTable({
                 ['进球', stats[0].pots, stats[1].pots],
                 ['最长连杆', stats[0].bestRun, stats[1].bestRun]
               ] as const).map(([label, a, b]) => (
-                <div key={label} className={styles.resultStatsRow}>
-                  <span>{label}</span>
+                <div key={label} className={styles.resultStatsRow} style={{ '--share': a + b > 0 ? a / (a + b) : 0.5 } as CSSProperties}>
                   <b data-lead={a > b || undefined}>{a}</b>
+                  <span>{label}</span>
                   <b data-lead={b > a || undefined}>{b}</b>
                 </div>
               ))}
             </div>
             <div className={styles.resultActions}>
-              <Button variant="primary" size="lg" block onClick={restart}>
-                再来一局
-              </Button>
+              <GameKey tone="brass" onClick={restart}>再来一局</GameKey>
               {mode === 'ai' || mode === 'pvp' ? (
                 <ShareResultButton
                   payload={{
@@ -1067,13 +1047,12 @@ export function PoolTable({
                     scoreText: shortEndReason(game.message)
                   }}
                   onShareScore={onShareScore}
-                  label="分享战报"
-                  size="lg"
+                  renderTrigger={open => (
+                    <GameKey icon={<Icon name="share-alt" size="sm" />} onClick={open}>分享战报</GameKey>
+                  )}
                 />
               ) : null}
-              <Button size="lg" block onClick={onExit}>
-                返回大厅
-              </Button>
+              <GameKey onClick={onExit}>返回大厅</GameKey>
             </div>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { readGameValue, writeGameValue } from '@/app/games/progress';
 import { useEffect, useState } from 'react';
 import type { EmbeddedGameProps } from '../types';
 import type { AiDifficulty } from './ai';
+import { poolAudio } from './audio';
 import { CLOTH_THEMES, CUE_STYLES } from './cues';
 import { PoolLobby, type PoolMode } from './PoolLobby';
 import { PoolTable } from './PoolTable';
@@ -43,6 +44,10 @@ export function PoolGame({ mode: displayMode = 'standalone', onShareScore, onSta
   );
   const [guideMode, setGuideMode] = useState<'long' | 'short'>(() => stored('neon:pool-guide', 'long', GUIDES));
   const [muted, setMuted] = useState(() => stored('neon:pool-muted', '0', ['0', '1']) === '1');
+
+  useEffect(() => {
+    poolAudio.setMuted(muted);
+  }, [muted]);
 
   useEffect(() => {
     const label = mode === 'ai' ? '人机' : mode === 'pvp' ? '双人' : '练习';
