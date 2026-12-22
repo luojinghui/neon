@@ -128,40 +128,38 @@ function BlocksCover() {
   );
 }
 
+/* 双轨与特工的封面沿用各自舞台的夜色，是画面内容，不随主题变化 */
 function OrbitCover() {
   return (
-    <div className={`${styles.coverStage} ${styles.coverOrbit}`} aria-hidden="true">
-      <svg viewBox="0 0 320 176" className={styles.coverSvg} fill="none">
-        {/* Subtle compass ticks */}
-        <circle cx="160" cy="88" r="68" stroke="hsl(var(--foreground) / 0.1)" strokeWidth="1" strokeDasharray="2 9" />
-        {/* Dual orbital rails */}
-        <circle cx="160" cy="88" r="56" stroke="hsl(var(--primary) / 0.52)" strokeWidth="2.4" className={styles.orbitOuterRail} />
-        <circle cx="160" cy="88" r="38" stroke="hsl(var(--foreground) / 0.2)" strokeWidth="1.6" />
-        {/* Inner solid barrier arc */}
-        <path d="M 192.9 69 A 38 38 0 0 1 192.9 107" stroke="hsl(var(--foreground) / 0.78)" strokeWidth="7" strokeLinecap="round" />
-        {/* Outer fragile crimson crystal */}
-        <g className={styles.orbitCrystal} transform="translate(211 65) rotate(24)">
-          <polygon points="0,-9 8,-2 6,7 0,9 -6,7 -8,-2" fill="hsl(var(--danger))" />
-          <path d="M -3,-3 L 0,1 L 3,-2 M 0,1 L -1,5" stroke="hsl(0 0% 100% / 0.8)" strokeWidth="1.2" strokeLinecap="round" />
-        </g>
-        {/* Inner glowing energy diamond */}
-        <g transform="translate(132 114)">
-          <polygon points="0,-6.5 4.2,0 0,6.5 -4.2,0" fill="hsl(var(--primary))" />
-          <polygon points="0,-3 2,0 0,3 -2,0" fill="hsl(0 0% 100% / 0.85)" />
-        </g>
-        {/* Luminous orb + tapered trail */}
-        <g className={styles.orbitRunner}>
-          <path d="M 110 64 A 56 56 0 0 1 160 32" stroke="url(#orbit-trail)" strokeWidth="6" strokeLinecap="round" />
-          <circle cx="160" cy="32" r="14" fill="hsl(var(--accent) / 0.24)" />
-          <circle cx="160" cy="32" r="6.5" fill="hsl(var(--primary))" />
-          <circle cx="158.5" cy="30.5" r="2.6" fill="hsl(0 0% 100% / 0.9)" />
-        </g>
+    <div className={styles.coverStage} aria-hidden="true">
+      <svg viewBox="0 0 320 176" preserveAspectRatio="xMidYMid slice" className={styles.coverSvg} fill="none">
         <defs>
-          <linearGradient id="orbit-trail" x1="110" y1="64" x2="160" y2="32" gradientUnits="userSpaceOnUse">
-            <stop stopColor="hsl(var(--primary))" stopOpacity="0" />
-            <stop offset="1" stopColor="hsl(var(--primary))" stopOpacity="0.85" />
+          <radialGradient id="orbit-cover-sky" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(160 88) scale(190)">
+            <stop stopColor="#3B2670" />
+            <stop offset="1" stopColor="#120B26" />
+          </radialGradient>
+          <linearGradient id="orbit-cover-planet" x1="136" y1="62" x2="184" y2="114" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#B79CFF" />
+            <stop offset="1" stopColor="#5B3BB0" />
+          </linearGradient>
+          <linearGradient id="orbit-cover-trail" x1="98" y1="62" x2="160" y2="20" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#7BE9FF" stopOpacity="0" />
+            <stop offset="1" stopColor="#7BE9FF" />
           </linearGradient>
         </defs>
+        <rect width="320" height="176" fill="url(#orbit-cover-sky)" />
+        <path d="M34 30h.1M72 142h.1M52 92h.1M284 34h.1M266 132h.1M250 70h.1M96 24h.1M226 160h.1" stroke="#D9CCFF" strokeWidth="2.4" strokeLinecap="round" opacity=".7" />
+        <circle cx="160" cy="88" r="66" stroke="#8C74E8" strokeOpacity=".34" strokeWidth="15" />
+        <circle cx="160" cy="88" r="44" stroke="#8C74E8" strokeOpacity=".22" strokeWidth="15" />
+        <circle cx="160" cy="88" r="25" fill="url(#orbit-cover-planet)" />
+        <path d="M137 84q22 9 46-3M140 98q20 6 38-1" stroke="#fff" strokeOpacity=".22" strokeWidth="3" strokeLinecap="round" />
+        <path d="M196 62a44 44 0 0 1 7 36" stroke="#FF5D7A" strokeWidth="12" strokeLinecap="round" />
+        <path className={styles.orbitCrystal} d="M160 121l3.4 7 7.6 1-5.6 5.3 1.4 7.7-6.8-3.7-6.8 3.7 1.4-7.7-5.6-5.3 7.6-1Z" fill="#FFD166" />
+        <g className={styles.orbitRunner}>
+          <path d="M98 66A66 66 0 0 1 160 22" stroke="url(#orbit-cover-trail)" strokeWidth="11" strokeLinecap="round" />
+          <circle cx="160" cy="22" r="9.5" fill="#7BE9FF" />
+          <circle cx="163" cy="20" r="3.5" fill="#fff" />
+        </g>
       </svg>
     </div>
   );
@@ -223,62 +221,34 @@ function StickCover() {
 function ArenaCover() {
   return (
     <div className={styles.coverStage} aria-hidden="true">
-      <svg viewBox="0 0 320 176" className={styles.coverSvg} fill="none">
-        {/* Tactical grid */}
-        <path
-          d="M 40 0 V 176 M 80 0 V 176 M 120 0 V 176 M 160 0 V 176 M 200 0 V 176 M 240 0 V 176 M 280 0 V 176 M 0 44 H 320 M 0 88 H 320 M 0 132 H 320"
-          stroke="hsl(var(--border) / 0.65)"
-          strokeWidth="1"
-        />
-        {/* Chrono slow field ring */}
-        <circle
-          cx="116"
-          cy="94"
-          r="46"
-          fill="hsl(var(--info) / 0.12)"
-          stroke="hsl(var(--info) / 0.65)"
-          strokeWidth="1.6"
-          strokeDasharray="6 5"
-        />
-        {/* Pulse shockwave */}
-        <circle
-          cx="116"
-          cy="94"
-          r="28"
-          stroke="hsl(var(--primary) / 0.45)"
-          strokeWidth="2.5"
-        />
-        {/* Sniper red telegraph line */}
-        <line
-          x1="256"
-          y1="52"
-          x2="130"
-          y2="90"
-          stroke="hsl(var(--danger) / 0.55)"
-          strokeWidth="1.5"
-          strokeDasharray="5 4"
-        />
-        {/* Friendly energy bolts */}
-        <circle cx="152" cy="82" r="4" fill="hsl(var(--primary))" />
-        <circle cx="176" cy="74" r="3.5" fill="hsl(var(--primary) / 0.78)" />
-        {/* Player agent */}
-        <g transform="translate(116 94) rotate(-18)">
-          <circle cx="0" cy="0" r="15" fill="hsl(var(--primary) / 0.22)" />
-          <rect x="4" y="-3" width="14" height="6" rx="2" fill="hsl(var(--foreground))" />
-          <circle cx="0" cy="0" r="10.5" fill="hsl(var(--primary))" stroke="hsl(var(--surface))" strokeWidth="2" />
-          <circle cx="3" cy="0" r="3" fill="hsl(0 0% 100% / 0.9)" />
+      <svg viewBox="0 0 320 176" preserveAspectRatio="xMidYMid slice" className={styles.coverSvg} fill="none">
+        <defs>
+          <linearGradient id="arena-cover-floor" x1="0" y1="0" x2="320" y2="176" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#0B1130" />
+            <stop offset="1" stopColor="#2A0F3F" />
+          </linearGradient>
+          <radialGradient id="arena-cover-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(136 96) scale(78)">
+            <stop stopColor="#2FE6FF" stopOpacity=".42" />
+            <stop offset="1" stopColor="#2FE6FF" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="320" height="176" fill="url(#arena-cover-floor)" />
+        <path d="M40 0v176M80 0v176M120 0v176M160 0v176M200 0v176M240 0v176M280 0v176M0 8h320M0 48h320M0 88h320M0 128h320M0 168h320" stroke="#6C7BFF" strokeOpacity=".16" />
+        <circle cx="136" cy="96" r="78" fill="url(#arena-cover-glow)" />
+        <circle cx="136" cy="96" r="40" stroke="#2FE6FF" strokeOpacity=".45" strokeWidth="2" />
+        <g className={styles.arenaBolts} stroke="#9FF6FF" strokeWidth="4" strokeLinecap="round">
+          <path d="M160 85l10-4.500M182 75l10-4.500M118 77l-7-8" />
         </g>
-        {/* Sniper enemy */}
-        <g transform="translate(256 52) rotate(162)">
-          <polygon points="12,0 -9,8 -9,-8" fill="hsl(var(--accent))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
+        <g className={styles.arenaAgent}>
+          <path d="M98 118l22-13" stroke="#2FE6FF" strokeOpacity=".35" strokeWidth="13" strokeLinecap="round" />
+          <circle cx="136" cy="96" r="14" fill="#2FE6FF" />
+          <path d="M133 97l15-7" stroke="#0B1130" strokeWidth="6" strokeLinecap="round" />
         </g>
-        {/* Chaser enemies */}
-        <g transform="translate(226 126) rotate(-155)">
-          <polygon points="11,0 -3,8 -8,0 -3,-8" fill="hsl(var(--danger))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
-        </g>
-        <g transform="translate(72 44) rotate(48)">
-          <polygon points="10,0 -3,7 -7,0 -3,-7" fill="hsl(var(--warning))" stroke="hsl(var(--surface))" strokeWidth="1.5" />
-        </g>
+        <path d="M218 44l17 10v20l-17 10-17-10V54Z" fill="#FF3D9A" fillOpacity=".24" stroke="#FF3D9A" strokeWidth="3" strokeLinejoin="round" />
+        <circle cx="218" cy="64" r="5" fill="#FFD0E6" />
+        <path d="M94 38l12 19H82Z" fill="#FFB13D" fillOpacity=".3" stroke="#FFB13D" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M206 124h20v20h-20Z" fill="#A66BFF" fillOpacity=".3" stroke="#A66BFF" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M262 100l11 17h-22Z" fill="#FFB13D" fillOpacity=".3" stroke="#FFB13D" strokeWidth="3" strokeLinejoin="round" />
       </svg>
     </div>
   );

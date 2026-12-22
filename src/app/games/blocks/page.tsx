@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { BlocksGame } from '@/app/soul/games/blocks/BlocksGame';
 import { SoloGameShell } from '../SoloGameShell';
 
 export const metadata: Metadata = {
@@ -8,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function BlocksGamePage() {
-  return (
-    <SoloGameShell title="落一块" gameId="blocks">
-      <BlocksGame />
-    </SoloGameShell>
-  );
+  return <SoloGameShell title="落一块" gameId="blocks" />;
 }

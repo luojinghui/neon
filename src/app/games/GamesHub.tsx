@@ -83,9 +83,8 @@ export function GamesHub() {
                 </div>
                 <div className={styles.cardBody}>
                   <h2 id="title-fireworks" className={styles.cardTitle}>烟花</h2>
-                  <div className={styles.details}><p className={styles.cardTagline}>点亮夜空，把祝福送给你</p>
-                    <span className={styles.cardBadge}>电子烟花</span>
-                  </div>
+                  <p className={styles.cardTagline}>点亮夜空，把祝福送给你</p>
+                  <span className={styles.cardBadge}>电子烟花</span>
                 </div>
               </Card>
               {GAMES_CATALOG.map((game, index) => (
@@ -101,7 +100,7 @@ export function GamesHub() {
                   <GameCover id={game.id} />
                   <div className={styles.cardBody}>
                     <h2 id={`title-${game.id}`} className={styles.cardTitle}>{game.title}</h2>
-                    <div id={`details-${game.id}`} className={styles.details}>
+                    <div id={`details-${game.id}`}>
                       <p className={styles.cardTagline}>{game.tagline}</p>
                       <span className={styles.cardBadge}>{getGameBadge(game.id, summary)}{game.id !== 'pool' && ranks[game.id] ? ` · 第 ${ranks[game.id]} 名` : null}</span>
                     </div>

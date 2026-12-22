@@ -54,7 +54,7 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'orbit',
     title: '双轨跃迁',
-    tagline: '瞬息切轨，冲刺破障',
+    tagline: '一点换轨，攒星爆发',
     href: '/games/orbit',
     tone: 'accent',
     layout: 'compact',
@@ -63,7 +63,7 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'arena',
     title: '霓虹特工',
-    tagline: '走位瞄准，道具破局',
+    tagline: '自动开火，冲刺破阵',
     href: '/games/arena',
     tone: 'primary',
     layout: 'wide',

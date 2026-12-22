@@ -21,39 +21,21 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 1rem;
 }
 
 .gameCard {
-  display: grid;
+  position: relative;
+  display: flex;
   grid-column: span 2;
-  grid-template-columns: clamp(5rem, 8vw, 7.5rem) minmax(0, 1fr);
-  align-items: center;
-  gap: .875rem;
-  padding: .625rem;
-}
-
-.gameCard > .coverStage {
-  aspect-ratio: 1.2;
-  border-radius: var(--radius-md);
-}
-
-.gameCard[data-featured] {
-  grid-column: span 3;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 0;
-  padding: 0;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.gameCard[data-featured] > .coverStage {
-  aspect-ratio: 2.7;
-  border-radius: 0;
-}
-
-.gameCard[data-featured] img { object-position: center 30%; }
+.gameCard[data-featured] { grid-column: span 5; }
+.gameCard > .coverStage { aspect-ratio: 1.12; }
+.gameCard[data-featured] > .coverStage { aspect-ratio: 2.4; }
 
 .coverStage {
   position: relative;
@@ -74,7 +56,8 @@
 }
 
 .coverPool {
-  background: radial-gradient(circle at 50% 45%, hsl(var(--success-soft)), hsl(var(--surface-inset)));
+  /* 球台四周的灯光氛围，和台呢同属画面内容 */
+  background: radial-gradient(circle at 50% 45%, #2F6F5B, #12251F);
 }
 
 .poolCue,
@@ -171,12 +154,10 @@
   background: radial-gradient(circle at 50% 45%, hsl(var(--info-soft)), hsl(var(--surface-inset)));
 }
 
-.coverOrbit {
-  background: radial-gradient(circle at 50% 48%, hsl(var(--accent-soft)), hsl(var(--surface-inset)));
-}
-
 .orbitRunner,
-.orbitCrystal {
+.orbitCrystal,
+.arenaAgent,
+.arenaBolts {
   transform-origin: 160px 88px;
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -220,19 +201,13 @@
 
 .gameCard .meowMiniBoard,
 .gameCard .blocksMiniBoard {
-  width: 80%;
-  height: auto;
+  width: auto;
+  height: 66%;
+  margin-top: 8%;
   aspect-ratio: 1;
 }
 
-.cardBody {
-  min-width: 0;
-  padding-inline-end: .25rem;
-}
-
-.gameCard[data-featured] .cardBody {
-  padding: .875rem 1rem 1rem;
-}
+.cardBody { min-width: 0; padding: .75rem .875rem .875rem; }
 
 .cardTitle {
   margin: 0;
@@ -242,34 +217,32 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.details {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: .375rem;
-  margin-top: .25rem;
-}
-
-.gameCard[data-featured] .details {
-  flex-flow: row wrap;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .cardTagline {
-  margin: 0;
+  margin: .125rem 0 0;
+  overflow: hidden;
   color: hsl(var(--foreground-secondary));
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* 进度贴在封面左上角，像游戏卡带的标签 */
 .cardBadge {
+  position: absolute;
+  top: .625rem;
+  left: .625rem;
   display: inline-flex;
   align-items: center;
   gap: .375rem;
-  color: hsl(var(--foreground-secondary));
+  padding: .125rem .625rem;
+  border-radius: 9999px;
+  background: hsl(var(--surface) / .92);
+  color: hsl(var(--foreground));
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
 }
 
 .cardBadge::before {
@@ -362,7 +335,17 @@
   }
   .gameCard:hover .orbitCrystal,
   .gameCard:focus-visible .orbitCrystal {
-    transform: translate(211px, 65px) rotate(36deg) scale(1.12);
+    transform: rotate(-14deg);
+  }
+
+  /* Arena: agent dashes toward its target */
+  .gameCard:hover .arenaAgent,
+  .gameCard:focus-visible .arenaAgent {
+    transform: translate(14px, -6px);
+  }
+  .gameCard:hover .arenaBolts,
+  .gameCard:focus-visible .arenaBolts {
+    transform: translate(20px, -9px);
   }
 }
 
@@ -418,6 +401,9 @@
 @media (max-width: 960px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gameCard, .gameCard[data-featured] { grid-column: span 1; }
+  .gameCard > .coverStage, .gameCard[data-featured] > .coverStage { aspect-ratio: 1.6; }
+  .gameCard[data-featured]:first-child { grid-column: 1 / -1; }
+  .gameCard[data-featured]:first-child > .coverStage { aspect-ratio: 2.4; }
 }
 
 @media (max-width: 640px) {
@@ -425,10 +411,9 @@
   .libraryHeader { margin-bottom: .875rem; }
   .heading { font-size: var(--font-size-heading); line-height: var(--line-height-heading); }
   .grid { gap: .625rem; }
-  .gameCard { grid-column: 1 / -1; grid-template-columns: 4.75rem minmax(0, 1fr); gap: .75rem; }
-  .gameCard[data-featured] > .coverStage { aspect-ratio: 1.7; }
-  .gameCard[data-featured] .cardBody { padding: .625rem .75rem .75rem; }
-  .gameCard[data-featured] .details { flex-direction: column; align-items: flex-start; }
+  .gameCard > .coverStage, .gameCard[data-featured] > .coverStage { aspect-ratio: 1.3; }
+  .gameCard[data-featured]:first-child > .coverStage { aspect-ratio: 2; }
+  .cardBody { padding: .5rem .75rem .75rem; }
 
   .soloMain,
   .soloMainPlayfield {
@@ -461,7 +446,9 @@
   .stickCoin,
   .stickHeart,
   .orbitRunner,
-  .orbitCrystal {
+  .orbitCrystal,
+  .arenaAgent,
+  .arenaBolts {
     transition: none;
   }
 }

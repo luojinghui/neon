@@ -78,6 +78,11 @@
   display: block;
 }
 
+/* 猫和方块的封面是固定尺寸棋盘，缩略图里要跟着缩小 */
+.coverThumb > div { height: 100%; }
+.coverThumb > div > div { width: 18px; height: 18px; padding: 1px; gap: 1px; border-radius: var(--radius-sm); box-shadow: none; }
+.coverThumb > div > div > span { border-radius: 0; }
+
 .title {
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);

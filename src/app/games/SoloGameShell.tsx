@@ -2,29 +2,28 @@
 
 import { GameSession } from './GameSession';
 
-import { cloneElement, isValidElement, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { TopBar } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { GameLeaderboardModal } from './components/GameLeaderboardModal';
-import type { EmbeddedGameProps, RankedGameId } from './types';
+import { GameStageRenderer } from './GameStageRenderer';
+import type { RankedGameId } from './types';
 import styles from './games-hub.module.css';
 
 export function SoloGameShell({
   title,
   gameId,
   wide = false,
-  playfield,
-  children
+  playfield
 }: {
   title: string;
-  gameId?: RankedGameId;
+  gameId: RankedGameId;
   wide?: boolean;
   /** 独立页操作区：square 为正方形大舞台，arena 为横向战场 */
   playfield?: 'square' | 'arena';
-  children: ReactNode;
 }) {
   const [boardOpen, setBoardOpen] = useState(false);
   const pathname = usePathname();
@@ -36,18 +35,16 @@ export function SoloGameShell({
         backHref={`/games?from=${encodeURIComponent(pathname.split('/').pop() || '')}`}
         backLabel="星游"
         primaryAction={
-          gameId ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              aria-label="全站排行"
-              title="排行"
-              onClick={() => setBoardOpen(true)}
-            >
-              <Icon name="trophy" />
-            </Button>
-          ) : null
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            aria-label="全站排行"
+            title="排行"
+            onClick={() => setBoardOpen(true)}
+          >
+            <Icon name="trophy" />
+          </Button>
         }
         right={<ThemeToggle />}
       />
@@ -63,12 +60,11 @@ export function SoloGameShell({
                   : styles.soloCard
           }
         >
-          <GameSession>{gameId && isValidElement<EmbeddedGameProps>(children) ? cloneElement(children, { paused: boardOpen }) : children}</GameSession>
+          {/* 由外壳直接渲染游戏：页面是服务端组件，经 children 传进来的元素注入不了 paused */}
+          <GameSession><GameStageRenderer gameId={gameId} paused={boardOpen} /></GameSession>
         </div>
       </main>
-      {gameId ? (
-        <GameLeaderboardModal open={boardOpen} gameId={gameId} onClose={() => setBoardOpen(false)} />
-      ) : null}
+      <GameLeaderboardModal open={boardOpen} gameId={gameId} onClose={() => setBoardOpen(false)} />
     </div>
   );
 }
