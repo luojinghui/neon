@@ -1,0 +1,31 @@
+// 舞台是一块固定的深空画面，明暗主题下都不变，颜色属于游戏内容，不走页面主题变量。
+// 画布上用到的颜色只在这里定义。
+export const SPACE = {
+  sky: ['#1b1140', '#0f0a26', '#170d38'],
+  dust: '#d9ceff',
+  lane: '#2b2060',
+  laneEdge: '#6553b8',
+  laneLit: '#a08cff',
+  tick: '#0f0a26',
+  planet: ['#7350e6', '#4a2fb0', '#27175f'],
+  planetBand: '#9f86ff',
+  meter: '#150d33',
+  text: '#ffffff',
+  textSoft: '#d6ccff',
+  ship: '#ffffff',
+  shipWing: '#8edcff',
+  shipCore: '#2c6fd6',
+  trail: '#7bd9ff',
+  star: '#ffd34f',
+  starEdge: '#fff6d6',
+  block: '#ff4f68',
+  blockTop: '#ffb3bd',
+  blockMark: '#5c0f27',
+  smash: '#ff9d3d',
+  smashTop: '#ffe0a8',
+  smashMark: '#6b2b00',
+  shield: '#58efb0',
+  shieldMark: '#0b4a35',
+  burst: '#ffc845',
+  burstRoad: '#824c16'
+} as const;

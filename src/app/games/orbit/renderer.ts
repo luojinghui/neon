@@ -1,988 +1,523 @@
-import {
-  getLaneRadius,
-  getTrackRadii,
-  PLAYER_RADIUS,
-  type OrbitEngine,
-  type OrbitEntity
-} from './engine';
+import { canvasFont } from '../canvasFont';
+import { BLOCK_HALF, FADE_IN, HORIZON, LANE_RADIUS, TAU, type ItemKind, type OrbitEngine } from './engine';
+import { angleOf, type OrbitFx } from './fx';
+import { SPACE } from './palette';
 
-export interface OrbitPalette {
-  primary: string;
-  accent: string;
-  danger: string;
-  warning: string;
-  success: string;
-  info: string;
-  foreground: string;
-  foregroundMuted: string;
-  surface: string;
-  surfaceInset: string;
-  border: string;
-  isDark: boolean;
+const LANE_WIDTH = 0.225;
+const PLANET = 0.385;
+const METER = 0.44;
+const GATE_CELLS = 6;
+
+export interface View { x: number; y: number; unit: number }
+export interface Caption { value: string; label: string; strong?: boolean }
+
+/** 把圆环放进给定区域的正中。 */
+export function fitView(left: number, top: number, width: number, height: number): View {
+  return { x: left + width / 2, y: top + height / 2, unit: Math.max(40, Math.min(width, height) / 2 - 6) };
 }
 
-interface StarFieldDot {
-  angle: number;
-  dist: number;
-  size: number;
-  phase: number;
-  speed: number;
+function layer(width: number, height: number, dpr: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * dpr));
+  canvas.height = Math.max(1, Math.round(height * dpr));
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  return { canvas, ctx };
 }
 
-const STARFIELD: StarFieldDot[] = Array.from({ length: 44 }, (_, i) => {
-  const s1 = Math.sin(i * 12.9898) * 43758.5453;
-  const s2 = Math.sin(i * 78.233 + 1.7) * 24634.6345;
-  const s3 = Math.sin(i * 39.425 + 4.1) * 19532.1142;
-  const r1 = s1 - Math.floor(s1);
-  const r2 = s2 - Math.floor(s2);
-  const r3 = s3 - Math.floor(s3);
-  return {
-    angle: r1 * Math.PI * 2,
-    dist: 0.16 + r2 * 0.96,
-    size: 0.9 + r3 * 1.8,
-    phase: r1 * Math.PI * 2,
-    speed: 0.04 + r3 * 0.08
-  };
-});
-
-function readHslToken(style: CSSStyleDeclaration, name: string, fallback: string): string {
-  const raw = style.getPropertyValue(name).trim();
-  return raw || fallback;
-}
-
-function hsl(channels: string, alpha?: number): string {
-  if (alpha === undefined) return `hsl(${channels})`;
-  return `hsl(${channels} / ${alpha})`;
-}
-
-export function resolveOrbitPalette(el: HTMLElement): OrbitPalette {
-  const style = getComputedStyle(el);
-  const isDark = document.documentElement.classList.contains('dark') || el.closest('.dark') !== null;
-  return {
-    primary: readHslToken(style, '--primary', '23 78% 60%'),
-    accent: readHslToken(style, '--accent', '8 62% 64%'),
-    danger: readHslToken(style, '--danger', '4 58% 57%'),
-    warning: readHslToken(style, '--warning', '42 78% 54%'),
-    success: readHslToken(style, '--success', '152 42% 46%'),
-    info: readHslToken(style, '--info', '204 58% 54%'),
-    foreground: readHslToken(style, '--foreground', isDark ? '30 10% 92%' : '24 18% 19%'),
-    foregroundMuted: readHslToken(style, '--foreground-muted', isDark ? '26 6% 76%' : '24 7% 45%'),
-    surface: readHslToken(style, '--surface', isDark ? '28 7% 23%' : '34 40% 100%'),
-    surfaceInset: readHslToken(style, '--surface-inset', isDark ? '28 6% 30%' : '32 24% 94.5%'),
-    border: readHslToken(style, '--border', isDark ? '28 6% 31%' : '30 16% 90%'),
-    isDark
-  };
-}
-
-function toneChannels(
-  palette: OrbitPalette,
-  tone: 'primary' | 'accent' | 'danger' | 'foreground' | 'warning' | 'success' | 'info'
-): string {
-  if (tone === 'primary') return palette.primary;
-  if (tone === 'accent') return palette.accent;
-  if (tone === 'danger') return palette.danger;
-  if (tone === 'warning') return palette.warning;
-  if (tone === 'success') return palette.success;
-  if (tone === 'info') return palette.info;
-  return palette.foreground;
-}
-
-function drawFourPointStar(ctx: CanvasRenderingContext2D, r: number) {
+function ring(ctx: CanvasRenderingContext2D, radius: number, from = 0, to = TAU) {
   ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.36;
-    const a = (i * Math.PI) / 4 - Math.PI / 2;
-    const x = Math.cos(a) * rad;
-    const y = Math.sin(a) * rad;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+  ctx.arc(0, 0, radius, from, to);
+}
+
+function starPath(ctx: CanvasRenderingContext2D, radius: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? radius * 0.5 : radius;
+    const a = (i / 10) * TAU - Math.PI / 2;
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
   }
   ctx.closePath();
+}
+
+function drawStar(ctx: CanvasRenderingContext2D, size: number) {
+  starPath(ctx, size);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.34;
+  ctx.strokeStyle = SPACE.starEdge;
+  ctx.stroke();
+  ctx.fillStyle = SPACE.star;
   ctx.fill();
 }
 
-function drawHexagon(ctx: CanvasRenderingContext2D, r: number) {
+function shieldPath(ctx: CanvasRenderingContext2D, s: number) {
   ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3 - Math.PI / 2;
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
+  ctx.moveTo(0, -s);
+  ctx.quadraticCurveTo(s * 0.45, -s * 0.72, s * 0.86, -s * 0.7);
+  ctx.quadraticCurveTo(s * 0.92, s * 0.5, 0, s);
+  ctx.quadraticCurveTo(-s * 0.92, s * 0.5, -s * 0.86, -s * 0.7);
+  ctx.quadraticCurveTo(-s * 0.45, -s * 0.72, 0, -s);
   ctx.closePath();
 }
 
-export function renderOrbitFrame(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette,
-  reducedMotion: boolean
-) {
-  const size = Math.min(width, height);
-  const cx = width / 2;
-  const cy = height / 2;
-  const unit = size * 0.46;
+function drawShield(ctx: CanvasRenderingContext2D, size: number) {
+  shieldPath(ctx, size * 1.12);
+  ctx.fillStyle = SPACE.shield;
+  ctx.fill();
+  shieldPath(ctx, size * 0.78);
+  ctx.fillStyle = SPACE.shieldMark;
+  ctx.fill();
+  ctx.fillStyle = SPACE.shield;
+  const arm = size * 0.14;
+  ctx.fillRect(-arm, -size * 0.42, arm * 2, size * 0.84);
+  ctx.fillRect(-size * 0.42, -arm - size * 0.04, size * 0.84, arm * 2);
+}
 
-  ctx.clearRect(0, 0, width, height);
-
-  // Cosmic nebula vignette + theme-tinted core aura
-  const feverBoost = Math.min(0.1, Math.max(0, engine.combo - 2) * 0.014);
-  const bgGrad = ctx.createRadialGradient(cx, cy, unit * 0.06, cx, cy, unit * 1.18);
-  const auraAlpha = (palette.isDark ? 0.18 : 0.12) + feverBoost + engine.ringPulse * 0.09;
-  bgGrad.addColorStop(0, hsl(engine.dashTimer > 0 ? palette.accent : palette.primary, auraAlpha));
-  bgGrad.addColorStop(0.52, hsl(engine.combo >= 4 ? palette.accent : palette.primary, palette.isDark ? 0.06 : 0.04));
-  bgGrad.addColorStop(1, 'transparent');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // Brief luminous flash on Dash / Shatter / Shield / Magnet / Comet
-  if (!reducedMotion && engine.flashAlpha > 0.01) {
-    const flashCh = toneChannels(palette, engine.flashTone);
-    const flashGrad = ctx.createRadialGradient(cx, cy, unit * 0.15, cx, cy, unit * 1.15);
-    flashGrad.addColorStop(0, hsl(flashCh, engine.flashAlpha * 0.28));
-    flashGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = flashGrad;
-    ctx.fillRect(0, 0, width, height);
+/** 占满整条跑道的墙，原点是圆心，墙的中点朝向 0 弧度。 */
+function drawBlock(ctx: CanvasRenderingContext2D, radius: number, width: number, half: number, smash: boolean) {
+  const inner = radius - width / 2, outer = radius + width / 2;
+  const trim = (width * 0.16) / radius;
+  const wall = (pad: number) => {
+    ctx.beginPath();
+    ctx.arc(0, 0, outer - pad, -half + trim, half - trim);
+    ctx.arc(0, 0, inner + pad, half - trim, -half + trim, true);
+    ctx.closePath();
+  };
+  ctx.lineJoin = 'round';
+  wall(width * 0.16);
+  ctx.lineWidth = width * 0.32;
+  ctx.strokeStyle = ctx.fillStyle = smash ? SPACE.smash : SPACE.block;
+  ctx.stroke();
+  ctx.fill();
+  ctx.lineCap = 'round';
+  // 朝圆外一侧的亮边，让墙有厚度
+  ctx.lineWidth = width * 0.09;
+  ctx.strokeStyle = smash ? SPACE.smashTop : SPACE.blockTop;
+  ring(ctx, outer - width * 0.09, -half + trim * 1.3, half - trim * 1.3);
+  ctx.stroke();
+  ctx.strokeStyle = smash ? SPACE.smashMark : SPACE.blockMark;
+  ctx.lineWidth = width * 0.13;
+  ctx.beginPath();
+  if (smash) {
+    // 裂纹：能撞碎
+    ctx.moveTo(inner + width * 0.12, -half * radius * 0.42);
+    ctx.lineTo(radius - width * 0.08, half * radius * 0.12);
+    ctx.lineTo(radius + width * 0.06, -half * radius * 0.2);
+    ctx.lineTo(outer - width * 0.22, half * radius * 0.42);
+  } else {
+    // 叉号：不能碰
+    const arm = width * 0.19;
+    ctx.moveTo(radius - arm, -arm);
+    ctx.lineTo(radius + arm, arm);
+    ctx.moveTo(radius - arm, arm);
+    ctx.lineTo(radius + arm, -arm);
   }
+  ctx.stroke();
+}
 
+/** 开始界面的图例，和场上用同一套画法。 */
+export function drawGlyph(ctx: CanvasRenderingContext2D, kind: ItemKind, size: number) {
   ctx.save();
-  if (!reducedMotion && engine.shake > 0.01) {
-    const mag = engine.shake * size * 0.012;
-    ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+  ctx.translate(size / 2, size / 2);
+  if (kind === 'star') drawStar(ctx, size * 0.4);
+  else if (kind === 'shield') drawShield(ctx, size * 0.42);
+  else {
+    ctx.rotate(-Math.PI / 2);
+    ctx.translate(-size * 3, 0);
+    drawBlock(ctx, size * 3, size * 0.82, 0.16, false);
   }
-
-  drawStarfield(ctx, cx, cy, unit, engine, palette, reducedMotion);
-  drawAstrolabe(ctx, cx, cy, unit, engine, palette, reducedMotion);
-
-  for (const tr of engine.tapRipples) {
-    ctx.beginPath();
-    ctx.arc(cx + tr.x * unit, cy + tr.y * unit, tr.radius * unit, 0, Math.PI * 2);
-    ctx.strokeStyle = hsl(palette.primary, Math.max(0, tr.alpha * 0.45));
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-  }
-
-  drawTracks(ctx, cx, cy, unit, engine, palette);
-
-  if (engine.phase === 'playing' || engine.phase === 'paused') {
-    drawCenterDial(ctx, cx, cy, unit, engine, palette);
-  }
-
-  for (const sw of engine.shockwaves) {
-    const ch = toneChannels(palette, sw.tone);
-    ctx.beginPath();
-    ctx.arc(cx + sw.x * unit, cy + sw.y * unit, sw.radius * unit, 0, Math.PI * 2);
-    ctx.strokeStyle = hsl(ch, Math.max(0, sw.alpha * 0.72));
-    ctx.lineWidth = sw.lineWidth;
-    ctx.stroke();
-  }
-
-  drawJumpFX(ctx, cx, cy, unit, engine, palette);
-
-  for (const entity of engine.entities) {
-    drawEntity(ctx, cx, cy, unit, entity, engine, palette);
-  }
-
-  if (engine.phase !== 'over') {
-    drawPlayerTrail(ctx, cx, cy, unit, engine, palette);
-    drawPlayerOrb(ctx, cx, cy, unit, engine, palette, reducedMotion);
-  }
-
-  drawParticles(ctx, cx, cy, unit, engine, palette);
-  drawPopups(ctx, cx, cy, unit, engine, palette);
-
   ctx.restore();
 }
 
-function drawStarfield(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette,
-  reducedMotion: boolean
-) {
-  const dashing = engine.dashTimer > 0;
-  const speedBoost = dashing ? 3.2 : 1 + (engine.tier - 1) * 0.28;
+function drawShip(ctx: CanvasRenderingContext2D, s: number) {
+  // 机头朝 +x
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.5, 0);
+  ctx.lineTo(-s * 0.95, -s * 0.86);
+  ctx.quadraticCurveTo(-s * 0.1, -s * 0.72, s * 0.5, -s * 0.2);
+  ctx.lineTo(s * 0.5, s * 0.2);
+  ctx.quadraticCurveTo(-s * 0.1, s * 0.72, -s * 0.95, s * 0.86);
+  ctx.closePath();
+  ctx.fillStyle = SPACE.shipWing;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(s * 1.15, 0);
+  ctx.quadraticCurveTo(s * 0.5, -s * 0.5, -s * 0.72, -s * 0.32);
+  ctx.quadraticCurveTo(-s * 0.5, 0, -s * 0.72, s * 0.32);
+  ctx.quadraticCurveTo(s * 0.5, s * 0.5, s * 1.15, 0);
+  ctx.fillStyle = SPACE.ship;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(s * 0.28, 0, s * 0.27, s * 0.15, 0, 0, TAU);
+  ctx.fillStyle = SPACE.shipCore;
+  ctx.fill();
+}
 
-  for (const s of STARFIELD) {
-    const rot = reducedMotion ? 0 : engine.idleTime * s.speed * speedBoost;
-    const a = s.angle + rot;
-    const r = s.dist * unit;
-    const x = cx + Math.cos(a) * r;
-    const y = cy + Math.sin(a) * r;
-    const twinkle = 0.25 + 0.75 * Math.abs(Math.sin(engine.idleTime * 1.9 + s.phase));
-    const alpha = twinkle * (palette.isDark ? 0.55 : 0.34);
+export class OrbitRenderer {
+  private ctx: CanvasRenderingContext2D;
+  private width = 0;
+  private height = 0;
+  private dpr = 1;
+  private sky: HTMLCanvasElement | null = null;
+  private disc: HTMLCanvasElement | null = null;
+  private discUnit = 0;
+  private glows = new Map<string, HTMLCanvasElement>();
+  private sprites = new Map<string, HTMLCanvasElement>();
 
-    if (dashing && !reducedMotion) {
-      const prevA = a - 0.085;
-      const x0 = cx + Math.cos(prevA) * r;
-      const y0 = cy + Math.sin(prevA) * r;
+  constructor(ctx: CanvasRenderingContext2D) {
+    this.ctx = ctx;
+  }
+
+  /** 静止的画面先画成图层，每帧只贴图。 */
+  resize(width: number, height: number, dpr: number, unit: number) {
+    this.width = width;
+    this.height = height;
+    this.dpr = dpr;
+    this.sky = this.paintSky();
+    this.discUnit = unit;
+    this.disc = this.paintDisc(unit);
+    this.sprites.clear();
+  }
+
+  /** 图形由描边和填充叠成，直接带透明度画会露出叠层，先合成一张再整体淡入。 */
+  private stamp(key: string, side: number, paint: (ctx: CanvasRenderingContext2D) => void) {
+    let image = this.sprites.get(key);
+    if (!image) {
+      const made = layer(side, side, this.dpr);
+      made.ctx.translate(side / 2, side / 2);
+      paint(made.ctx);
+      image = made.canvas;
+      this.sprites.set(key, image);
+    }
+    return image;
+  }
+
+  private paintSky() {
+    const { canvas, ctx } = layer(this.width, this.height, this.dpr);
+    const fill = ctx.createLinearGradient(0, 0, this.width * 0.3, this.height);
+    SPACE.sky.forEach((color, i) => fill.addColorStop(i / 2, color));
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.fillStyle = SPACE.dust;
+    // 固定种子，换尺寸时星空不乱跳
+    let seed = 7;
+    const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const count = Math.round((this.width * this.height) / 4200);
+    for (let i = 0; i < count; i++) {
+      ctx.globalAlpha = 0.12 + next() * 0.4;
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x, y);
-      ctx.strokeStyle = hsl(palette.accent, alpha * 0.9);
-      ctx.lineWidth = s.size * 0.85;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = hsl(s.phase > 3.2 ? palette.primary : palette.foreground, alpha);
-      ctx.beginPath();
-      ctx.arc(x, y, s.size, 0, Math.PI * 2);
+      ctx.arc(next() * this.width, next() * this.height, 0.4 + next() ** 3 * 1.3, 0, TAU);
       ctx.fill();
     }
-  }
-}
-
-function drawAstrolabe(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette,
-  reducedMotion: boolean
-) {
-  const outerHalo = unit * 0.95;
-  const rot = reducedMotion ? 0 : engine.idleTime * (engine.dashTimer > 0 ? 0.28 : 0.09);
-
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rot);
-
-  const tickCount = 48;
-  for (let i = 0; i < tickCount; i++) {
-    const a = (i / tickCount) * Math.PI * 2;
-    const major = i % 12 === 0;
-    const medium = i % 4 === 0;
-    const r1 = outerHalo - (major ? unit * 0.036 : medium ? unit * 0.022 : unit * 0.012);
-    const r2 = outerHalo;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-    ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
-    ctx.strokeStyle = hsl(
-      major && engine.combo >= 4 ? palette.primary : palette.foreground,
-      major ? (palette.isDark ? 0.26 : 0.2) : (palette.isDark ? 0.09 : 0.075)
-    );
-    ctx.lineWidth = major ? 1.6 : 1;
-    ctx.stroke();
+    return canvas;
   }
 
-  const radii = getTrackRadii(engine.trackCount);
-  ctx.setLineDash([3, 7]);
-  ctx.strokeStyle = hsl(palette.foreground, palette.isDark ? 0.1 : 0.08);
-  ctx.lineWidth = 1;
-  for (let i = 0; i < radii.length - 1; i++) {
-    const mid = ((radii[i] + radii[i + 1]) / 2) * unit;
-    ctx.beginPath();
-    ctx.arc(0, 0, mid, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-
-  ctx.restore();
-}
-
-function drawTracks(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  const radii = getTrackRadii(engine.trackCount);
-  const innerR = radii[0];
-  const outerR = radii[radii.length - 1];
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, ((innerR + outerR) / 2) * unit, 0, Math.PI * 2);
-  ctx.strokeStyle = hsl(palette.surface, palette.isDark ? 0.22 : 0.44);
-  ctx.lineWidth = (outerR - innerR) * unit;
-  ctx.stroke();
-
-  radii.forEach((normR, idx) => {
-    const r = normR * unit;
-    const active = engine.lane === idx;
-    const pulse = engine.lanePulses[idx] || 0;
-    const accentTone = engine.dashTimer > 0 ? palette.accent : palette.primary;
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = active
-      ? hsl(accentTone, palette.isDark ? 0.66 : 0.56)
-      : hsl(palette.foreground, (palette.isDark ? 0.18 : 0.14) + pulse * 0.22);
-    ctx.lineWidth = active ? 2.5 + pulse * 0.9 : 1.45;
-    ctx.stroke();
-
-    if (active || pulse > 0.05) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = hsl(accentTone, (active ? 0.16 : 0) + pulse * 0.22 + engine.ringPulse * 0.1);
-      ctx.lineWidth = active ? 9 + pulse * 5 : 6 * pulse;
+  private paintDisc(unit: number) {
+    const { canvas, ctx } = layer(unit * 2, unit * 2, this.dpr);
+    ctx.translate(unit, unit);
+    LANE_RADIUS.forEach(lane => {
+      ring(ctx, lane * unit);
+      ctx.lineWidth = LANE_WIDTH * unit;
+      ctx.strokeStyle = SPACE.lane;
       ctx.stroke();
-    }
-  });
-}
-
-function drawJumpFX(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  for (const b of engine.jumpBeams) {
-    const x0 = cx + Math.cos(b.angle) * b.fromRadius * unit;
-    const y0 = cy + Math.sin(b.angle) * b.fromRadius * unit;
-    const x1 = cx + Math.cos(b.angle) * b.toRadius * unit;
-    const y1 = cy + Math.sin(b.angle) * b.toRadius * unit;
-
-    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-    const ch = b.wrap ? palette.accent : palette.primary;
-    grad.addColorStop(0, hsl(ch, 0));
-    grad.addColorStop(0.5, hsl(ch, b.alpha * 0.85));
-    grad.addColorStop(1, hsl('0 0% 100%', b.alpha * 0.9));
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = (b.wrap ? 5.2 : 3.4) * b.alpha;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  for (const g of engine.afterimages) {
-    const x = cx + Math.cos(g.angle) * g.radius * unit;
-    const y = cy + Math.sin(g.angle) * g.radius * unit;
-    const r = PLAYER_RADIUS * unit * g.scale;
-    const ch = g.dash ? palette.accent : palette.primary;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = hsl(ch, Math.max(0, g.alpha * 0.48));
-    ctx.fill();
-  }
-}
-
-function drawCenterDial(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  const minTrackR = getTrackRadii(engine.trackCount)[0];
-  const gaugeR = minTrackR * unit * 0.72;
-  const startA = -Math.PI / 2;
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, gaugeR, 0, Math.PI * 2);
-  ctx.strokeStyle = hsl(palette.foreground, palette.isDark ? 0.1 : 0.08);
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  const fillRatio = engine.dashTimer > 0 ? engine.dashTimer / 0.44 : engine.dashEnergy;
-  if (fillRatio > 0.005) {
-    const ready = engine.dashEnergy >= 0.999 && engine.dashTimer <= 0;
-    const pulse = ready ? 0.78 + Math.sin(engine.idleTime * 6.5) * 0.22 : 0.88;
-    const ch = engine.dashTimer > 0 || ready ? palette.accent : palette.primary;
-    ctx.beginPath();
-    ctx.arc(cx, cy, gaugeR, startA, startA + Math.PI * 2 * fillRatio);
-    ctx.strokeStyle = hsl(ch, pulse);
-    ctx.lineCap = 'round';
-    ctx.lineWidth = ready || engine.dashTimer > 0 ? 4.2 : 3;
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-  }
-
-  // Magnet countdown inner ring when active
-  if (engine.magnetTimer > 0) {
-    const magR = gaugeR * 0.86;
-    const magRatio = Math.min(1, engine.magnetTimer / 5.5);
-    ctx.beginPath();
-    ctx.arc(cx, cy, magR, startA, startA + Math.PI * 2 * magRatio);
-    ctx.strokeStyle = hsl(palette.info, 0.85);
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-  }
-
-  const dialScale = engine.trackCount === 3 ? 0.86 : 1;
-  const scale = (1 + engine.scorePop * 0.14) * dialScale;
-  ctx.save();
-  ctx.translate(cx, cy - unit * 0.025 * dialScale);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = hsl(palette.foreground, palette.isDark ? 0.94 : 0.88);
-  ctx.font = `600 ${Math.round(unit * 0.27)}px var(--font-sans, system-ui, sans-serif)`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(engine.score), 0, 0);
-  ctx.restore();
-
-  if (engine.combo >= 2) {
-    ctx.fillStyle = hsl(engine.combo >= 5 ? palette.accent : palette.primary, 0.95);
-    ctx.font = `600 ${Math.round(unit * 0.092 * dialScale)}px var(--font-sans, system-ui, sans-serif)`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`×${engine.combo}`, cx, cy + unit * 0.125 * dialScale);
-  }
-
-  const dotY = cy + unit * 0.215 * dialScale;
-  const dotGap = unit * 0.05 * dialScale;
-  for (let i = 0; i < 5; i++) {
-    const dx = cx + (i - 2) * dotGap;
-    const active = i < engine.tier;
-    ctx.beginPath();
-    ctx.arc(dx, dotY, active ? 2.6 : 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = active ? hsl(palette.primary, 0.92) : hsl(palette.foreground, 0.2);
-    ctx.fill();
-  }
-}
-
-function drawEntity(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  e: OrbitEntity,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  const normR = e.radiusOverride ?? getLaneRadius(e.lane, engine.trackCount);
-  const r = normR * unit;
-  const alpha = Math.min(1, e.spawnProgress);
-
-  // Crisp contracting telegraph warning bracket before entity solidifies
-  if (e.spawnProgress < 1) {
-    const spread = 1 + (1 - e.spawnProgress) * 0.85;
-    const ch =
-      e.kind === 'fragile' || e.kind === 'solid'
-        ? palette.danger
-        : e.kind === 'coin' || e.kind === 'comet'
-          ? palette.warning
-          : e.kind === 'shield'
-            ? palette.success
-            : e.kind === 'magnet'
-              ? palette.info
-              : palette.primary;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, e.angle - e.arcHalf * spread, e.angle + e.arcHalf * spread);
-    ctx.strokeStyle = hsl(ch, (1 - e.spawnProgress) * 0.72);
-    ctx.lineWidth = e.kind === 'solid' || e.kind === 'fragile' ? 3 : 2;
-    ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // 1. SOLID OBSTACLE — High-Contrast Armored Hazard Gate (Unmistakable!)
-  if (e.kind === 'solid') {
-    const thickness = unit * (engine.trackCount === 3 ? 0.072 : 0.084) * (0.72 + 0.28 * alpha);
-    const pulse = 0.75 + Math.sin(engine.idleTime * 7 + e.id) * 0.25;
-
-    ctx.save();
-    // Outer warning halo so peripheral vision spots it immediately
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, e.angle - e.arcHalf * 1.04, e.angle + e.arcHalf * 1.04);
-    ctx.strokeStyle = hsl(palette.danger, alpha * 0.32 * pulse);
-    ctx.lineWidth = thickness * 1.55;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Solid dark obsidian/ink core body
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, e.angle - e.arcHalf, e.angle + e.arcHalf);
-    ctx.strokeStyle = palette.isDark
-      ? hsl('24 14% 12%', alpha * 0.96)
-      : hsl('24 22% 16%', alpha * 0.94);
-    ctx.lineWidth = thickness;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Bright warning-amber & coral inner hazard chevrons
-    const stripeCount = 5;
-    for (let i = 0; i < stripeCount; i++) {
-      const frac = -0.7 + (i / (stripeCount - 1)) * 1.4;
-      const a = e.angle + frac * e.arcHalf;
-      const x = cx + Math.cos(a) * r;
-      const y = cy + Math.sin(a) * r;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(a);
-      ctx.strokeStyle = i % 2 === 0 ? hsl(palette.warning, alpha * 0.95) : hsl(palette.danger, alpha * 0.92);
-      ctx.lineWidth = Math.max(2, thickness * 0.18);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-thickness * 0.28, -thickness * 0.14);
-      ctx.lineTo(thickness * 0.28, thickness * 0.14);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Crisp outer rim borders (inner & outer arc edges)
-    const edgeOffset = thickness * 0.46;
-    ctx.strokeStyle = hsl(palette.warning, alpha * 0.85);
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - edgeOffset, e.angle - e.arcHalf * 0.92, e.angle + e.arcHalf * 0.92);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + edgeOffset, e.angle - e.arcHalf * 0.92, e.angle + e.arcHalf * 0.92);
-    ctx.stroke();
-
-    ctx.restore();
-    return;
-  }
-
-  // 2. FRAGILE OBSTACLE — Spiked Crimson Crystal Cluster (Smashable with Dash!)
-  if (e.kind === 'fragile') {
-    const dashReady = engine.dashEnergy >= 0.999 || engine.dashTimer > 0;
-    const pulse = dashReady ? 1 + Math.sin(engine.idleTime * 9 + e.id) * 0.11 : 1 + Math.sin(engine.idleTime * 4 + e.id) * 0.04;
-    const x = cx + Math.cos(e.angle) * r;
-    const y = cy + Math.sin(e.angle) * r;
-    const rad = unit * (engine.trackCount === 3 ? 0.062 : 0.07) * alpha * pulse;
-
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(e.angle + Math.PI / 2);
-
-    // Intense crimson danger bloom
-    const glow = ctx.createRadialGradient(0, 0, rad * 0.2, 0, 0, rad * 2.5);
-    glow.addColorStop(0, hsl(palette.danger, alpha * (dashReady ? 0.62 : 0.38)));
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Target lock-on reticle when player's Dash is ready!
-    if (dashReady) {
-      ctx.save();
-      ctx.rotate(engine.idleTime * 2.4);
-      ctx.strokeStyle = hsl(palette.accent, alpha * 0.85);
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.55, 0, Math.PI * 2);
+      // 路面刻度，跑动时给出速度感
+      ctx.lineWidth = LANE_WIDTH * unit * 0.12;
+      ctx.strokeStyle = SPACE.laneEdge;
+      ctx.globalAlpha = 0.5;
+      const dash = (TAU * lane * unit) / 48;
+      ctx.setLineDash([dash * 0.4, dash * 0.6]);
+      ring(ctx, lane * unit);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.restore();
-    }
-
-    // Spiked 3-crystal ruby formation
-    ctx.beginPath();
-    ctx.moveTo(0, -rad * 1.4);
-    ctx.lineTo(rad * 0.72, -rad * 0.55);
-    ctx.lineTo(rad * 1.48, -rad * 0.32);
-    ctx.lineTo(rad * 0.95, rad * 0.72);
-    ctx.lineTo(0, rad * 1.25);
-    ctx.lineTo(-rad * 0.95, rad * 0.72);
-    ctx.lineTo(-rad * 1.48, -rad * 0.32);
-    ctx.lineTo(-rad * 0.72, -rad * 0.55);
-    ctx.closePath();
-    ctx.fillStyle = hsl(palette.danger, alpha * 0.96);
-    ctx.fill();
-    ctx.strokeStyle = hsl('0 0% 100%', alpha * 0.55);
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // Bright internal fracture lightning lines
-    ctx.strokeStyle = hsl('0 0% 100%', alpha * 0.92);
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-rad * 0.58, -rad * 0.42);
-    ctx.lineTo(0, 0.08 * rad);
-    ctx.lineTo(rad * 0.55, -rad * 0.36);
-    ctx.moveTo(0, 0.08 * rad);
-    ctx.lineTo(-rad * 0.16, rad * 0.75);
-    ctx.stroke();
-
-    ctx.restore();
-    return;
-  }
-
-  const x = cx + Math.cos(e.angle) * r;
-  const y = cy + Math.sin(e.angle) * r;
-
-  // 3. GOLDEN STAR COIN ('coin') — 3D Spinning Gold Coin with Embossed Star!
-  if (e.kind === 'coin') {
-    const rad = unit * 0.048 * alpha;
-    const spinScale = 0.42 + 0.58 * Math.abs(Math.cos(e.spin * 0.85));
-
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = Math.max(1.5, unit * 0.009);
+      for (const side of [-1, 1]) {
+        ring(ctx, (lane + (side * LANE_WIDTH) / 2) * unit - side * ctx.lineWidth * 0.5);
+        ctx.stroke();
+      }
+    });
+    const fill = ctx.createRadialGradient(-unit * 0.14, -unit * 0.18, unit * 0.04, 0, 0, PLANET * unit);
+    SPACE.planet.forEach((color, i) => fill.addColorStop(i / 2, color));
     ctx.save();
-    ctx.translate(x, y);
-
-    // Warm golden glow
-    const glow = ctx.createRadialGradient(0, 0, rad * 0.2, 0, 0, rad * 2.5);
-    glow.addColorStop(0, hsl(palette.warning, alpha * 0.52));
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 2.5, 0, Math.PI * 2);
+    ring(ctx, PLANET * unit);
+    ctx.fillStyle = fill;
     ctx.fill();
-
-    // 3D Coin disc
-    ctx.scale(spinScale, 1);
-    ctx.beginPath();
-    ctx.arc(0, 0, rad, 0, Math.PI * 2);
-    ctx.fillStyle = hsl(palette.warning, alpha);
-    ctx.fill();
-    ctx.strokeStyle = hsl('48 100% 88%', alpha * 0.95);
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Embossed bright 4-point star inside coin
-    ctx.fillStyle = hsl('48 100% 94%', alpha * 0.95);
-    drawFourPointStar(ctx, rad * 0.62);
-
-    ctx.restore();
-    return;
-  }
-
-  // 4. ENERGY SHIELD BUBBLE ('shield') — Emerald/Cyan Hexagonal Halo!
-  if (e.kind === 'shield') {
-    const rad = unit * 0.056 * alpha * (0.94 + Math.sin(e.age * 5.5) * 0.08);
-    ctx.save();
-    ctx.translate(x, y);
-
-    const glow = ctx.createRadialGradient(0, 0, rad * 0.2, 0, 0, rad * 2.6);
-    glow.addColorStop(0, hsl(palette.success, alpha * 0.5));
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 2.6, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Translucent hex bubble
-    drawHexagon(ctx, rad * 1.08);
-    ctx.fillStyle = hsl(palette.success, alpha * 0.28);
-    ctx.fill();
-    ctx.strokeStyle = hsl(palette.success, alpha * 0.95);
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    // Crisp inner shield crest
-    ctx.beginPath();
-    ctx.moveTo(0, -rad * 0.56);
-    ctx.lineTo(rad * 0.46, -rad * 0.34);
-    ctx.lineTo(rad * 0.38, rad * 0.22);
-    ctx.lineTo(0, rad * 0.58);
-    ctx.lineTo(-rad * 0.38, rad * 0.22);
-    ctx.lineTo(-rad * 0.46, -rad * 0.34);
-    ctx.closePath();
-    ctx.fillStyle = hsl('0 0% 100%', alpha * 0.92);
-    ctx.fill();
-
-    ctx.restore();
-    return;
-  }
-
-  // 5. STAR MAGNET ('magnet') — Luminous Cyan-Blue Pulsar with Field Arcs!
-  if (e.kind === 'magnet') {
-    const rad = unit * 0.054 * alpha * (0.95 + Math.sin(e.age * 6.5) * 0.08);
-    ctx.save();
-    ctx.translate(x, y);
-
-    const glow = ctx.createRadialGradient(0, 0, rad * 0.2, 0, 0, rad * 2.7);
-    glow.addColorStop(0, hsl(palette.info, alpha * 0.52));
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 2.7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rotating magnetic field wave arcs
-    ctx.save();
-    ctx.rotate(e.spin * 0.9);
-    ctx.strokeStyle = hsl(palette.info, alpha * 0.9);
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 1.15, -0.7, 0.7);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 1.15, Math.PI - 0.7, Math.PI + 0.7);
-    ctx.stroke();
-    ctx.restore();
-
-    // Bright pulsar core
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 0.72, 0, Math.PI * 2);
-    ctx.fillStyle = hsl(palette.info, alpha * 0.95);
-    ctx.fill();
-    ctx.fillStyle = hsl('0 0% 100%', alpha * 0.95);
-    drawFourPointStar(ctx, rad * 0.55);
-
-    ctx.restore();
-    return;
-  }
-
-  // 6. GOLDEN SHOOTING COMET ('comet') — Gliding Bonus Star with Blazing Tail!
-  if (e.kind === 'comet') {
-    const rad = unit * 0.058 * alpha;
-    ctx.save();
-
-    // Glowing comet tail arcing behind its motion (counter-clockwise)
-    for (let i = 1; i <= 7; i++) {
-      const tailA = e.angle + i * 0.052;
-      const tx = cx + Math.cos(tailA) * r;
-      const ty = cy + Math.sin(tailA) * r;
-      const t = 1 - i / 8;
+    ctx.clip();
+    ctx.rotate(-0.35);
+    ctx.strokeStyle = SPACE.planetBand;
+    ctx.globalAlpha = 0.13;
+    [[-0.24, 0.05], [-0.13, 0.02], [0.2, 0.07], [0.31, 0.02]].forEach(([y, w]) => {
+      ctx.lineWidth = w * unit;
       ctx.beginPath();
-      ctx.arc(tx, ty, rad * 0.85 * t, 0, Math.PI * 2);
-      ctx.fillStyle = hsl(i % 2 === 0 ? palette.accent : palette.warning, alpha * t * 0.65);
+      ctx.ellipse(0, y * unit - unit * 0.1, unit * 0.55, unit * 0.1, 0, 0, Math.PI);
+      ctx.stroke();
+    });
+    ctx.restore();
+    return canvas;
+  }
+
+  private glow(color: string) {
+    let image = this.glows.get(color);
+    if (!image) {
+      const made = layer(64, 64, 1);
+      const fill = made.ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      fill.addColorStop(0, color);
+      fill.addColorStop(1, `${color}00`);
+      made.ctx.fillStyle = fill;
+      made.ctx.fillRect(0, 0, 64, 64);
+      image = made.canvas;
+      this.glows.set(color, image);
+    }
+    return image;
+  }
+
+  private shine(color: string, x: number, y: number, radius: number, alpha: number) {
+    this.ctx.globalAlpha = alpha;
+    this.ctx.drawImage(this.glow(color), x - radius, y - radius, radius * 2, radius * 2);
+    this.ctx.globalAlpha = 1;
+  }
+
+  draw(engine: OrbitEngine, fx: OrbitFx, view: View, caption: Caption, time: number) {
+    const { ctx } = this;
+    if (!this.sky || !this.disc) return;
+    const u = view.unit;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(this.sky, 0, 0, this.width, this.height);
+
+    ctx.save();
+    const shake = fx.reduced ? 0 : fx.shake ** 2 * u * 0.03;
+    ctx.translate(view.x + Math.sin(time * 71) * shake, view.y + Math.cos(time * 83) * shake);
+    ctx.drawImage(this.disc, -u, -u, u * 2, u * 2);
+
+    LANE_RADIUS.forEach((lane, i) => {
+      ctx.globalAlpha = fx.laneLight[i] * 0.42;
+      ctx.strokeStyle = SPACE.laneLit;
+      ctx.lineWidth = LANE_WIDTH * u;
+      ring(ctx, lane * u);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    this.drawBurstRoad(engine, u, time, fx.reduced);
+    this.drawTrail(engine, fx, u);
+    this.drawItems(engine, u, time, fx.reduced);
+    if (engine.phase !== 'over') this.drawPlayer(engine, u, time, fx.reduced);
+    this.drawMeter(engine, fx, u, time);
+    this.drawCaption(engine, fx, u, caption);
+    this.drawFx(fx, u);
+    ctx.restore();
+
+    if (fx.flash > 0) {
+      ctx.globalAlpha = fx.flash * 0.6;
+      ctx.fillStyle = fx.flashColor;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** 爆发路段铺成金色，终点画一道格子线，无敌到哪里为止一眼可见。 */
+  private drawBurstRoad(engine: OrbitEngine, u: number, time: number, reduced: boolean) {
+    if (!engine.bursting) return;
+    const { ctx } = this;
+    const left = engine.burstEnd - engine.pos;
+    const from = angleOf(engine.pos);
+    const ending = left < engine.speed * 1.2;
+    ctx.globalAlpha = ending && !reduced ? 0.55 + 0.35 * Math.sin(time * 26) : 0.88;
+    ctx.strokeStyle = SPACE.burstRoad;
+    ctx.lineWidth = LANE_WIDTH * u;
+    LANE_RADIUS.forEach(lane => {
+      ring(ctx, lane * u, from, from + Math.min(left, HORIZON));
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+    if (left > HORIZON) return;
+    const end = from + left;
+    const inner = LANE_RADIUS[0] - LANE_WIDTH / 2, outer = LANE_RADIUS[1] + LANE_WIDTH / 2;
+    const cell = ((outer - inner) / GATE_CELLS) * u;
+    ctx.save();
+    ctx.rotate(end);
+    ctx.globalAlpha = Math.min(1, (HORIZON - left) / FADE_IN);
+    for (let i = 0; i < GATE_CELLS; i++) {
+      for (let j = 0; j < 2; j++) {
+        ctx.fillStyle = (i + j) % 2 ? SPACE.meter : SPACE.text;
+        ctx.fillRect(inner * u + i * cell, (j - 1) * cell * 0.6, cell, cell * 0.6);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawTrail(engine: OrbitEngine, fx: OrbitFx, u: number) {
+    const { ctx } = this;
+    const { trail } = fx;
+    const count = trail.length;
+    if (count < 2) return;
+    const head = trail[count - 1].pos;
+    const span = Math.max(0.3, head - trail[0].pos);
+    const burst = engine.bursting;
+    ctx.fillStyle = burst ? SPACE.burst : SPACE.trail;
+    ctx.globalAlpha = 0.3;
+    // 三条长短不一的尾焰叠起来，越靠近飞船越亮，没有分段接缝
+    for (const reach of [1, 0.62, 0.32]) {
+      const from = trail.findIndex(point => head - point.pos <= span * reach);
+      if (count - from < 2) continue;
+      ctx.beginPath();
+      for (const side of [1, -1]) {
+        for (let n = from; n < count; n++) {
+          const point = trail[side === 1 ? n : count - 1 - (n - from)];
+          const near = 1 - (head - point.pos) / (span * reach);
+          const radius = (point.radius + side * near * (burst ? 0.056 : 0.036)) * u;
+          const angle = angleOf(point.pos);
+          ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+        }
+      }
       ctx.fill();
     }
-
-    ctx.translate(x, y);
-    ctx.rotate(e.spin * 1.2);
-    const glow = ctx.createRadialGradient(0, 0, rad * 0.15, 0, 0, rad * 2.8);
-    glow.addColorStop(0, hsl(palette.warning, alpha * 0.7));
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 2.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = hsl(palette.warning, alpha);
-    drawFourPointStar(ctx, rad * 1.45);
-    ctx.fillStyle = hsl('0 0% 100%', alpha * 0.96);
-    drawFourPointStar(ctx, rad * 0.75);
-
-    ctx.restore();
-    return;
+    ctx.globalAlpha = 1;
   }
 
-  // 7. ENERGY STAR ('orb') — Rotating 4-Point Luminous Star
-  const rad = unit * 0.044 * alpha * (0.94 + Math.sin(e.age * 6) * 0.09);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(e.spin * 0.65);
-
-  const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, rad * 2.6);
-  glow.addColorStop(0, hsl(palette.primary, alpha * 0.48));
-  glow.addColorStop(1, 'transparent');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, rad * 2.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = hsl(palette.primary, alpha);
-  drawFourPointStar(ctx, rad * 1.35);
-  ctx.fillStyle = hsl('0 0% 100%', alpha * 0.88);
-  drawFourPointStar(ctx, rad * 0.62);
-
-  ctx.restore();
-}
-
-function drawPlayerTrail(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  const pts = engine.trail;
-  if (pts.length < 2) return;
-
-  const fever = engine.combo >= 4;
-
-  for (let i = 1; i < pts.length; i++) {
-    const t = i / pts.length;
-    const p0 = pts[i - 1];
-    const p1 = pts[i];
-    const x0 = cx + Math.cos(p0.angle) * p0.radius * unit;
-    const y0 = cy + Math.sin(p0.angle) * p0.radius * unit;
-    const x1 = cx + Math.cos(p1.angle) * p1.radius * unit;
-    const y1 = cy + Math.sin(p1.angle) * p1.radius * unit;
-
-    const ch = p1.dash || (fever && i % 2 === 0) ? palette.accent : palette.primary;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.strokeStyle = hsl(ch, t * t * (p1.dash ? 0.9 : fever ? 0.68 : 0.56));
-    ctx.lineWidth = Math.max(1.5, PLAYER_RADIUS * unit * 1.75 * t * (p1.dash ? 1.32 : fever ? 1.08 : 0.92));
-    ctx.lineCap = 'round';
-    ctx.stroke();
-  }
-}
-
-function drawPlayerOrb(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette,
-  reducedMotion: boolean
-) {
-  const px = cx + Math.cos(engine.angle) * engine.radius * unit;
-  const py = cy + Math.sin(engine.angle) * engine.radius * unit;
-  const r = PLAYER_RADIUS * unit;
-  const dashing = engine.dashTimer > 0;
-  const ch = dashing ? palette.accent : palette.primary;
-
-  // Active Star Magnet field rings pulsing around the player!
-  if (engine.magnetTimer > 0) {
-    const wave = (engine.idleTime * 2.2) % 1;
-    const magR = r * (2.2 + wave * 3.2);
-    ctx.beginPath();
-    ctx.arc(px, py, magR, 0, Math.PI * 2);
-    ctx.strokeStyle = hsl(palette.info, (1 - wave) * 0.55);
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([5, 5]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // Luminous aura
-  const auraR = r * (dashing ? 4.1 : engine.combo >= 3 ? 3.2 : 2.6);
-  const grad = ctx.createRadialGradient(px, py, r * 0.25, px, py, auraR);
-  grad.addColorStop(0, hsl(ch, dashing ? 0.7 : 0.45));
-  grad.addColorStop(0.5, hsl(ch, dashing ? 0.24 : 0.12));
-  grad.addColorStop(1, 'transparent');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(px, py, auraR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Active Energy Shield hexagonal barrier around the player!
-  if (engine.shielded) {
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(reducedMotion ? 0 : engine.idleTime * 1.4);
-    drawHexagon(ctx, r * 1.85);
-    ctx.fillStyle = hsl(palette.success, 0.14);
-    ctx.fill();
-    ctx.strokeStyle = hsl(palette.success, 0.9);
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Combo Fever orbiting mini-satellites
-  if (!reducedMotion && engine.combo >= 3) {
-    const satCount = engine.combo >= 6 ? 3 : 2;
-    const satOrbit = r * 1.95;
-    for (let i = 0; i < satCount; i++) {
-      const sa = engine.idleTime * 5.2 + (i * Math.PI * 2) / satCount;
-      const sx = px + Math.cos(sa) * satOrbit;
-      const sy = py + Math.sin(sa) * satOrbit;
+  private drawItems(engine: OrbitEngine, u: number, time: number, reduced: boolean) {
+    const { ctx } = this;
+    // 远的先画，近的压在上面
+    for (let i = engine.items.length - 1; i >= 0; i--) {
+      const item = engine.items[i];
+      const ahead = item.pos - engine.pos;
+      if (ahead > HORIZON || ahead < -0.42) continue;
+      const shown = Math.min(1, (HORIZON - ahead) / FADE_IN, (ahead + 0.42) / 0.26);
+      const lane = LANE_RADIUS[item.lane] * u;
+      const angle = angleOf(item.pos);
+      const base = this.discUnit;
+      const side = base * 0.32;
+      const smash = item.kind === 'block' && engine.bursting && item.pos < engine.burstEnd;
+      const image = this.stamp(`${item.kind}${item.kind === 'block' ? item.lane : ''}${smash}`, side, art => {
+        if (item.kind === 'star') drawStar(art, base * 0.07);
+        else if (item.kind === 'shield') drawShield(art, base * 0.08);
+        else {
+          art.translate(-LANE_RADIUS[item.lane] * base, 0);
+          drawBlock(art, LANE_RADIUS[item.lane] * base, LANE_WIDTH * base * 0.86, BLOCK_HALF, smash);
+        }
+      });
       ctx.save();
-      ctx.translate(sx, sy);
-      ctx.fillStyle = hsl(palette.accent, 0.92);
-      drawFourPointStar(ctx, r * 0.45);
+      ctx.translate(Math.cos(angle) * lane, Math.sin(angle) * lane);
+      let scale = (u / base) * (0.5 + shown * 0.5);
+      if (item.kind === 'block') ctx.rotate(angle);
+      // 星星和护盾保持正立，转到哪里都认得出
+      else if (!reduced) scale *= 1 + Math.sin(time * 5 + item.id) * 0.06;
+      if (item.kind === 'shield') this.shine(SPACE.shield, 0, 0, u * 0.16, shown * 0.5);
+      ctx.globalAlpha = shown;
+      ctx.scale(scale, scale);
+      ctx.drawImage(image, -side / 2, -side / 2, side, side);
       ctx.restore();
     }
   }
 
-  // Dash kinetic shield ring + forward slicing chevron
-  if (dashing) {
-    ctx.beginPath();
-    ctx.arc(px, py, r * 1.75, 0, Math.PI * 2);
-    ctx.strokeStyle = hsl('0 0% 100%', 0.88);
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    const tangent = engine.angle + Math.PI / 2;
-    ctx.save();
-    ctx.translate(px + Math.cos(tangent) * r * 1.7, py + Math.sin(tangent) * r * 1.7);
-    ctx.rotate(tangent);
-    ctx.beginPath();
-    ctx.moveTo(r * 0.9, 0);
-    ctx.lineTo(-r * 0.45, -r * 0.95);
-    ctx.lineTo(-r * 0.1, 0);
-    ctx.lineTo(-r * 0.45, r * 0.95);
-    ctx.closePath();
-    ctx.fillStyle = hsl('0 0% 100%', 0.92);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  ctx.beginPath();
-  ctx.arc(px, py, r, 0, Math.PI * 2);
-  ctx.fillStyle = hsl(ch);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(px - r * 0.2, py - r * 0.2, r * 0.48, 0, Math.PI * 2);
-  ctx.fillStyle = hsl('0 0% 100%', dashing ? 0.98 : 0.84);
-  ctx.fill();
-}
-
-function drawParticles(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  for (const p of engine.particles) {
-    const x = cx + p.x * unit;
-    const y = cy + p.y * unit;
-    const r = p.size * unit;
-    const ch = toneChannels(palette, p.tone);
-
+  private drawPlayer(engine: OrbitEngine, u: number, time: number, reduced: boolean) {
+    const { ctx } = this;
+    const angle = angleOf(engine.pos);
+    const x = Math.cos(angle) * engine.radius * u, y = Math.sin(angle) * engine.radius * u;
+    const burst = engine.bursting;
+    const ending = burst && engine.burstEnd - engine.pos < engine.speed * 1.2;
+    const blink = ending && !reduced ? 0.5 + 0.5 * Math.sin(time * 26) : 1;
+    this.shine(burst ? SPACE.burst : SPACE.trail, x, y, u * (burst ? 0.26 : 0.17), burst ? 0.35 + blink * 0.5 : 0.55);
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(p.rot);
-    ctx.fillStyle = hsl(ch, Math.max(0, p.alpha));
-
-    if (p.shape === 'dot') {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (p.shape === 'star') {
-      drawFourPointStar(ctx, r * 1.65);
-    } else if (p.shape === 'diamond') {
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.4);
-      ctx.lineTo(r * 0.8, 0);
-      ctx.lineTo(0, r * 1.4);
-      ctx.lineTo(-r * 0.8, 0);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.4);
-      ctx.lineTo(r * 1.1, r * 0.9);
-      ctx.lineTo(-r * 0.9, r * 0.7);
-      ctx.closePath();
-      ctx.fill();
-    }
+    // 换轨时机头偏向要去的一侧
+    ctx.rotate(angle + Math.PI / 2 - (engine.lane === 1 ? 1 : -1) * (1 - engine.switchProgress) * 0.75);
+    drawShip(ctx, u * (burst ? 0.094 : 0.08));
     ctx.restore();
+    if (burst) {
+      ctx.strokeStyle = SPACE.burst;
+      ctx.globalAlpha = blink;
+      ctx.lineWidth = u * 0.014;
+      ctx.beginPath();
+      ctx.arc(x, y, u * 0.125, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (engine.shielded) {
+      ctx.strokeStyle = SPACE.shield;
+      ctx.lineWidth = u * 0.016;
+      const spin = reduced ? 0 : time * 2.4;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(x, y, u * 0.11, spin + (i * TAU) / 3, spin + (i * TAU) / 3 + 1.6);
+        ctx.stroke();
+      }
+    }
   }
-}
 
-function drawPopups(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  unit: number,
-  engine: OrbitEngine,
-  palette: OrbitPalette
-) {
-  for (const pop of engine.popups) {
-    const x = cx + pop.x * unit;
-    const y = cy + pop.y * unit;
-    const ch = toneChannels(palette, pop.tone);
-    ctx.save();
-    ctx.fillStyle = hsl(ch, Math.max(0, pop.alpha));
-    ctx.font = `600 ${Math.round(unit * 0.088 * pop.scale)}px var(--font-sans, system-ui, sans-serif)`;
+  private drawMeter(engine: OrbitEngine, fx: OrbitFx, u: number, time: number) {
+    const { ctx } = this;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = u * 0.036;
+    ctx.strokeStyle = SPACE.meter;
+    ring(ctx, METER * u);
+    ctx.stroke();
+    if (engine.energy > 0.005) {
+      const ending = engine.bursting && engine.burstEnd - engine.pos < engine.speed * 1.2;
+      ctx.globalAlpha = ending && !fx.reduced ? 0.6 + 0.4 * Math.sin(time * 26) : 1;
+      ctx.lineWidth = u * (0.036 + fx.energyBump * 0.016);
+      ctx.strokeStyle = SPACE.burst;
+      ring(ctx, METER * u, -Math.PI / 2, -Math.PI / 2 + TAU * engine.energy);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.lineCap = 'butt';
+  }
+
+  private drawCaption(engine: OrbitEngine, fx: OrbitFx, u: number, caption: Caption) {
+    const { ctx } = this;
+    if (!caption.value) return;
+    const label = fx.noteLeft > 0 && engine.phase === 'playing' ? fx.note : caption.label;
+    let size = u * 0.29;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(pop.text, x, y);
-    ctx.restore();
+    ctx.font = canvasFont(size, 700);
+    const width = ctx.measureText(caption.value).width;
+    size *= Math.min(1, (u * 0.62) / width);
+    ctx.font = canvasFont(size * (1 + (fx.reduced ? 0 : fx.scoreBump * 0.09)), 700);
+    ctx.fillStyle = SPACE.text;
+    ctx.fillText(caption.value, 0, label ? -u * 0.05 : 0);
+    if (!label) return;
+    ctx.font = canvasFont(Math.max(12, u * 0.095), 600);
+    ctx.fillStyle = caption.strong || fx.noteLeft > 0 ? SPACE.star : SPACE.textSoft;
+    ctx.fillText(label, 0, u * 0.17);
+  }
+
+  private drawFx(fx: OrbitFx, u: number) {
+    const { ctx } = this;
+    for (const ripple of fx.ripples) {
+      const t = 1 - ripple.life / ripple.span;
+      const eased = 1 - (1 - t) ** 3;
+      ctx.globalAlpha = (1 - t) * 0.8;
+      ctx.strokeStyle = ripple.color;
+      ctx.lineWidth = u * 0.022 * (1 - t * 0.7);
+      ctx.beginPath();
+      ctx.arc(ripple.x * u, ripple.y * u, (ripple.from + (ripple.to - ripple.from) * eased) * u, 0, TAU);
+      ctx.stroke();
+    }
+    for (const spark of fx.sparks) {
+      ctx.globalAlpha = spark.life / spark.span;
+      ctx.fillStyle = spark.color;
+      const s = spark.size * u;
+      const x = spark.x * u, y = spark.y * u;
+      ctx.beginPath();
+      if (spark.shard) {
+        for (let i = 0; i < 3; i++) {
+          const a = spark.turn + (i * TAU) / 3;
+          ctx.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s * 1.4);
+        }
+      } else ctx.arc(x, y, s, 0, TAU);
+      ctx.fill();
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = canvasFont(Math.max(13, u * 0.085), 700);
+    for (const pop of fx.pops) {
+      ctx.globalAlpha = Math.min(1, pop.life / 0.35);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x * u, pop.y * u);
+    }
+    ctx.globalAlpha = 1;
   }
 }
