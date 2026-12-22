@@ -13,7 +13,7 @@ function load(name, imports = {}) {
   runInNewContext(outputText, { exports, require: (key) => imports[key], Math }, { filename: file });
   return exports;
 }
-const { prepareSampling } = load('sampling', { './particlesCodec': load('particlesCodec') });
+const { prepareSampling, locatePeople } = load('sampling', { './particlesCodec': load('particlesCodec') });
 
 function photo(pixel) {
   const width = 120, height = 120;
@@ -114,4 +114,58 @@ test('facial landmarks keep a smaller person ahead of a larger background patch'
   const baseline = subject(false);
   assert.ok(baseline.length && baseline.some((v, i) => i % 5 === 4 && v > 0.5));
   assert.deepEqual(baseline, subject(true));
+});
+
+function faceAt(x, y, rx, ry) {
+  const face = Array.from({ length: 478 }, () => ({ x, y }));
+  face[234] = { x: x - rx, y };
+  face[454] = { x: x + rx, y };
+  face[10] = { x, y: y - ry };
+  face[152] = { x, y: y + ry };
+  return face;
+}
+
+test('furniture joined to the body by a sliver of the mask is cut away without eroding the person', () => {
+  const body = (x, y) => Math.hypot(x - 70, y - 60) < 32;
+  const scene = (bridge) => {
+    const source = photo((x, y) => [2 * y, 255, body(x, y) || (bridge && ((x < 22 && y > 50 && y < 74) || (x < 45 && y === 62))) ? 0.97 : 0]);
+    return prepareSampling({ ...source, faces: [faceAt(70 / 120, 0.42, 0.1, 0.13)] }).sample(100);
+  };
+  const alone = scene(false), joined = scene(true);
+  assert.ok(alone.length);
+  // A stub of the bridge may survive, but the furniture must not widen the frame.
+  assert.ok(Math.abs(joined.length - alone.length) < alone.length * 0.1);
+  const width = (points) => {
+    let left = 1, right = -1;
+    for (let i = 0; i < points.length; i += 5) {
+      left = Math.min(left, points[i]);
+      right = Math.max(right, points[i]);
+    }
+    return right - left;
+  };
+  assert.ok(width(joined) > 0.85 && width(alone) > 0.85);
+});
+
+test('the close-up frames the main subject with room to spare and ignores a distant passer-by', () => {
+  const source = photo((x, y) => {
+    const main = Math.hypot(x - 78, y - 66) < 22, stranger = Math.hypot(x - 14, y - 30) < 7;
+    return [150, 255, main || stranger ? 0.97 : 0];
+  });
+  const faces = [faceAt(0.65, 0.5, 0.08, 0.11), faceAt(14 / 120, 0.25, 0.02, 0.03)];
+  const frame = locatePeople({ ...source, faces });
+  assert.ok(frame.x > 40 && frame.x < 56 && frame.x + frame.w > 100 && frame.x + frame.w <= 120);
+  assert.ok(frame.y > 30 && frame.y < 44 && frame.y + frame.h > 88 && frame.y + frame.h <= 120);
+  assert.equal(locatePeople(photo(() => [100])), undefined);
+});
+
+test('a body cut off by the photo ends in a rounded bust with clear corners', () => {
+  const source = photo((x, y) => [190, 255, x > 8 && x < 112 && y > 20 ? 0.97 : 0]);
+  const points = prepareSampling({ ...source, faces: [faceAt(0.5, 0.35, 0.1, 0.13)] }).sample(100);
+  let corner = 0, middle = 0;
+  for (let i = 0; i < points.length; i += 5) {
+    if (points[i + 1] < 0.31) continue;
+    if (Math.abs(points[i]) > 0.36) corner++;
+    else if (Math.abs(points[i]) < 0.14) middle++;
+  }
+  assert.ok(middle > 100 && corner < middle * 0.2);
 });

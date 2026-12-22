@@ -6,6 +6,9 @@ const size = 720;
 const span = 592;
 const centre = size / 2;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
+// Shared coordinates have 9 bits. Spread each star within its own cell, or
+// the rounding shows up as a faint grid across smooth skin.
+const cell = 1 / 511;
 const settled = 1.5;
 const release = 3.3;
 
@@ -39,13 +42,18 @@ export function createPortraitPainter() {
   let pigment = '';
   let ramp: Uint32Array;
   let held: Float32Array | undefined;
+  // Rows touched by the previous raster, so an empty sky is never rescanned.
+  let dirtyTop = 0, dirtyBottom = size;
 
   function raster(points: Float32Array, time: number) {
-    energy.fill(0);
+    energy.fill(0, dirtyTop * size, dirtyBottom * size);
+    let top = size, bottom = 0;
     for (let j = 0; j < points.length; j += 5) {
-      const u = points[j], v = points[j + 1], light = points[j + 2], phase = points[j + 3], face = points[j + 4];
+      const light = points[j + 2], phase = points[j + 3], face = points[j + 4];
       const seed = (phase * 109.51) % 1;
       const wind = (phase * 517.19) % 1;
+      const u = points[j] + (((phase * 3571.3) % 1) - 0.5) * cell;
+      const v = points[j + 1] + (((phase * 7919.7) % 1) - 0.5) * cell;
       const age = time - 0.02 - 0.31 * seed - 0.06 * (v + 0.5);
       if (age <= 0) continue;
       const fly = clamp(age / (0.88 + 0.21 * phase));
@@ -70,11 +78,13 @@ export function createPortraitPainter() {
       // trajectories remain continuous without individual canvas calls.
       const ix = Math.floor(x), iy = Math.floor(y);
       const dx = x - ix, dy = y - iy, k = iy * size + ix;
-      const top = power * (1 - dy), bottom = power * dy;
-      energy[k] += top * (1 - dx);
-      energy[k + 1] += top * dx;
-      energy[k + size] += bottom * (1 - dx);
-      energy[k + size + 1] += bottom * dx;
+      if (iy < top) top = iy;
+      if (iy > bottom) bottom = iy;
+      const upper = power * (1 - dy), lower = power * dy;
+      energy[k] += upper * (1 - dx);
+      energy[k + 1] += upper * dx;
+      energy[k + size] += lower * (1 - dx);
+      energy[k + size + 1] += lower * dx;
       // A few fixed warm highlights give hair and clothing a glint without
       // introducing another moving layer over the features.
       if (seed > 0.989 && light > 0.175 && iy > 5 && iy < size - 6 && ix > 3 && ix < size - 4) {
@@ -86,9 +96,16 @@ export function createPortraitPainter() {
         }
       }
     }
-    for (let i = size; i < energy.length - size; i++) {
+    // Leave room for the glints' five-pixel beams and the soft edge.
+    top = Math.max(1, top - 7);
+    bottom = Math.min(size - 1, bottom + 8);
+    rgba.fill(0, dirtyTop * size, dirtyBottom * size);
+    dirtyTop = Math.min(top, bottom);
+    dirtyBottom = bottom;
+    for (let i = dirtyTop * size; i < bottom * size; i++) {
       const value = energy[i] + 0.182 * (energy[i - 1] + energy[i + 1] + energy[i - size] + energy[i + size]);
-      rgba[i] = ramp[Math.min(1023, Math.floor(value))];
+      // The first step of the ramp is transparent, and the plane is clear.
+      if (value >= 1) rgba[i] = ramp[Math.min(1023, Math.floor(value))];
     }
     plane.putImageData(image, 0, 0);
     haze.clearRect(0, 0, size / 5, size / 5);
