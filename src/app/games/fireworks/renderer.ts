@@ -22,6 +22,49 @@ function spark(color: string) {
   return c.canvas;
 }
 
+// The falloff of glow(), painted once per color and scaled at draw time.
+// Building gradients for every puff of smoke in every frame is far slower.
+const halos = new Map<string, HTMLCanvasElement>();
+function halo(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
+  if (alpha < 0.003) return;
+  let image = halos.get(color);
+  if (!image) {
+    if (halos.size > 32) halos.clear();
+    const light = surface(128, 128);
+    glow(light, 64, 64, 64, color, 1);
+    image = light.canvas;
+    halos.set(color, image);
+  }
+  c.globalAlpha = Math.min(1, alpha);
+  c.drawImage(image, x - r, y - r, r * 2, r * 2);
+}
+
+// Canvas draws a lone straight segment on a fast path, but every curved stroke
+// is tessellated and stalls the GPU in a busy sky. Follow the quadratic with a
+// few short lines instead, each brighter and wider than the last, so the light
+// also tapers from a faint tail to a hot head. Callers set the stroke color.
+function strokeTrail(
+  c: CanvasRenderingContext2D, alpha: number, width: number,
+  x0: number, y0: number, qx: number, qy: number, x1: number, y1: number
+) {
+  const bend = Math.abs(qx - (x0 + x1) / 2) + Math.abs(qy - (y0 + y1) / 2);
+  const pieces = bend < 14 ? 2 : 3;
+  let ax = x0, ay = y0;
+  for (let k = 1; k <= pieces; k++) {
+    const t = k / pieces, s = 1 - t;
+    const bx = s * s * x0 + 2 * s * t * qx + t * t * x1;
+    const by = s * s * y0 + 2 * s * t * qy + t * t * y1;
+    c.globalAlpha = alpha * (0.3 + 0.95 * t * t);
+    c.lineWidth = width * (0.6 + 0.6 * t);
+    c.beginPath();
+    c.moveTo(ax, ay);
+    c.lineTo(bx, by);
+    c.stroke();
+    ax = bx;
+    ay = by;
+  }
+}
+
 const previews = new WeakMap<Element, ReturnType<typeof createPortraitPainter>>();
 
 // Use the same spacing, motion and sprites as a paused phone-size show.
@@ -82,10 +125,16 @@ function trajectories(shell: Shell) {
       sz: ring ? 0 : z,
       life: span * (0.47 + rand() * 0.53),
       twinkle: rand(),
-      hot: rand()
+      hot: rand(),
+      core: ring || inner
     };
   });
-  return { stars, drift, span, willow, finale, patterned, tint: rgb(shell.color) };
+  return { stars, drift, span, willow, finale, patterned, tint: rgb(shell.color), pale: pale(shell.color) };
+}
+
+// A lighter relative of the shell's own color for its inner ring or pistil.
+function pale(hex: string) {
+  return '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.45 + 255 * 0.55).toString(16).padStart(2, '0')).join('');
 }
 
 function bloom(
@@ -96,6 +145,8 @@ function bloom(
   age: number,
   sprite: HTMLCanvasElement,
   gold: HTMLCanvasElement,
+  heart: HTMLCanvasElement,
+  crowded: boolean,
   paths: ReturnType<typeof trajectories>,
   detail: number,
   soft: boolean,
@@ -119,20 +170,20 @@ function bloom(
       const yt = y + (h * shore - y) * (0.28 * u + 0.92 * u * u) + wake() * j * 0.11;
       c.globalAlpha = intensity * (1 - j / 53) * (wake() * 0.65 + 0.35);
       c.drawImage(gold, xt - 6, yt - 6, 12, 12);
-      if (!j) glow(c, xt, yt, 21, golden, 0.9);
+      if (!j) halo(c, xt, yt, 21, golden, 0.9);
     }
   }
   c.globalAlpha = 1;
   if (age < 0) return;
   const fade = clamp(1 - age / span);
-  glow(c, x, y, radius * (0.62 + age * 0.66), tint, intensity * fade * fade * (patterned ? 0.15 : 0.37));
-  if (!soft && age < 0.27) glow(c, x, y, radius * (0.24 + age), '255,235,198', 0.43 * (1 - age / 0.27));
+  halo(c, x, y, radius * (0.62 + age * 0.66), tint, intensity * fade * fade * (patterned ? 0.15 : 0.37));
+  if (!soft && age < 0.27) halo(c, x, y, radius * (0.24 + age), '255,235,198', 0.43 * (1 - age / 0.27));
   // Breaks illuminate small pockets of smoke that drift with the wind.
   const haze = random(shell.seed + 0.42);
   for (let i = 0; i < detail * 4 + 2; i++) {
     const a = haze() * tau,
       r = haze() * radius * 0.72 * clamp(age * 2);
-    glow(
+    halo(
       c,
       x + Math.cos(a) * r + radius * 0.06 * age,
       y + Math.sin(a) * r + radius * 0.045 * age,
@@ -146,22 +197,30 @@ function bloom(
   const drag = willow ? 1.48 : 1.94;
   const expansion = (v: number) => 1 - Math.exp(-drag * v);
   const gravity = (v: number) => radius * (willow ? 0.123 : 0.086) * v * v;
+  let inked = '';
   const cosY = Math.cos(yaw),
     sinY = Math.sin(yaw),
     cosX = Math.cos(pitch),
     sinX = Math.sin(pitch);
   for (let i = 0; i < count; i++) {
-    const { sx, sy, sz, life, theta, twinkle, hot, delay } = stars[i];
+    const { sx, sy, sz, life, theta, twinkle, hot, delay, core } = stars[i];
     const t = age - delay;
     if (t < 0 || t > life) continue;
     const length = expansion(t);
     // Rotate the spherical field, then project it onto the viewer's plane.
     const depth = sz * cosY - sx * sinY;
-    const lens = radius / (1 - 0.15 * (depth * cosX - sy * sinX));
+    const facing = depth * cosX - sy * sinX;
+    const lens = radius / (1 - 0.15 * facing);
     const vx = (sx * cosY + sz * sinY) * lens,
       vy = (sy * cosX + depth * sinX) * lens;
-    const image = hot < 0.21 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : sprite;
-    const alpha = intensity * clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5));
+    const image = hot < 0.21 || (willow && hot < (finale ? 0.76 : 0.5)) ? gold : core ? heart : sprite;
+    // The far side of the sphere is dimmer, which gives the burst its volume.
+    let alpha = intensity * clamp((life - t) * 1.48) * (soft ? 0.78 : 1) * (0.1 + 0.9 * clamp(t * 5)) * (0.84 + 0.16 * facing);
+    // Some stars crackle out: they dim, then spark a few times before dying.
+    const ember = !soft && twinkle > 0.62 ? clamp((t / life - 0.58) * 5) : 0;
+    const glint = ember ? Math.max(0, Math.sin(t * (17 + 9 * hot) + twinkle * 91)) ** 6 : 0;
+    alpha *= 1 - ember * 0.62 * (1 - glint);
+    if (alpha < 0.015) continue;
     const dx = x + vx * length + t * t * radius * 0.026,
       dy = y + vy * length + gravity(t);
     const tail = Math.max(0, t - (finale ? 1.14 : willow ? 0.88 : 0.55) * (0.65 + hot * 0.5));
@@ -170,27 +229,29 @@ function bloom(
     // During ignition many tails overlap at the core. Start a trail only
     // once the head has visibly cleared its origin.
     if ((dx - tx) ** 2 + (dy - ty) ** 2 > 4) {
-      c.globalAlpha = alpha * (0.36 + hot * 0.3);
-      c.strokeStyle = hot < (willow ? 0.45 : 0.2) ? '#ffd3a0' : shell.color;
-      c.lineWidth = 0.42 + hot * 0.56;
-      c.beginPath();
-      c.moveTo(tx, ty);
+      const strength = alpha * (0.36 + hot * 0.3);
+      const warm = hot < (willow ? 0.45 : 0.2);
       const mid = (t + tail) / 2;
       const bend = expansion(mid);
       // The curve passes through the actual half-time position. Gravity
       // bends a long willow trail much more than a short spherical burst.
-      c.quadraticCurveTo(
-        2 * (x + vx * bend + mid * mid * radius * 0.026) - (tx + dx) * 0.5,
-        2 * (y + vy * bend + gravity(mid)) - (ty + dy) * 0.5,
-        dx,
-        dy
-      );
-      c.stroke();
+      const mx = x + vx * bend + mid * mid * radius * 0.026,
+        my = y + vy * bend + gravity(mid);
+      const qx = 2 * mx - (tx + dx) * 0.5,
+        qy = 2 * my - (ty + dy) * 0.5;
+      if (strength > 0.02) {
+        const ink = warm ? '#ffd3a0' : shell.color;
+        if (ink !== inked) c.strokeStyle = inked = ink;
+        strokeTrail(c, strength, 0.45 + hot * 0.6, tx, ty, qx, qy, dx, dy);
+      }
       // Small fragments hang behind the hot tips, shimmering as they cool.
-      for (let j = 0; j < samples; j++) {
+      // With many bursts in the air, half of them already fill the sky.
+      for (let j = crowded ? i % 2 : 0; j < samples; j += crowded ? 2 : 1) {
         const u = (j + twinkle) / samples;
         const v = tail * u + t * (1 - u);
-        c.globalAlpha = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(8 * t + i + j * 17));
+        const glow = alpha * (1 - u) * (soft ? 0.52 : 0.52 + 0.43 * Math.sin(8 * t + i + j * 17));
+        if (glow < 0.03) continue;
+        c.globalAlpha = glow;
         const px = x + vx * expansion(v) + v * v * radius * 0.026;
         const py = y + vy * expansion(v) + gravity(v) + (t - v) * 8 * twinkle;
         c.drawImage(image, px - 4, py - 4, 8, 8);
@@ -205,7 +266,7 @@ function bloom(
         c.drawImage(gold, dx + distance * Math.cos(a) - 4, dy + distance * Math.sin(a) - 4, 8, 8);
       }
     }
-    const r = (4.2 + hot * 5.65) * (0.6 + 0.4 * alpha);
+    const r = (4.2 + hot * 5.65) * (0.6 + 0.4 * alpha) * (0.93 + 0.13 * facing) * (1 + 0.45 * ember * glint);
     c.globalAlpha = alpha * (soft ? 0.83 : 0.83 + 0.17 * Math.sin(t * 6 + twinkle * 67));
     c.drawImage(image, dx - r, dy - r, r * 2, r * 2);
   }
@@ -246,7 +307,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     scaleY = 1;
   let recording = false;
   let paintPortrait: ReturnType<typeof createPortraitPainter> | undefined;
-  let scenery: ReturnType<typeof landscape>, sky: CanvasRenderingContext2D;
+  let scenery: ReturnType<typeof landscape>, sky: CanvasRenderingContext2D, mirror: CanvasRenderingContext2D;
   let targetX = 0,
     targetY = 0,
     viewX = 0,
@@ -263,6 +324,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     return sprites.get(color)!;
   }
   const gold = spark(golden);
+  let bursting = 0,
+    crowded = false;
   let current: Show,
     patterns: ReturnType<typeof formations>,
     plan: ReturnType<typeof sequenceFor>,
@@ -311,6 +374,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     scenery = landscape(w, h, scale);
     sky = surface(canvas.width, canvas.height);
     sky.scale(scaleX, scaleY);
+    mirror = surface(canvas.width / 2, canvas.height / 2);
+    mirror.globalCompositeOperation = 'copy';
     if (current) patterns = formations(current, w, h, patterns.cache);
     // Setting either canvas dimension clears it. Repaint before the next
     // browser composite, even if the editor is throttling its still frame.
@@ -374,6 +439,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     sky.translate(offsetX, offsetY);
     sky.globalCompositeOperation = 'lighter';
     const { duration, track, slots, finale } = plan;
+    crowded = bursting > 6;
+    bursting = 0;
     const draw = (shell: Shell, t: number) => {
       if (t - shell.at < -0.9 || t - shell.at > 4.1) return;
       let path = paths.get(shell);
@@ -384,7 +451,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       // The break must fade as quickly as its subject arrives in a short show.
       const slot = shell.index === undefined ? undefined : slots[shell.index];
       const age = slot ? waveAge(slot, t) : t - shell.at;
-      bloom(sky, w, h, shell, age, particle(shell.color), gold, path, detail, soft, viewX * 3.9, viewY * 3.9);
+      if (age > 0 && age < path.span) bursting++;
+      bloom(sky, w, h, shell, age, particle(shell.color), gold, particle(path.pale), crowded, path, detail, soft, viewX * 3.9, viewY * 3.9);
     };
     const resting = time === null || time > duration + 1.95;
     // A new ambient ascent starts at the waterline only after the finale has faded.
@@ -469,7 +537,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       c.save();
       c.translate(w * s.x + offsetX, line);
       c.scale(1, 1.6);
-      glow(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
+      halo(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
       c.restore();
       c.fillStyle = s.color;
       const glints = 30 + detail * 20;
@@ -484,17 +552,21 @@ export function createScene(canvas: HTMLCanvasElement) {
     pools.forEach((s) => reflect(s, resting ? idleTime : time));
     if (time !== null && time >= 0 && time < 3) lead.forEach((s) => reflect(s, time));
     free.forEach((s) => reflect(s, clock));
+    // Dozens of full-width samples of the sky add up. The broken reflection
+    // hides that they come from a copy at half the resolution.
+    const { canvas: pool } = mirror;
+    mirror.drawImage(sky.canvas, 0, 0, pool.width, pool.height);
     const strip = 4.5 - detail;
     for (let i = 0; i < h - line; i += strip) {
       const v = i / (h - line);
       const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);
       c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85);
       c.drawImage(
-        sky.canvas,
+        pool,
         0,
-        (line - (i * line) / (h - line)) * scaleY,
-        sky.canvas.width,
-        4 * scaleY,
+        ((line - (i * line) / (h - line)) * pool.height) / h,
+        pool.width,
+        (4 * pool.height) / h,
         shift,
         line + i,
         w,
