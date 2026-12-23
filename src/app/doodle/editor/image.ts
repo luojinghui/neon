@@ -1,19 +1,27 @@
 import { applyEffects, ZERO_ADJUSTMENTS, type Adjustments } from './effects';
 import { applyBeauty, type Beauty } from './beauty';
+import { applyMakeup, shades, type Face } from './makeup';
 import { DOODLE_TEMPLATES, DOODLE_THEMES, renderDoodlePoster } from '../poster';
 import { stamps, type StampId } from './stamps';
 import { inkLayer, type Stroke } from './ink';
+import { buildField, toCanvas, warpPhoto, type Nudge, type Placement } from './warp';
 import { DEFAULT_PORTRAIT, type PortraitSettings } from '../portrait/settings';
 
 export const filters = [
   ['original', '原色'],
+  ['cream', '奶油'],
+  ['sakura', '樱花'],
   ['cool', '晴空'],
+  ['forest', '森系'],
   ['film', '胶片'],
+  ['hongkong', '港风'],
+  ['latte', '拿铁'],
+  ['sunset', '落日'],
+  ['cyber', '霓虹'],
+  ['bw', '黑白'],
   ['comic', '漫画'],
   ['sketch', '素描'],
   ['watercolor', '水彩'],
-  ['sunset', '落日'],
-  ['bw', '黑白'],
   ['pop', '波普']
 ] as const;
 export const stickers = [
@@ -38,6 +46,7 @@ export type Photo = {
   intensity: number;
   adjustments: Adjustments;
   beauty: Beauty;
+  nudges: Nudge[];
   crop: Crop;
 };
 export type Edit = Photo & {
@@ -56,7 +65,8 @@ export const clean: Edit = {
   style: 'original',
   intensity: 100,
   adjustments: ZERO_ADJUSTMENTS,
-  beauty: { smooth: 0, whiten: 0, blush: 0, glow: 0 },
+  beauty: { smooth: 0, whiten: 0, blush: 0, glow: 0, slim: 0, lip: 0, shade: shades[0][0] },
+  nudges: [],
   crop: { zoom: 100, x: 0, y: 0, angle: 0, mirror: false, ratio: '原始' },
   doodle: null,
   strokes: [],
@@ -87,34 +97,59 @@ export function getFrame(image: HTMLImageElement, crop: Crop) {
   return { ratio, x: limit(crop.x, scaledW), y: limit(crop.y, scaledH), scaledW, scaledH, rotated };
 }
 
-export function photoCanvas(image: HTMLImageElement, edit: Photo, edge: number) {
-  const { ratio, x, y, scaledW, scaledH, rotated } = getFrame(image, edit.crop);
+/** Match the transform used to draw the photo on a canvas of this size. */
+export function placement(image: HTMLImageElement, crop: Crop, width: number, height: number): Placement {
+  const { x, y, scaledW, scaledH, rotated } = getFrame(image, crop);
+  const turn = (crop.angle * Math.PI) / 180;
+  const flip = crop.mirror ? -1 : 1;
+  return {
+    x: (0.5 + x) * width,
+    y: (0.5 + y) * height,
+    dw: rotated ? scaledH * height : scaledW * width,
+    dh: rotated ? scaledW * width : scaledH * height,
+    a: flip * Math.cos(turn),
+    b: -flip * Math.sin(turn),
+    c: Math.sin(turn),
+    d: Math.cos(turn)
+  };
+}
+
+const fields = new WeakMap<Nudge[], ReturnType<typeof buildField>>();
+function fieldOf(nudges: Nudge[], aspect: number) {
+  if (!fields.has(nudges)) fields.set(nudges, buildField(nudges, aspect));
+  return fields.get(nudges);
+}
+
+/** `faces` are landmarks normalized to the uncropped image. */
+export function photoCanvas(image: HTMLImageElement, edit: Photo, edge: number, faces?: Face[]) {
+  const { ratio } = getFrame(image, edit.crop);
   const c = surface(edge * Math.min(ratio, 1), edge * Math.min(1 / ratio, 1));
+  const place = placement(image, edit.crop, c.width, c.height);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.save();
-  ctx.translate((0.5 + x) * c.width, (0.5 + y) * c.height);
+  ctx.translate(place.x, place.y);
   if (edit.crop.mirror) ctx.scale(-1, 1);
   ctx.rotate((edit.crop.angle * Math.PI) / 180);
-  const dw = rotated ? scaledH * c.height : scaledW * c.width,
-    dh = rotated ? scaledW * c.width : scaledH * c.height;
-  ctx.drawImage(image, -dw / 2, -dh / 2, dw, dh);
+  ctx.drawImage(image, -place.dw / 2, -place.dh / 2, place.dw, place.dh);
   ctx.restore();
   applyBeauty(ctx, edit.beauty);
+  if (faces?.length && (edit.beauty.slim || edit.beauty.lip)) {
+    applyMakeup(
+      ctx,
+      faces.map((face) => face.map((p) => toCanvas(p, place))),
+      edit.beauty
+    );
+  }
+  const field = edit.nudges.length ? fieldOf(edit.nudges, image.width / image.height) : null;
+  if (field) warpPhoto(ctx, field, place);
   applyEffects(ctx, edit.style, edit.intensity, edit.adjustments);
   return c;
 }
 
 // Draw overlays independently so moving a sticker never reruns the filters.
-export function composite(
-  target: HTMLCanvasElement,
-  photo: HTMLCanvasElement,
-  edit: Edit,
-  asset?: HTMLImageElement,
-  showPoster = true,
-  qrSource?: CanvasImageSource
-) {
+export function composite(target: HTMLCanvasElement, photo: HTMLCanvasElement, edit: Edit, asset?: HTMLImageElement, showPoster = true, qrSource?: CanvasImageSource) {
   const { width: w, height: h } = photo;
   const { sticker, text } = edit;
   target.width = w;
@@ -165,9 +200,7 @@ export function composite(
 }
 
 export function thumbnails(image: HTMLImageElement) {
-  return filters.map(([style]) =>
-    photoCanvas(image, { ...clean, style, crop: { ...clean.crop, ratio: '1:1' } }, 216).toDataURL('image/jpeg', 0.92)
-  );
+  return filters.map(([style]) => photoCanvas(image, { ...clean, style, crop: { ...clean.crop, ratio: '1:1' } }, 216).toDataURL('image/jpeg', 0.92));
 }
 
 export function templates(photo: HTMLCanvasElement) {

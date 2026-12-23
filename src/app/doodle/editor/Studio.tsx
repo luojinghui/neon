@@ -9,24 +9,15 @@ import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { ProfileShortcut } from '@/app/profile/components/ProfileShortcut';
 import { TopBar, TopBarBack } from '@/components/topbar';
 import { canvasToBlob } from '../poster';
+import { detectFaces } from '../portrait/faces';
 import { position, useBrush } from './useBrush';
+import { useNudge } from './useNudge';
+import { buildField, toCanvas, toPhoto, warpPhoto, type Nudge } from './warp';
 import { inspiration } from './inspiration';
 import { Modal } from '@/components/ui/modal';
 import { Art, type Tool } from './art';
-import Panel from './Panel';
-import {
-  clean,
-  composite,
-  getFrame,
-  frameThumbnails,
-  photoCanvas,
-  stickerSrc,
-  surface,
-  templates,
-  thumbnails,
-  type Edit,
-  type Point
-} from './image';
+import Panel, { type FaceScan } from './Panel';
+import { clean, composite, getFrame, frameThumbnails, photoCanvas, placement, stickerSrc, surface, templates, thumbnails, type Edit, type Point } from './image';
 import s from './studio.module.css';
 
 const PortraitLab = dynamic(() => import('./PortraitLab'));
@@ -69,10 +60,11 @@ function useEdits() {
   return { edit: list[cursor], update, step, finish, canUndo: cursor > 0, canRedo: cursor < list.length - 1 };
 }
 
-type Export = { edit: Edit; url: string; file: File; width: number; height: number };
+type Export = { edit: Edit; url: string; file: File };
 type Move = { pointer: number; start: Point; origin: Point; layer: 'text' | 'sticker' | 'crop' };
 const descriptions: Partial<Record<Tool, string>> = {
   涂鸦: '在照片上绘制',
+  美颜: '拖动脸颊或下巴微调',
   裁剪: '双指缩放，拖动调整构图',
   贴纸: '拖动贴纸调整位置',
   文字: '拖动文字调整位置'
@@ -93,6 +85,9 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
   const [tool, select] = useState<Tool>('风格');
   const [dialog, open] = useState<'save' | 'portrait' | 'card' | null>(null);
   const source = edit.portrait || image;
+  const [scan, setScan] = useState<FaceScan>();
+  // Portrait effects keep the original framing, so one scan fits both sources.
+  const faces = Array.isArray(scan) ? scan : undefined;
   const [publishing, setPublishing] = useState(false);
   const [frames, setFrames] = useState<string[]>([]);
   const [thumbs, setThumbs] = useState<string[]>([]);
@@ -115,11 +110,25 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
   useEffect(() => () => clearTimeout(autoRelease.current), []);
   const closeLarge = useRef<HTMLButtonElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
-  const { style, intensity, adjustments, beauty, crop, sticker, text } = edit;
+  const { style, intensity, adjustments, beauty, nudges, crop, sticker, text } = edit;
   const drawing = tool === '涂鸦' && !large && !comparing;
   const brush = useBrush(drawing, edit.strokes, (strokes) => update({ strokes }));
+  const [manual, setManual] = useState(false);
+  const [brushSize, setBrushSize] = useState(10);
+  const nudging = manual && tool === '美颜' && !large && !comparing;
+  const scratch = useRef<HTMLCanvasElement>(null);
+  const nudge = useNudge({
+    size: brushSize,
+    locate: (p) => {
+      const width = Math.min(1, frameRatio),
+        height = Math.min(1, 1 / frameRatio);
+      return toPhoto({ x: p.x * width, y: p.y * height }, placement(source, crop, width, height));
+    },
+    preview: previewNudge,
+    commit: (value) => update({ nudges: [...nudges, value] })
+  });
   const movable = tool === '裁剪' || (tool === '贴纸' && !!sticker.id) || (tool === '文字' && !!text.value);
-  const editingLayer = (movable || drawing) && !large && edit.poster >= 0;
+  const editingLayer = (movable || drawing || nudging) && !large && edit.poster >= 0;
   const frameRatio = getFrame(source, crop).ratio;
   const showPoster = edit.poster >= 0 && !editingLayer;
   const ratio = comparing ? image.width / image.height : showPoster ? 3 / 4 : frameRatio;
@@ -165,42 +174,25 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
       try {
         const asset = await overlay(comparing ? '' : sticker.id);
         if (!valid || !canvas.current) return;
-        const settings = comparing ? clean : { style, intensity, adjustments, beauty, crop };
+        const settings = comparing ? clean : { style, intensity, adjustments, beauty, nudges, crop };
         const edge = interactive ? 540 : large ? 1440 : 960;
         const key = JSON.stringify([settings, edge]);
         if (base.current?.key !== key || base.current.image !== current) {
-          base.current = { key, image: current, canvas: photoCanvas(current, settings, edge) };
+          base.current = { key, image: current, canvas: photoCanvas(current, settings, edge, faces) };
         }
         composite(canvas.current, base.current.canvas, comparing ? clean : drawing ? { ...edit, strokes: [] } : edit, asset, !editingLayer);
       } catch {
-        if (valid) notify('预览失败，请换一张照片或撤销操作');
+        if (valid) notify('预览失败，请撤销');
       }
     });
     return () => {
       valid = false;
       cancelAnimationFrame(id);
     };
-  }, [
-    style,
-    intensity,
-    adjustments,
-    beauty,
-    crop,
-    image,
-    source,
-    drawing,
-    sticker.id,
-    edit,
-    overlay,
-    comparing,
-    large,
-    editingLayer,
-    interactive
-  ]);
+  }, [style, intensity, adjustments, beauty, nudges, crop, image, source, faces, drawing, sticker.id, edit, overlay, comparing, large, editingLayer, interactive]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (dialog || picking || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest('[aria-modal="true"]')))
-        return;
+      if (dialog || picking || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) return;
       if (e.key === 'Escape') {
         compare(false);
         expand(false);
@@ -243,6 +235,31 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
       viewport.removeEventListener('scroll', syncHeight);
     };
   }, []);
+  // Bend the finished preview while dragging. Releasing renders it again from the photo.
+  function previewNudge(value: Nudge | null) {
+    const target = canvas.current,
+      photo = base.current?.canvas;
+    if (!target || !photo) return;
+    const live = (scratch.current ??= surface(1, 1));
+    live.width = photo.width;
+    live.height = photo.height;
+    const ctx = live.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(photo, 0, 0);
+    const place = placement(source, crop, photo.width, photo.height);
+    const field = value && buildField([value], source.width / source.height);
+    if (field) warpPhoto(ctx, field, place);
+    composite(target, live, edit, stamp.current.get(sticker.id), false);
+    if (!value) return;
+    const tip = toCanvas(value.points[value.points.length - 1], place);
+    const ring = target.getContext('2d')!;
+    ring.beginPath();
+    ring.arc(tip.x, tip.y, (value.size / 100) * Math.max(place.dw, place.dh), 0, Math.PI * 2);
+    ring.lineWidth = Math.max(2, target.width / 400);
+    ring.strokeStyle = '#fff';
+    ring.shadowColor = 'rgba(0,0,0,.6)';
+    ring.shadowBlur = 5;
+    ring.stroke();
+  }
   function span(canvas: HTMLCanvasElement) {
     const [a, b] = Array.from(fingers.current.values());
     return {
@@ -305,20 +322,31 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
     if ((!captured && edit === clean) || edit === exported.current) return onBack();
     modal.confirm({
       title: '退出编辑？',
-      content: '未保存的内容将丢失。',
+      content: '未保存的内容将丢失',
       okText: '退出',
-      cancelText: '继续编辑',
+      cancelText: '取消',
       onOk: onBack
     });
+  }
+  async function findFaces() {
+    if (scan && scan !== 'failed') return;
+    setScan('loading');
+    try {
+      const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
+      const input = surface(image.naturalWidth * scale, image.naturalHeight * scale);
+      input.getContext('2d')!.drawImage(image, 0, 0, input.width, input.height);
+      setScan(await detectFaces(input));
+    } catch {
+      setScan('failed');
+    }
   }
   async function render(work: Edit, qr?: CanvasImageSource) {
     const input = work.portrait || image;
     const output = surface(1, 1);
     const edge = work.poster >= 0 ? 1440 : Math.min(2048, Math.max(input.width, input.height));
-    const photo = photoCanvas(input, work, edge);
+    const photo = photoCanvas(input, work, edge, faces);
     composite(output, photo, work, await overlay(work.sticker.id), true, qr);
-    const blob = await canvasToBlob(output, 0.95);
-    return { blob, width: output.width, height: output.height };
+    return canvasToBlob(output, 0.95);
   }
   async function save() {
     if (picking || busy) return;
@@ -326,12 +354,12 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
     loading(true);
     try {
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      const { blob, width, height } = await render(edit);
+      const blob = await render(edit);
       const file = new File([blob], '画镜-' + Date.now() + '.jpg', { type: blob.type });
-      setResult({ file, edit, url: URL.createObjectURL(blob), width, height });
+      setResult({ file, edit, url: URL.createObjectURL(blob) });
       open('save');
     } catch {
-      notify('图片生成失败，请缩小原图后重试');
+      notify('保存失败，请重试');
     } finally {
       loading(false);
     }
@@ -342,7 +370,7 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
       await navigator.share({ files: [result.file] });
       exported.current = result.edit;
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') notify('无法分享，请长按图片保存');
+      if ((error as Error).name !== 'AbortError') notify('分享失败，可长按保存');
     }
   }
   function randomize() {
@@ -354,7 +382,7 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
     update(
       {
         风格: { style: clean.style, intensity: 100 },
-        美颜: { beauty: clean.beauty, portrait: undefined, portraitSettings: undefined },
+        美颜: { beauty: clean.beauty, nudges: [], portrait: undefined, portraitSettings: undefined },
         调节: { adjustments: clean.adjustments },
         文字: { text: clean.text },
         贴纸: { sticker: clean.sticker, doodle: null },
@@ -378,9 +406,7 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
               <Button icon={<Icon name="picture" />} aria-label="换图" title="换图" disabled={busy || picking} onClick={onReplace} />
             </div>
           }
-          primaryAction={
-            <Button icon={<Icon name="download" />} aria-label="保存" title="保存" disabled={picking} loading={busy} onClick={save} />
-          }
+          primaryAction={<Button icon={<Icon name="download" />} aria-label="保存" title="保存" disabled={picking} loading={busy} onClick={save} />}
           right={
             <>
               <Button
@@ -405,26 +431,21 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
             <div className={s.frame} style={{ aspectRatio: ratio, width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }}>
               <canvas
                 ref={canvas}
-                data-draw={drawing}
+                data-draw={drawing || nudging}
                 aria-label="画镜照片预览"
-                aria-description={movable || drawing ? descriptions[tool] : undefined}
+                aria-description={movable || drawing || nudging ? descriptions[tool] : undefined}
                 data-movable={movable && !large}
                 tabIndex={movable && !large ? 0 : undefined}
                 onKeyDown={(e) => {
                   if (!e.key.startsWith('Arrow')) return;
                   e.preventDefault();
                   const layer = tool === '裁剪' ? 'crop' : tool === '文字' ? 'text' : 'sticker';
-                  move(
-                    e.key === 'ArrowLeft' ? -0.01 : e.key === 'ArrowRight' ? 0.01 : 0,
-                    e.key === 'ArrowUp' ? -0.01 : e.key === 'ArrowDown' ? 0.01 : 0,
-                    edit[layer],
-                    layer
-                  );
+                  move(e.key === 'ArrowLeft' ? -0.01 : e.key === 'ArrowRight' ? 0.01 : 0, e.key === 'ArrowUp' ? -0.01 : e.key === 'ArrowDown' ? 0.01 : 0, edit[layer], layer);
                 }}
                 onKeyUp={finish}
-                onPointerDown={drawing ? brush.start : begin}
-                onPointerMove={drawing ? brush.move : onMove}
-                onLostPointerCapture={drawing ? brush.end : end}
+                onPointerDown={nudging ? nudge.start : drawing ? brush.start : begin}
+                onPointerMove={nudging ? nudge.move : drawing ? brush.move : onMove}
+                onLostPointerCapture={nudging ? nudge.end : drawing ? brush.end : end}
               />
               {drawing && (
                 <canvas
@@ -443,6 +464,7 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
                 </div>
               )}
               {tool === '裁剪' && !large && !comparing && <span className={s.grid} />}
+              {nudging && !nudges.length && <span className={s.hint}>拖动脸颊微调</span>}
               {comparing && <span className={s.hint}>原图</span>}
             </div>
           </div>
@@ -502,15 +524,7 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
                 }}
                 onBlur={() => compare(false)}
               />
-              <Button
-                size="lg"
-                variant="ghost"
-                ref={expandButton}
-                icon={<Art name="expand" size={21} />}
-                aria-label="全屏预览"
-                title="全屏预览"
-                onClick={() => expand(true)}
-              />
+              <Button size="lg" variant="ghost" ref={expandButton} icon={<Art name="expand" size={21} />} aria-label="全屏预览" title="全屏预览" onClick={() => expand(true)} />
             </div>
           </div>
           {large && (
@@ -542,6 +556,12 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
               pen: brush.pen,
               setPen: brush.setPen,
               onPortrait: () => open('portrait'),
+              faces: scan,
+              onFace: findFaces,
+              manual,
+              setManual,
+              brushSize,
+              setBrushSize,
               onCard: () => open('card')
             }}
           />
@@ -573,23 +593,13 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
           }}
         />
       )}
-      <Modal
-        open={dialog === 'save'}
-        centered
-        width={410}
-        title="保存"
-        footer={null}
-        closable={!publishing}
-        onCancel={() => !publishing && open(null)}
-      >
+      <Modal open={dialog === 'save'} centered width={410} title="保存" footer={null} closable={!publishing} onCancel={() => !publishing && open(null)}>
         {result && (
           <div className={s.sheet}>
             {/* Native image enables long-press saving in mobile browsers. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={result.url} alt="画镜导出作品" data-selectable="" />
-            <p>
-              JPG · {result.width} × {result.height} · 可长按保存
-            </p>
+            <p>长按图片也可保存</p>
             <Button
               size="lg"
               aria-label="下载图片"
@@ -609,16 +619,10 @@ export default function Studio({ image, captured, picking, onBack, onReplace }: 
             </Button>
             {navigator.canShare?.({ files: [result.file] }) && (
               <Button icon={<Icon name="share" />} onClick={share}>
-                系统分享
+                分享图片
               </Button>
             )}
-            <Share
-              image={image}
-              file={result.file}
-              edit={result.edit}
-              renderQR={async (qr) => (await render(result.edit, qr)).blob}
-              onPublishingChange={setPublishing}
-            />
+            <Share image={image} file={result.file} edit={result.edit} renderQR={(qr) => render(result.edit, qr)} onPublishingChange={setPublishing} />
           </div>
         )}
       </Modal>

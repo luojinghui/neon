@@ -7,9 +7,12 @@ import { Art, tools, type Tool } from './art';
 import { clean, filters, stickerSrc, stickers, palettes, ratios, type Crop, type Edit } from './image';
 import { stamps } from './stamps';
 import { brushes, drawStroke, type Pen } from './ink';
+import { shades, type Face } from './makeup';
 import s from './studio.module.css';
 
 type Update = (patch: Partial<Edit>, group?: string) => void;
+/** Undefined until a face tool is opened. */
+export type FaceScan = Face[] | 'loading' | 'failed';
 type PanelProps = {
   edit: Edit;
   update: Update;
@@ -23,6 +26,12 @@ type PanelProps = {
   pen: Pen;
   setPen: (value: Pen) => void;
   onPortrait: () => void;
+  faces?: FaceScan;
+  onFace: () => void;
+  manual: boolean;
+  setManual: (value: boolean) => void;
+  brushSize: number;
+  setBrushSize: (value: number) => void;
   onCard: () => void;
 };
 const natural = { smooth: 46, whiten: 28, blush: 12, glow: 20 };
@@ -35,21 +44,9 @@ const adjustNames = {
   grain: '颗粒',
   vignette: '暗角'
 };
-const beautyNames = { smooth: '磨皮', whiten: '美白', blush: '红润', glow: '柔光' };
+const beautyNames = { smooth: '磨皮', whiten: '美白', slim: '瘦脸', lip: '口红', blush: '红润', glow: '柔光' };
 const keys = <T extends object>(data: T) => Object.keys(data) as (keyof T)[];
-function Choice({
-  label,
-  caption = label,
-  selected,
-  onClick,
-  children
-}: {
-  label: string;
-  caption?: string;
-  selected: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
+function Choice({ label, caption = label, selected, onClick, children }: { label: string; caption?: string; selected: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Button data-ui-surface="" variant="ghost" aria-label={label} title={label} aria-pressed={selected} className={s.option} onClick={onClick}>
       <span className={s.tile}>
@@ -70,8 +67,7 @@ function Slider({
   set,
   min = 0,
   max = 100,
-  disabled = false,
-  compact = false
+  disabled = false
 }: {
   label: string;
   value: number;
@@ -79,14 +75,12 @@ function Slider({
   min?: number;
   max?: number;
   disabled?: boolean;
-  compact?: boolean;
 }) {
   const percent = (n: number) => ((n - min) / (max - min)) * 100 + '%';
   const start = percent(Math.max(min, Math.min(0, value))),
     end = percent(Math.max(0, value));
   return (
     <label className={s.range} data-inactive={disabled}>
-      {!compact && <span>{label}</span>}
       <input
         type="range"
         aria-label={label}
@@ -96,15 +90,7 @@ function Slider({
         disabled={disabled}
         style={{
           backgroundImage:
-            'linear-gradient(to right, hsl(var(--surface-active)) ' +
-            start +
-            ',hsl(var(--primary)) ' +
-            start +
-            ' ' +
-            end +
-            ',hsl(var(--surface-active)) ' +
-            end +
-            ')'
+            'linear-gradient(to right, hsl(var(--surface-active)) ' + start + ',hsl(var(--primary)) ' + start + ' ' + end + ',hsl(var(--surface-active)) ' + end + ')'
         }}
         onChange={(e) => set(e.currentTarget.valueAsNumber)}
       />
@@ -126,6 +112,12 @@ export default function Panel({
   pen,
   setPen,
   onPortrait,
+  faces,
+  onFace,
+  manual,
+  setManual,
+  brushSize,
+  setBrushSize,
   onCard
 }: PanelProps) {
   const [param, setParam] = useState<keyof typeof adjustNames>('brightness');
@@ -134,6 +126,7 @@ export default function Panel({
   const [rotate, setRotate] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const { text, sticker, crop, beauty, adjustments } = edit;
+  const found = Array.isArray(faces) && faces.length > 0;
   const beautified = keys(natural).every((k) => beauty[k] === natural[k]);
   const cropTo = (next: Partial<Crop>, group?: string) => update({ crop: { ...crop, x: 0, y: 0, ...next } }, group);
   const current =
@@ -167,22 +160,12 @@ export default function Panel({
         <>
           <div className={s.track} ref={track} data-grid="photo">
             {filters.map(([style, name], i) => (
-              <Choice
-                key={style}
-                selected={style === edit.style}
-                label={name}
-                onClick={() => update({ style, intensity: style === 'cool' ? 75 : 100 })}
-              >
+              <Choice key={style} selected={style === edit.style} label={name} onClick={() => update({ style, intensity: style === 'cool' ? 75 : 100 })}>
                 {thumbs[i] && <span className={s.preview} style={{ backgroundImage: 'url(' + thumbs[i] + ')' }} />}
               </Choice>
             ))}
           </div>
-          <Slider
-            label="强度"
-            value={edit.style === 'original' ? 0 : edit.intensity}
-            disabled={edit.style === 'original'}
-            set={(intensity) => update({ intensity }, 'style')}
-          />
+          <Slider label="强度" value={edit.style === 'original' ? 0 : edit.intensity} disabled={edit.style === 'original'} set={(intensity) => update({ intensity }, 'style')} />
         </>
       );
       break;
@@ -198,7 +181,6 @@ export default function Panel({
             ))}
           </div>
           <Slider
-            compact
             label={adjustNames[param]}
             min={['grain', 'vignette', 'sharpen'].includes(param) ? 0 : -100}
             value={adjustments[param]}
@@ -215,23 +197,93 @@ export default function Panel({
               <Icon name="smile" size={26} />
             </Choice>
             {keys(beautyNames).map((key) => (
-              <Choice key={key} selected={key === face} label={beautyNames[key]} onClick={() => setFace(key)}>
+              <Choice
+                key={key}
+                selected={key === face}
+                label={beautyNames[key]}
+                onClick={() => {
+                  setFace(key);
+                  setManual(false);
+                  if (key === 'slim' || key === 'lip') onFace();
+                }}
+              >
                 <Art name={key === 'whiten' ? 'brightness' : key === 'glow' ? '美颜' : key} size={26} />
-                {beauty[key] !== 0 && <i />}
+                {(beauty[key] !== 0 || (key === 'slim' && edit.nudges.length > 0)) && <i />}
               </Choice>
             ))}
           </div>
           <div className={s.transforms}>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="一键美颜"
-              aria-pressed={beautified}
-              onClick={() => update({ beauty: beautified ? clean.beauty : natural })}
-            >
-              自动
-            </Button>
-            <Slider compact label={beautyNames[face]} value={beauty[face]} set={(n) => update({ beauty: { ...beauty, [face]: n } }, face)} />
+            {face === 'lip' ? (
+              found && (
+                <div className={s.shades}>
+                  {shades.map(([shade, name]) => {
+                    const worn = !!beauty.lip && beauty.shade === shade;
+                    return (
+                      <Button
+                        key={shade}
+                        variant="ghost"
+                        data-ui-surface=""
+                        aria-label={name}
+                        title={name}
+                        aria-pressed={worn}
+                        onClick={() => update({ beauty: { ...beauty, shade, lip: worn ? 0 : beauty.lip || 60 } })}
+                      >
+                        <span style={{ background: shade }} />
+                      </Button>
+                    );
+                  })}
+                </div>
+              )
+            ) : face === 'slim' ? (
+              <>
+                <Button variant="ghost" size="sm" aria-label="自动瘦脸" aria-pressed={!manual} onClick={() => setManual(false)}>
+                  自动
+                </Button>
+                <Button variant="ghost" size="sm" aria-label="手动瘦脸" aria-pressed={manual} onClick={() => setManual(true)}>
+                  手动
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="一键美颜"
+                aria-pressed={beautified}
+                onClick={() => update({ beauty: { ...beauty, ...(beautified ? { smooth: 0, whiten: 0, blush: 0, glow: 0 } : natural) } })}
+              >
+                自动
+              </Button>
+            )}
+            {manual ? (
+              <>
+                <Slider label="笔触大小" min={2} max={20} value={brushSize} set={setBrushSize} />
+                <Button
+                  variant="ghost"
+                  disabled={!edit.nudges.length}
+                  aria-label="清空手动瘦脸"
+                  title="清空"
+                  icon={<Icon name="trash" size={18} />}
+                  onClick={() => update({ nudges: [] })}
+                />
+              </>
+            ) : (face !== 'slim' && face !== 'lip') || found ? (
+              <Slider label={beautyNames[face]} value={beauty[face]} set={(n) => update({ beauty: { ...beauty, [face]: n } }, face)} />
+            ) : (
+              <div className={s.scan} role="status">
+                {faces === 'failed' ? (
+                  <>
+                    识别失败
+                    <Button size="sm" variant="ghost" onClick={onFace}>
+                      重试
+                    </Button>
+                  </>
+                ) : faces === 'loading' ? (
+                  <Icon name="loading" size={20} label="识别中" />
+                ) : (
+                  '未识别到正脸'
+                )}
+              </div>
+            )}
           </div>
         </>
       );
@@ -242,29 +294,14 @@ export default function Panel({
           <div className={s.track} ref={track}>
             {keys(ratios).map((r) => (
               <Choice key={r} selected={r === crop.ratio} label={r} onClick={() => cropTo({ ratio: r, zoom: 100 })}>
-                {r === '原始' ? (
-                  <Art name="expand" />
-                ) : (
-                  <span className={s.ratio} style={{ aspectRatio: ratios[r], width: ratios[r] >= 1 ? 28 : 28 * ratios[r] }} />
-                )}
+                {r === '原始' ? <Art name="expand" /> : <span className={s.ratio} style={{ aspectRatio: ratios[r], width: ratios[r] >= 1 ? 28 : 28 * ratios[r] }} />}
               </Choice>
             ))}
           </div>
           <div className={s.transforms}>
             {' '}
-            <Button
-              variant="ghost"
-              aria-label="旋转 90 度"
-              onClick={() => cropTo({ angle: (crop.angle + 90) % 360 })}
-              icon={<Icon name="redo" size={23} />}
-            />
-            <Button
-              variant="ghost"
-              aria-label="左右翻转"
-              aria-pressed={crop.mirror}
-              onClick={() => cropTo({ mirror: !crop.mirror })}
-              icon={<Art name="mirror" />}
-            />
+            <Button variant="ghost" aria-label="旋转 90 度" onClick={() => cropTo({ angle: (crop.angle + 90) % 360 })} icon={<Icon name="redo" size={23} />} />
+            <Button variant="ghost" aria-label="左右翻转" aria-pressed={crop.mirror} onClick={() => cropTo({ mirror: !crop.mirror })} icon={<Art name="mirror" />} />
             <Slider label="缩放" min={100} max={300} value={crop.zoom} set={(zoom) => cropTo({ ...crop, zoom }, 'zoom')} />
           </div>
         </>
@@ -312,14 +349,8 @@ export default function Panel({
                 onChange={(e) => setPen({ ...pen, color: e.target.value, kind: ['彩虹', '橡皮'].includes(pen.kind) ? '画笔' : pen.kind })}
               />
             </label>
-            <Slider compact label="笔触大小" min={1} max={14} value={pen.size} set={(size) => setPen({ ...pen, size })} />
-            <Button
-              variant="ghost"
-              disabled={!edit.strokes.length}
-              aria-label="清空涂鸦"
-              icon={<Icon name="trash" size={18} />}
-              onClick={reset}
-            />
+            <Slider label="笔触大小" min={1} max={14} value={pen.size} set={(size) => setPen({ ...pen, size })} />
+            <Button variant="ghost" disabled={!edit.strokes.length} aria-label="清空涂鸦" icon={<Icon name="trash" size={18} />} onClick={reset} />
           </div>
         </>
       );
@@ -333,19 +364,8 @@ export default function Panel({
                 <Art name="none" />
               </Choice>
               {stamps.map(({ id, name }, i) => (
-                <Choice
-                  key={id}
-                  caption=""
-                  label={name}
-                  selected={id === edit.doodle}
-                  onClick={() => update({ doodle: edit.doodle === id ? null : id })}
-                >
-                  {frames[i] && (
-                    <span
-                      className={s.preview}
-                      style={{ backgroundImage: 'url(' + frames[i] + ')', backgroundSize: 'contain', backgroundRepeat: 'no-repeat' }}
-                    />
-                  )}
+                <Choice key={id} caption="" label={name} selected={id === edit.doodle} onClick={() => update({ doodle: edit.doodle === id ? null : id })}>
+                  {frames[i] && <span className={s.preview} style={{ backgroundImage: 'url(' + frames[i] + ')', backgroundSize: 'contain', backgroundRepeat: 'no-repeat' }} />}
                 </Choice>
               ))}
             </div>
@@ -355,13 +375,7 @@ export default function Panel({
                 <Art name="none" />
               </Choice>
               {stickers.map(([id, label]) => (
-                <Choice
-                  key={id}
-                  selected={sticker.id === id}
-                  label={label}
-                  caption=""
-                  onClick={() => update({ sticker: { ...sticker, id: sticker.id === id ? '' : id } })}
-                >
+                <Choice key={id} selected={sticker.id === id} label={label} caption="" onClick={() => update({ sticker: { ...sticker, id: sticker.id === id ? '' : id } })}>
                   <span className={s.asset} style={{ backgroundImage: 'url(' + stickerSrc(id) + ')' }} />
                 </Choice>
               ))}
@@ -378,7 +392,6 @@ export default function Panel({
                   <Icon name="swap" />
                 </Button>
                 <Slider
-                  compact
                   label={rotate ? '角度' : '大小'}
                   min={rotate ? -180 : 8}
                   max={rotate ? 180 : 72}
@@ -454,8 +467,7 @@ export default function Panel({
                 <span
                   className={s.swatch}
                   style={{
-                    background:
-                      'linear-gradient(120deg,' + DOODLE_THEMES[edit.theme].primary + ' 50%,' + DOODLE_THEMES[edit.theme].secondary + ' 50%)'
+                    background: 'linear-gradient(120deg,' + DOODLE_THEMES[edit.theme].primary + ' 50%,' + DOODLE_THEMES[edit.theme].secondary + ' 50%)'
                   }}
                 />
                 设置
@@ -486,15 +498,11 @@ export default function Panel({
           </Button>
         ))}
       </nav>
-      <div className={s.panelTitle}>
-        <h2>{tool === '贴纸' && framing ? '画框' : tool}</h2>
-        <Button variant="ghost" aria-label={'重置' + tool} title="重置" icon={<Art name="reset" size={17} />} onClick={reset} />
-      </div>
       <div key={tool} className={s.contents} data-range={canReset}>
         {content}
         {canReset && (
           <div className={s.reset}>
-            <Button variant="ghost" icon={<Art name="reset" size={18} />} aria-label={'重置' + tool} onClick={reset} />
+            <Button variant="ghost" icon={<Art name="reset" size={18} />} aria-label={'重置' + tool} title="重置" onClick={reset} />
           </div>
         )}
       </div>

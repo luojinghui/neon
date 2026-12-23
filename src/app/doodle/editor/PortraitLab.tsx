@@ -68,7 +68,7 @@ function Range({
 export default function PortraitLab({ image, initial, onClose, onApply }: Props) {
   const [holder, setHolder] = useState<HTMLDivElement | null>(null);
   const [analysis, setAnalysis] = useState<PortraitAnalysis & { accessories: boolean }>();
-  const [progress, setProgress] = useState({ value: 0, label: '正在准备照片' });
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const [settings, setSettings] = useState(plain);
@@ -89,7 +89,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
     const source = surface(image.naturalWidth * scale, image.naturalHeight * scale);
     const context = source.getContext('2d');
     if (!context) {
-      setError('当前设备无法处理照片');
+      setError('设备不支持');
       return;
     }
     context.drawImage(image, 0, 0, source.width, source.height);
@@ -98,8 +98,8 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
     setError('');
     const frame = requestAnimationFrame(async () => {
       try {
-        const result = await analyzePortrait(source, (value, label) => {
-          if (!cancelled) setProgress({ value: Math.round(value), label });
+        const result = await analyzePortrait(source, (value) => {
+          if (!cancelled) setProgress(Math.round(value));
         });
         renderer = result.renderer;
         if (cancelled) {
@@ -107,7 +107,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
           return;
         }
         if (!renderer) {
-          setError('当前浏览器无法使用 WebGL 2，可返回继续普通修图');
+          setError('浏览器不支持人像特效');
           return;
         }
         // The analyzer can return faces even if loading the sticker textures failed.
@@ -120,7 +120,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
           ));
         if (cancelled) return;
         if (!hasStickers && !result.segmented) {
-          setError(result.faceCount ? '贴纸和背景资源加载失败' : '未识别到正脸，背景分割也暂不可用');
+          setError(result.faceCount ? '加载失败，请重试' : '未识别到人像');
           return;
         }
         setTab(hasStickers ? 'hair' : 'scene');
@@ -132,7 +132,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
         });
         setAnalysis({ ...result, accessories: hasStickers });
       } catch {
-        if (!cancelled) setError('无法加载人像特效，请稍后重试');
+        if (!cancelled) setError('加载失败，请重试');
       }
     });
     return () => {
@@ -150,7 +150,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
         const preview = renderer.render(settings, false);
         if (holder.firstChild !== preview) holder.replaceChildren(preview);
       } catch {
-        setError('人像渲染中断，请重试');
+        setError('预览中断，请重试');
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -226,7 +226,7 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
             <CancelBtn />
             {error && (
               <Button variant="primary" onClick={() => retry((n) => n + 1)}>
-                重新尝试
+                重试
               </Button>
             )}
           </div>
@@ -242,19 +242,19 @@ export default function PortraitLab({ image, initial, onClose, onApply }: Props)
         ) : !ready ? (
           <div className={s.progress} role="status">
             <span>
-              {progress.label}　{progress.value}%
+              识别中 {progress}%
             </span>
-            <progress aria-label="人像识别进度" value={progress.value} max={100} />
+            <progress aria-label="人像识别进度" value={progress} max={100} />
           </div>
         ) : (
           <div className={s.tools}>
             {(!segmented || !accessories) && (
               <p className={s.message} role="status">
                 {!segmented
-                  ? '人物轮廓识别暂不可用，可继续试戴贴纸'
+                  ? '背景暂不可用'
                   : analysis.faceCount
-                    ? '贴纸加载失败，可继续换背景'
-                    : '未识别到正脸，可继续换背景'}
+                    ? '贴纸暂不可用'
+                    : '未识别到正脸，仅可换背景'}
               </p>
             )}
             <div className={s.tabs}>

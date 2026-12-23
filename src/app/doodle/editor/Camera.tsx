@@ -54,7 +54,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
       if (document.hidden) fail('相机已暂停');
     }
     async function connect(target: HTMLVideoElement) {
-      if (!navigator.mediaDevices?.getUserMedia) return fail('当前浏览器不支持实时取景');
+      if (!navigator.mediaDevices?.getUserMedia) return fail('浏览器不支持取景');
       const rear = request.lens === 'environment';
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -70,7 +70,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
         setActive((track.getSettings().facingMode ?? request.lens) === 'environment' ? 'environment' : 'user');
       } catch (reason) {
         const denied = reason instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(reason.name);
-        fail(denied ? '请在浏览器设置中允许使用摄像头' : rear ? '后置摄像头不可用' : '摄像头暂不可用');
+        fail(denied ? '请允许使用摄像头' : rear ? '后置摄像头不可用' : '摄像头暂不可用');
       }
     }
     setActive(undefined);
@@ -103,9 +103,9 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
     const unavailable = () => {
       if (stale) return;
       setSmile(false);
-      setHint('微笑识别不可用，请手动拍摄');
+      setHint('微笑快门不可用');
     };
-    setHint('正在准备微笑快门…');
+    setHint('准备中');
     void createSmileDetector().then((model) => {
       if (stale) return model.close();
       detector = model;
@@ -116,7 +116,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
           const now = performance.now();
           if (!hasFace || smileScore < 0.48) {
             since = 0;
-            setHint(hasFace ? '笑一笑，自动拍照' : '请正对镜头');
+            setHint(hasFace ? '笑一笑' : '正对镜头');
           } else {
             since ||= now;
             setHint('保持微笑');
@@ -138,7 +138,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
     if (!video || !active || shooting.current || document.hidden) return;
     const stream = video.srcObject;
     if (!stream || !video.videoWidth || video.readyState < 2) {
-      setHint('相机正在准备，请稍后再试');
+      setHint('准备中，请稍候');
       return;
     }
     shooting.current = true;
@@ -225,6 +225,7 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
               <Button
                 variant="ghost"
                 disabled={locked}
+                aria-label="微笑快门"
                 aria-pressed={smile}
                 icon={<Icon name="smile" size={20} />}
                 onClick={() => {
@@ -232,16 +233,17 @@ export default function Camera({ onClose, onCapture, onAlbum, onNative }: Camera
                   setSmile(!smile);
                 }}
               >
-                微笑快门
+                微笑
               </Button>
               <Button
                 variant="ghost"
                 disabled={locked}
+                aria-label={delay ? `定时 ${delay} 秒` : '定时'}
                 aria-pressed={!!delay}
                 icon={<Icon name="clock-circle" size={20} />}
                 onClick={() => setDelay(delay === 0 ? 3 : delay === 3 ? 5 : 0)}
               >
-                {delay ? `定时 ${delay} 秒` : '定时'}
+                {delay ? `${delay} 秒` : '定时'}
               </Button>
             </div>
           )}
