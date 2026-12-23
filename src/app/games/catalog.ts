@@ -127,9 +127,9 @@ export function getGameBadge(id: GameId, summary: LocalGameSummary): string {
   if (id === 'pool') return summary.poolMode ? `上次 · ${summary.poolMode}` : '人机 / 双人';
   if (id === 'meow') return summary.meowUnlocked ? `第 ${summary.meowUnlocked} 关` : '益智闯关';
   if (id === 'stick') return summary.stickBest ? `最高 ${summary.stickBest}` : '精准搭桥';
-  if (id === 'arena' && summary.arenaWave) return `第 ${summary.arenaWave} 波`;
+  if (id === 'arena' && summary.arenaWave) return `第 ${summary.arenaWave} 关`;
   if (id === 'orbit' && summary.orbitTier) return `等级 ${summary.orbitTier}`;
   if (id === 'orbit') return summary.orbitBest ? `最高 ${summary.orbitBest}` : '极速反应';
-  if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作肉鸽';
+  if (id === 'arena') return summary.arenaBest ? `最高 ${summary.arenaBest}` : '动作闯关';
   return summary.blocksBest ? `最高 ${summary.blocksBest}` : '休闲消除';
 }

@@ -26,10 +26,10 @@ export const ArenaHud = memo(function ArenaHud({ snap }: { snap: ArenaSnapshot }
 
       <div className={styles.wave} data-boss={boss ? true : undefined}>
         <div className={styles.waveLabel}>
-          <span>{boss ? boss.name : `第 ${snap.wave} 波`}</span>
+          <span>{boss ? boss.name : `第 ${snap.wave} 关`}</span>
           {boss?.enraged ? <span>狂暴</span> : null}
         </div>
-        <div className={styles.bar} role="progressbar" aria-label={boss ? `${boss.name}血量` : '本波进度'}
+        <div className={styles.bar} role="progressbar" aria-label={boss ? `${boss.name}血量` : '本关进度'}
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)}>
           <i style={{ transform: `scaleX(${ratio})` }} />
         </div>
@@ -45,14 +45,14 @@ export const ArenaHud = memo(function ArenaHud({ snap }: { snap: ArenaSnapshot }
       <span className={styles.comboTime}><i style={{ transform: `scaleX(${snap.comboRatio})` }} /></span>
     </div> : null}
 
-    {snap.phase !== 'upgrade' ? <WaveBanner wave={snap.wave} clearing={snap.clearing} /> : null}
+    {snap.phase !== 'upgrade' && snap.phase !== 'cleared' ? <WaveBanner wave={snap.wave} clearing={snap.clearing} /> : null}
   </>;
 });
 
 const WaveBanner = memo(function WaveBanner({ wave, clearing }: { wave: number; clearing: boolean }) {
   const boss = isBossWave(wave) && !clearing;
   return <div key={`${wave}-${clearing}`} className={styles.banner} data-boss={boss || undefined} role="status">
-    <strong>{clearing ? '清场' : boss ? bossName(wave) : `第 ${wave} 波`}</strong>
+    <strong>{clearing ? '通关' : boss ? bossName(wave) : `第 ${wave} 关`}</strong>
   </div>;
 });
 

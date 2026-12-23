@@ -1,6 +1,6 @@
 import { canvasFont } from '../canvasFont';
-import { ARENA_SIZE, FAN_ANGLES, PLAYER_RADIUS, RING_COUNT, type ArenaEngine, type BossState, type EnemyKind, type Tone } from './engine';
-import { SCENE, TONES } from './palette';
+import { ARENA_SIZE, PLAYER_RADIUS, fanAngles, ringCount, type ArenaEngine, type BossState, type EnemyKind, type Tone } from './engine';
+import { SCENE, TONES, sceneFor } from './palette';
 
 const TAU = Math.PI * 2;
 /** 不论屏幕多大，可见的战场面积大致相同，手机和桌面难度才一致。 */
@@ -113,7 +113,18 @@ export class ArenaRenderer {
   private shots = new Map<string, Sprite>();
   private agent: Sprite | null = null;
 
+  private chapter = 0;
+  private scene = sceneFor(0);
+
   constructor(private ctx: Ctx) {}
+
+  /** 每章一套地板配色，换章时重画一次地板贴图。 */
+  setChapter(chapter: number) {
+    if (chapter === this.chapter) return;
+    this.chapter = chapter;
+    this.scene = sceneFor(chapter);
+    if (this.floor) this.floor = this.makeFloor(Math.min(1.5, this.spritePx));
+  }
 
   resize(width: number, height: number, dpr: number) {
     this.width = width;
@@ -171,15 +182,15 @@ export class ArenaRenderer {
     return layer(ARENA_SIZE * px, ARENA_SIZE * px, ctx => {
       ctx.scale(px, px);
       for (let y = 0; y < ARENA_SIZE; y += TILE) for (let x = 0; x < ARENA_SIZE; x += TILE) {
-        ctx.fillStyle = SCENE.floor[(x / TILE * 7 + y / TILE * 3) % 3];
+        ctx.fillStyle = this.scene.floor[(x / TILE * 7 + y / TILE * 3) % 3];
         ctx.fillRect(x, y, TILE, TILE);
         // 上沿受光、下沿落影，地板看起来是一块块拼起来的
         ctx.globalAlpha = 0.22;
-        ctx.fillStyle = SCENE.floorLight;
+        ctx.fillStyle = this.scene.floorLight;
         ctx.fillRect(x + 3, y + 3, TILE - 6, 1.5);
         ctx.fillRect(x + 3, y + 3, 1.5, TILE - 6);
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = SCENE.seam;
+        ctx.strokeStyle = this.scene.seam;
         ctx.lineWidth = 3;
         ctx.strokeRect(x, y, TILE, TILE);
       }
@@ -189,17 +200,17 @@ export class ArenaRenderer {
         ctx.save();
         ctx.translate(x + TILE / 2, y + TILE / 2);
         if (kind === 3) {
-          ctx.fillStyle = SCENE.seam;
+          ctx.fillStyle = this.scene.seam;
           for (let i = -28; i <= 28; i += 11) ctx.fillRect(-30, i - 2.5, 60, 5);
         } else if (kind === 8 || kind === 12) {
           if (kind === 12) ctx.rotate(Math.PI / 2);
-          ctx.fillStyle = kind === 8 ? SCENE.railA : SCENE.railB;
+          ctx.fillStyle = kind === 8 ? this.scene.railA : this.scene.railB;
           for (const [grow, alpha] of [[8, 0.05], [3, 0.09], [0, 0.26]]) {
             ctx.globalAlpha = alpha;
             ctx.fillRect(-26 - grow, -1.5 - grow, 52 + grow * 2, 3 + grow * 2);
           }
         } else if (kind === 15) {
-          ctx.strokeStyle = SCENE.floorLight;
+          ctx.strokeStyle = this.scene.floorLight;
           ctx.globalAlpha = 0.35;
           ctx.lineWidth = 2;
           ctx.strokeRect(-24, -24, 48, 48);
@@ -209,13 +220,13 @@ export class ArenaRenderer {
       }
       ctx.globalCompositeOperation = 'lighter';
       const light = ctx.createRadialGradient(mid, mid, 40, mid, mid, mid * 1.15);
-      light.addColorStop(0, SCENE.centerLight);
+      light.addColorStop(0, this.scene.centerLight);
       light.addColorStop(1, 'transparent');
       ctx.globalAlpha = 0.55;
       ctx.fillStyle = light;
       ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
 
-      ctx.strokeStyle = SCENE.grid;
+      ctx.strokeStyle = this.scene.grid;
       ctx.globalAlpha = 0.34;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -228,7 +239,7 @@ export class ArenaRenderer {
       ctx.stroke();
 
       // 中心徽记
-      ctx.strokeStyle = SCENE.railA;
+      ctx.strokeStyle = this.scene.railA;
       ctx.globalAlpha = 0.26;
       ctx.lineWidth = 3;
       for (const [radius, dash] of [[168, []], [150, [26, 14]], [84, []]] as Array<[number, number[]]>) {
@@ -238,7 +249,7 @@ export class ArenaRenderer {
         ctx.stroke();
       }
       ctx.setLineDash([]);
-      ctx.strokeStyle = SCENE.railB;
+      ctx.strokeStyle = this.scene.railB;
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(mid - 30, mid + 38);
@@ -270,7 +281,7 @@ export class ArenaRenderer {
         ctx.translate(mid, mid);
         ctx.rotate((side * Math.PI) / 2);
         const edge = ctx.createLinearGradient(0, -mid, 0, -mid + 90);
-        edge.addColorStop(0, side % 2 ? SCENE.edgeB : SCENE.edgeA);
+        edge.addColorStop(0, side % 2 ? this.scene.edgeB : this.scene.edgeA);
         edge.addColorStop(1, 'transparent');
         ctx.fillStyle = edge;
         ctx.fillRect(-mid, -mid, ARENA_SIZE, 90);
@@ -612,11 +623,11 @@ export class ArenaRenderer {
         for (let y = startY; y < top + viewH; y += size) for (let x = startX; x < left + viewW; x += size) ctx.drawImage(this.city, x, y, size, size);
       }
       const cliff = ctx.createLinearGradient(0, ARENA_SIZE, 0, ARENA_SIZE + CLIFF);
-      cliff.addColorStop(0, SCENE.cliff);
-      cliff.addColorStop(1, `${SCENE.sky}00`);
+      cliff.addColorStop(0, this.scene.cliff);
+      cliff.addColorStop(1, `${this.scene.sky}00`);
       ctx.fillStyle = cliff;
       ctx.fillRect(0, ARENA_SIZE, ARENA_SIZE, CLIFF);
-      ctx.fillStyle = SCENE.railA;
+      ctx.fillStyle = this.scene.railA;
       for (let x = 30; x < ARENA_SIZE; x += 60) {
         ctx.globalAlpha = x % 120 === 30 ? 0.55 : 0.2;
         ctx.fillRect(x, ARENA_SIZE + 12, 26, 3);
@@ -635,11 +646,11 @@ export class ArenaRenderer {
     // 上沿护栏立起来，下沿露出侧面，形成俯视的高低差
     if (top < 4) {
       const wall = ctx.createLinearGradient(0, -46, 0, 0);
-      wall.addColorStop(0, `${SCENE.railA}00`);
-      wall.addColorStop(1, `${SCENE.railA}55`);
+      wall.addColorStop(0, `${this.scene.railA}00`);
+      wall.addColorStop(1, `${this.scene.railA}55`);
       ctx.fillStyle = wall;
       ctx.fillRect(0, -46, ARENA_SIZE, 46);
-      ctx.fillStyle = SCENE.railA;
+      ctx.fillStyle = this.scene.railA;
       ctx.globalAlpha = 0.6;
       for (let x = 0; x <= ARENA_SIZE; x += TILE) ctx.fillRect(x - 1.5, -44, 3, 44);
       ctx.globalAlpha = 1;
@@ -650,8 +661,8 @@ export class ArenaRenderer {
       ctx.lineWidth = w;
       ctx.lineCap = 'square';
       for (const [color, x1, y1, x2, y2] of [
-        [SCENE.railA, 0, 0, ARENA_SIZE, 0], [SCENE.railA, 0, ARENA_SIZE, ARENA_SIZE, ARENA_SIZE],
-        [SCENE.railB, 0, 0, 0, ARENA_SIZE], [SCENE.railB, ARENA_SIZE, 0, ARENA_SIZE, ARENA_SIZE]
+        [this.scene.railA, 0, 0, ARENA_SIZE, 0], [this.scene.railA, 0, ARENA_SIZE, ARENA_SIZE, ARENA_SIZE],
+        [this.scene.railB, 0, 0, 0, ARENA_SIZE], [this.scene.railB, ARENA_SIZE, 0, ARENA_SIZE, ARENA_SIZE]
       ] as const) {
         ctx.strokeStyle = color;
         ctx.beginPath();
@@ -730,9 +741,9 @@ export class ArenaRenderer {
       ctx.moveTo(x, y);
       ctx.arc(x, y, 420, boss.angle - 0.6, boss.angle + 0.6);
       ctx.fill();
-      for (const a of FAN_ANGLES) this.ray(x, y, boss.angle + a, radius, 420, 2, 0.45 + progress * 0.5);
+      for (const a of fanAngles(boss)) this.ray(x, y, boss.angle + a, radius, 420, 2, 0.45 + progress * 0.5);
     } else if (boss.pattern === 'ring') {
-      const count = RING_COUNT(boss);
+      const count = ringCount(boss);
       for (let k = 0; k < count; k++) this.ray(x, y, boss.angle + (k * TAU) / count, radius, radius + 60 + progress * 190, 2, 0.35 + progress * 0.6);
     } else if (boss.pattern === 'spiral') {
       const arms = boss.enraged ? 3 : 2;

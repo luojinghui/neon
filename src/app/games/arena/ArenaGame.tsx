@@ -6,9 +6,9 @@ import { Icon } from '@/components/ui/icon';
 import { useStoredState } from '@/app/soul/games/shared';
 import type { EmbeddedGameProps } from '../types';
 import { botInput } from './bot';
-import { ArenaEngine, saveCheckpoint, type ArenaSnapshot, type UpgradeId } from './engine';
+import { ArenaEngine, chapterOf, saveCheckpoint, type ArenaSnapshot, type UpgradeId } from './engine';
 import { ArenaHud, SkillRow } from './ArenaHud';
-import { PauseOverlay, ResultOverlay, StartOverlay, UpgradeOverlay, type ArenaRecord, type RunMode } from './ArenaOverlays';
+import { ClearOverlay, PauseOverlay, ResultOverlay, StartOverlay, UpgradeOverlay, type ArenaRecord } from './ArenaOverlays';
 import { CooldownRing, Glyph } from './glyphs';
 import { ArenaRenderer, type JoystickVisual } from './renderer';
 import { ArenaAudio } from './sound';
@@ -31,14 +31,15 @@ function startDemo(engine: ArenaEngine) {
 }
 
 export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }: EmbeddedGameProps = {}) {
-  const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, { best: 0, bestWave: 1, upgrades: [], games: 0 });
+  const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, { best: 0, bestWave: 1, upgrades: [], stars: {}, games: 0 });
   const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true });
   const [engine] = useState(() => new ArenaEngine());
   const [demo] = useState(() => new ArenaEngine());
   const [audio] = useState(() => new ArenaAudio());
   const [snap, setSnap] = useState<ArenaSnapshot>(() => engine.getSnapshot());
   const [newBest, setNewBest] = useState(false);
-  const [runMode, setRunMode] = useState<RunMode>('checkpoint');
+  /** 开始界面选中的关卡，默认停在最新解锁的一关。 */
+  const [level, setLevel] = useState(record.bestWave);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -47,6 +48,8 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
   recordRef.current = record;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const levelRef = useRef(level);
+  levelRef.current = level;
   const embedded = mode === 'embedded';
 
   const keysRef = useRef(new Set<string>());
@@ -100,16 +103,17 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
         buzz(defeated ? 60 : 30);
       },
       onHurt: () => { audio.playHurt(); buzz(36); sync(); },
-      onWaveClear: wave => {
+      onWaveClear: (wave, stars) => {
         // 一清场就存，选强化前关掉页面也不会丢进度
         setRecord(current => ({
           ...saveCheckpoint(current, wave + 1, engine.upgrades),
+          stars: { ...current.stars, [wave]: Math.max(current.stars[wave] || 0, stars) },
           best: Math.max(current.best, engine.score)
         }));
         audio.playWaveClear();
         sync();
       },
-      onUpgrade: () => { releaseInput(); sync(); },
+      onWaveEnd: () => { endedAtRef.current = now(); releaseInput(); sync(); },
       onGameOver: score => {
         endedAtRef.current = now();
         releaseInput();
@@ -124,22 +128,40 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
 
   useEffect(() => {
     if (snap.phase === 'idle') onStatusChange?.('');
-    else onStatusChange?.(snap.phase === 'gameover' ? `${snap.score} 分` : `第 ${snap.wave} 波 · ${snap.score} 分`);
+    else onStatusChange?.(snap.phase === 'gameover' ? `${snap.score} 分` : `第 ${snap.wave} 关 · ${snap.score} 分`);
   }, [onStatusChange, snap.phase, snap.score, snap.wave]);
 
-  const start = useCallback((next: RunMode) => {
-    const saved = recordRef.current;
-    // 中途重开也保留已经打出的最高分
-    if (engine.score > saved.best) setRecord(current => ({ ...current, best: Math.max(current.best, engine.score) }));
-    startBestRef.current = Math.max(saved.best, engine.score);
+  /** 中途离开这一局时也保留已经打出的最高分。 */
+  const keepBest = useCallback(() => {
+    if (engine.score > recordRef.current.best) setRecord(current => ({ ...current, best: Math.max(current.best, engine.score) }));
+  }, [engine, setRecord]);
+
+  const start = useCallback((target: number) => {
+    keepBest();
+    startBestRef.current = Math.max(recordRef.current.best, engine.score);
     releaseInput();
-    setRunMode(next);
     setNewBest(false);
-    if (next === 'fresh') engine.start();
-    else engine.start(saved.bestWave, saved.upgrades);
+    // 重玩旧关也带着全部强化，之前练起来的火力一直有效
+    engine.start(target, recordRef.current.upgrades);
     (document.activeElement as HTMLElement | null)?.blur();
     sync();
-  }, [engine, releaseInput, setRecord, sync]);
+  }, [engine, keepBest, releaseInput, sync]);
+
+  const next = useCallback(() => {
+    if (now() - endedAtRef.current < CHOICE_GUARD * 1000) return;
+    engine.nextWave();
+    resumedAtRef.current = now();
+    (document.activeElement as HTMLElement | null)?.blur();
+    sync();
+  }, [engine, sync]);
+
+  const openLevels = useCallback(() => {
+    keepBest();
+    releaseInput();
+    setLevel(engine.wave);
+    engine.toTitle();
+    sync();
+  }, [engine, keepBest, releaseInput, sync]);
 
   const setPause = useCallback((value: boolean) => {
     if (engine.phase !== (value ? 'playing' : 'paused')) return;
@@ -199,8 +221,10 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
         if (option) select(option.id);
       } else if (engine.phase === 'paused') {
         if (confirm || code === 'KeyP' || (code === 'Escape' && !embedded)) setPause(false);
+      } else if (engine.phase === 'cleared') {
+        if (confirm) next();
       } else if (confirm && now() - endedAtRef.current > RESTART_GUARD) {
-        start(engine.phase === 'idle' ? 'checkpoint' : runMode);
+        start(engine.phase === 'idle' ? levelRef.current : engine.wave);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => { keysRef.current.delete(event.code); };
@@ -210,7 +234,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [dash, embedded, engine, runMode, select, setPause, start]);
+  }, [dash, embedded, engine, next, select, setPause, start]);
 
   useEffect(() => {
     const canvas = canvasRef.current, stage = stageRef.current;
@@ -256,6 +280,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
           if (input.dash) demo.triggerDash(input.moveX, input.moveY);
           demo.step(dt, input);
         }
+        renderer.setChapter(chapterOf(levelRef.current));
         renderer.draw(demo, { reducedMotion: true, joystick: null });
         return;
       }
@@ -269,6 +294,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
           sync();
         }
       }
+      renderer.setChapter(chapterOf(engine.wave));
       renderer.draw(engine, { reducedMotion: reduced.matches, joystick: stickRef.current });
     };
     raf = requestAnimationFrame(loop);
@@ -318,7 +344,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
   };
 
   const { phase } = snap;
-  const inRun = phase === 'playing' || phase === 'paused' || phase === 'upgrade';
+  const inRun = phase === 'playing' || phase === 'paused' || phase === 'upgrade' || phase === 'cleared';
 
   return <div ref={rootRef} className={styles.root} data-layout={embedded ? 'embedded' : 'page'}>
     {/* 战场固定夜色，局部主题让 HUD 在亮色页面里也保持同一套霓虹配色 */}
@@ -346,14 +372,15 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
         </div>
       </div> : null}
 
-      {phase === 'idle' ? <StartOverlay record={record} onStart={start} /> : null}
-      {phase === 'paused' ? <PauseOverlay snap={snap} onResume={() => setPause(false)} onRestart={() => start(runMode)} /> : null}
+      {phase === 'idle' ? <StartOverlay record={record} level={level} onSelect={setLevel} onStart={() => start(level)} /> : null}
+      {phase === 'paused' ? <PauseOverlay snap={snap} onResume={() => setPause(false)} onRetry={() => start(snap.wave)} onLevels={openLevels} /> : null}
       {phase === 'upgrade' ? <UpgradeOverlay snap={snap} onSelect={select} /> : null}
-      {phase === 'gameover' ? <ResultOverlay snap={snap} record={record} newBest={newBest} mode={runMode} onRetry={() => start(runMode)}
-        onBack={() => { engine.toTitle(); sync(); }} onShareScore={onShareScore} /> : null}
+      {phase === 'cleared' ? <ClearOverlay snap={snap} onNext={next} onRetry={() => start(snap.wave)} onLevels={openLevels} /> : null}
+      {phase === 'gameover' ? <ResultOverlay snap={snap} record={record} newBest={newBest}
+        onRetry={() => start(snap.wave)} onLevels={openLevels} onShareScore={onShareScore} /> : null}
 
       {/* 开打后只留暂停，声音开关收在开始和暂停界面，战场上少一个按钮 */}
-      {phase !== 'upgrade' ? <div className={styles.corner}>
+      {phase !== 'upgrade' && phase !== 'cleared' ? <div className={styles.corner}>
         {phase === 'playing'
           ? <Button variant="ghost" iconOnly aria-label="暂停游戏" onClick={() => setPause(true)}><Icon name="pause" /></Button>
           : <Button variant="ghost" iconOnly aria-label={prefs.sound ? '关闭音效' : '开启音效'}

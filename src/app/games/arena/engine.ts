@@ -5,22 +5,22 @@
 
 export const ARENA_SIZE = 1200;
 export const PLAYER_RADIUS = 16;
-/** 每隔几波出现一次 Boss。 */
+/** 每章几关，最后一关是 Boss。引擎里的 wave 就是关卡号，存档字段沿用旧名。 */
 export const BOSS_EVERY = 5;
 /** 攒满多少光屑触发一次过载。 */
-export const OVERDRIVE_COST = 32;
-const OVERDRIVE_TIME = 5;
+export const OVERDRIVE_COST = 28;
+const OVERDRIVE_TIME = 5.5;
 const COMBO_WINDOW = 3.2;
-const MAX_ENEMY_BULLETS = 170;
 
-export type GamePhase = 'idle' | 'playing' | 'upgrade' | 'paused' | 'gameover';
+/** upgrade 为首次通关后的选卡，cleared 为重玩旧关后的结算。 */
+export type GamePhase = 'idle' | 'playing' | 'upgrade' | 'cleared' | 'paused' | 'gameover';
 export type ItemId = 'pulse' | 'slow' | 'beam' | 'turret';
 export type EnemyKind = 'chaser' | 'sniper' | 'charger' | 'spinner' | 'splitter' | 'mini' | 'boss';
 export type BossPattern = 'fan' | 'ring' | 'slam' | 'spiral' | 'charge' | 'summon';
 export type Tone = 'player' | 'gold' | 'danger' | 'heal' | 'slow' | 'beam' | 'white' | Exclude<EnemyKind, 'mini'>;
 
 /** 顺序固定，HUD 按此映射图标；冷却单位秒。 */
-export const ITEM_COOLDOWN: Record<ItemId, number> = { pulse: 6, slow: 10, beam: 6.5, turret: 10 };
+export const ITEM_COOLDOWN: Record<ItemId, number> = { pulse: 5, slow: 8.5, beam: 5.5, turret: 8.5 };
 
 export type UpgradeId =
   | 'fire-rate' | 'damage-up' | 'move-dash' | 'item-cd' | 'multishot' | 'pierce' | 'repair'
@@ -36,23 +36,23 @@ interface UpgradeMeta {
 // id 与存档、服务端校验（lib/gameProgress.js）一一对应，不能改名或新增
 export const UPGRADES: Record<UpgradeId, UpgradeMeta> = {
   'fire-rate': { title: '高频脉冲', effect: () => '射速 +19%', maxLevel: 5 },
-  'damage-up': { title: '高能弹头', effect: () => '所有伤害 +25%', maxLevel: 99 },
+  'damage-up': { title: '高能弹头', effect: () => '所有伤害 +25%', maxLevel: 999 },
   'move-dash': { title: '轻量引擎', effect: () => '移速 +8%，冲刺冷却 −18%', maxLevel: 4 },
   'item-cd': { title: '战术超频', effect: () => '技能冷却 −20%', maxLevel: 3 },
   multishot: { title: '扇形散射', effect: () => '子弹 +1 发，单发伤害略降', maxLevel: 2 },
   pierce: { title: '穿甲弹道', effect: () => '子弹多穿透 1 个敌人', maxLevel: 2 },
-  repair: { title: '纳米修复', effect: () => '回复 2 点生命，上限 +1', maxLevel: 99 },
+  repair: { title: '纳米修复', effect: () => '生命上限 +1', maxLevel: 3 },
   'equip-slow': {
     title: '时间力场', maxLevel: 3,
     effect: level => (level === 1 ? '被包围时展开，敌人和子弹变慢' : '力场更大，持续更久')
   },
   'equip-beam': {
     title: '贯穿光束', maxLevel: 3,
-    effect: level => (level === 1 ? '定时轰穿一整排敌人' : '每次多轰出一道光束')
+    effect: level => (level === 1 ? '定时轰穿一整排敌人' : '多轰出一道光束，伤害更高')
   },
   'equip-turret': {
     title: '全息炮台', maxLevel: 3,
-    effect: level => (level === 1 ? '定时在身边放下炮台' : '多放一座炮台，火力更密')
+    effect: level => (level === 1 ? '定时在身边放下炮台' : '多放一座炮台，伤害更高')
   }
 };
 
@@ -116,6 +116,8 @@ export interface EnemyEntity {
 export interface BossState {
   body: EnemyEntity;
   type: number;
+  /** 第几个 Boss，从 1 开始，招式密度随它递增。 */
+  tier: number;
   name: string;
   phase: 'rest' | 'windup' | 'act';
   pattern: BossPattern;
@@ -193,8 +195,9 @@ export interface ArenaCallbacks {
   onBlast?: () => void;
   onHurt?: () => void;
   onBoss?: (defeated: boolean) => void;
-  onWaveClear?: (wave: number) => void;
-  onUpgrade?: () => void;
+  onWaveClear?: (wave: number, stars: number) => void;
+  /** 收尾结束，进入选卡或结算。 */
+  onWaveEnd?: () => void;
   onGameOver?: (score: number, wave: number, kills: number) => void;
 }
 
@@ -202,8 +205,11 @@ export interface ArenaSnapshot {
   phase: GamePhase;
   score: number;
   wave: number;
-  startWave: number;
-  /** 本波进度 0~1。 */
+  /** 本关已受伤次数。 */
+  hits: number;
+  /** 本关得星，通关前为 0。 */
+  stars: number;
+  /** 本关进度 0~1，Boss 关按血量算。 */
   progress: number;
   kills: number;
   streak: number;
@@ -219,35 +225,36 @@ export interface ArenaSnapshot {
   boss: { name: string; ratio: number; enraged: boolean } | null;
   items: Array<{ id: ItemId; level: number; ratio: number }>;
   choices: UpgradeOption[];
-  /** 清场收尾中，HUD 用来提示本波结束。 */
+  /** 清场收尾中，HUD 用来提示本关结束。 */
   clearing: boolean;
 }
 
 export interface Checkpoint {
+  /** 已解锁的最高关卡。 */
   bestWave: number;
   upgrades: string[];
 }
 
 /**
- * 存档只会前进：到达更远的波次，或同一波多补了升级才覆盖，规则与 mergeProgress 一致。
- * 从第 1 波重玩时因此不会碰到原来的存档。
+ * 存档只会前进：解锁更远的关卡，或同一关多补了升级才覆盖，规则与 mergeProgress 一致。
+ * 重玩旧关时因此不会碰到原来的存档。
  */
 export function saveCheckpoint<T extends Checkpoint>(record: T, wave: number, upgrades: readonly string[]): T {
   const further = wave > record.bestWave || (wave === record.bestWave && upgrades.length > record.upgrades.length);
   return further ? { ...record, bestWave: wave, upgrades: [...upgrades] } : record;
 }
 
-export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+/** 三星最多受伤几次，两星最多几次，通关即一星。 */
+export const STAR_HITS = [1, 3] as const;
+export const starsForHits = (hits: number) => (hits <= STAR_HITS[0] ? 3 : hits <= STAR_HITS[1] ? 2 : 1);
 
-/** 评级看本局清掉的波数和最长连击；起点越靠后，每清一波越值钱。 */
-export function gradeRun(startWave: number, wave: number, maxStreak: number): Grade {
-  const value = (wave - startWave) * (1 + Math.min(1, (startWave - 1) * 0.08)) + Math.min(3, maxStreak / 20);
-  if (value >= 10) return 'S';
-  if (value >= 6.5) return 'A';
-  if (value >= 3.5) return 'B';
-  if (value >= 1.5) return 'C';
-  return 'D';
-}
+const CHAPTER_NAMES = ['霓虹街区', '极光高塔', '零号工厂', '深空码头', '数据深渊', '天穹之城'];
+
+/** 章节从 0 开始；命名章节之后是无尽模式。 */
+export const chapterOf = (wave: number) => Math.floor((Math.max(1, wave) - 1) / BOSS_EVERY);
+export const chapterName = (chapter: number) => CHAPTER_NAMES[chapter] ?? `无尽 ${chapter - CHAPTER_NAMES.length + 1}`;
+/** 命名章节全部展示，之后解锁到哪章就展示到哪章。 */
+export const chapterCount = (unlocked: number) => Math.max(CHAPTER_NAMES.length, chapterOf(unlocked) + 1);
 
 export const isBossWave = (wave: number) => wave % BOSS_EVERY === 0;
 
@@ -269,8 +276,21 @@ const ENEMY_STATS: Record<Exclude<EnemyKind, 'boss'>, { radius: number; hp: numb
 };
 
 /** 弹幕形状由引擎和预警线共用，画出来的线就是子弹会走的路。 */
-export const RING_COUNT = (boss: BossState) => (boss.enraged ? 18 : 14);
-export const FAN_ANGLES = [-0.52, -0.26, 0, 0.26, 0.52];
+export const ringCount = (boss: BossState) => (boss.enraged ? 12 : 8) + Math.min(3, boss.tier) * 2;
+export const fanAngles = (boss: BossState) => (boss.tier > 1 ? [-0.52, -0.26, 0, 0.26, 0.52] : [-0.3, 0, 0.3]);
+
+const BASE_DAMAGE = 22;
+/** 第 28 次强化后其他升级都已满级，只剩伤害可选，血量从这里改按比例增长。 */
+const LATE = 28;
+
+/** 不靠选卡也会随关卡提升的基础火力，保证任何搭配都打得动。 */
+export const firepower = (wave: number) => 1 + (wave - 1) * 0.06;
+const toughness = (wave: number) => {
+  const n = wave - 1, early = Math.min(n, LATE);
+  return (1 + early * 0.09 + early * early * 0.013) * Math.pow(1.24, n - early);
+};
+/** 技能每升一级，单次伤害也提高四分之一。 */
+const skillPower = (level: number) => 1 + (level - 1) * 0.25;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
@@ -287,7 +307,6 @@ export class ArenaEngine {
   time = 0;
   score = 0;
   wave = 1;
-  startWave = 1;
   kills = 0;
   streak = 0;
   maxStreak = 0;
@@ -308,6 +327,8 @@ export class ArenaEngine {
   waveSpawned = 0;
   waveQuota = 12;
   waveKills = 0;
+  hits = 0;
+  stars = 0;
   spawnTimer = 0;
   /** 清场到弹出升级卡之间的收尾时间，光屑会在这段时间全部飞回来。 */
   clearTimer = 0;
@@ -346,7 +367,7 @@ export class ArenaEngine {
   private dashHits = new Set<number>();
   private dashRefund = 0;
   private dashBuffer = 0;
-  /** 上次停在选卡界面就离开的玩家，续玩时先补选，不推进波次。 */
+  /** 上次停在选卡界面就离开的玩家，续玩时先补选，不推进关卡。 */
   private repick = false;
   private callbacks: ArenaCallbacks;
 
@@ -371,8 +392,8 @@ export class ArenaEngine {
     return {
       x: ARENA_SIZE / 2, y: ARENA_SIZE / 2, vx: 0, vy: 0, aimAngle: -Math.PI / 2,
       hp: 5, maxHp: 5, invulnTimer: 0,
-      dashTimer: 0, dashCooldown: 0, dashMaxCooldown: 1.5, dashDirX: 0, dashDirY: -1,
-      fireCooldown: 0, moveSpeed: 250, fireInterval: 0.21, bulletDamage: 14,
+      dashTimer: 0, dashCooldown: 0, dashMaxCooldown: 1.3, dashDirX: 0, dashDirY: -1,
+      fireCooldown: 0, moveSpeed: 250, fireInterval: 0.19, bulletDamage: BASE_DAMAGE,
       multishot: 1, pierce: 0, itemCdMult: 1
     };
   }
@@ -410,8 +431,6 @@ export class ArenaEngine {
     for (const id of upgrades) {
       if (Object.hasOwn(UPGRADES, id)) this.applyUpgrade(id as UpgradeId);
     }
-    this.player.hp = this.player.maxHp;
-    this.startWave = wave;
     this.moveCamera(1);
     this.beginWave(wave);
     if (this.upgrades.length < wave - 1) {
@@ -431,9 +450,12 @@ export class ArenaEngine {
 
   private beginWave(wave: number) {
     this.wave = wave;
-    this.waveSpawned = this.waveKills = 0;
-    this.waveQuota = isBossWave(wave) ? 4 + wave : 8 + wave * 4;
+    this.waveSpawned = this.waveKills = this.hits = this.stars = 0;
+    this.waveQuota = isBossWave(wave) ? Math.min(20, 4 + wave) : Math.min(160, Math.floor(8 + wave * 3 + wave * wave * 0.25));
     this.spawnTimer = 0.7;
+    // 每一关都满血开始，难度只看这一关本身
+    this.player.hp = this.player.maxHp;
+    this.updateDamage();
     if (isBossWave(wave)) {
       const p = this.player;
       const away = p.y > ARENA_SIZE / 2 ? -1 : 1;
@@ -481,20 +503,24 @@ export class ArenaEngine {
     return level;
   }
 
+  private updateDamage() {
+    this.player.bulletDamage = BASE_DAMAGE * firepower(this.wave) * Math.pow(1.25, this.levelOf('damage-up'));
+  }
+
   private applyUpgrade(id: UpgradeId) {
     const p = this.player;
     this.upgrades.push(id);
-    if (id === 'fire-rate') p.fireInterval = Math.max(0.088, p.fireInterval * 0.84);
-    else if (id === 'damage-up') p.bulletDamage *= 1.25;
+    if (id === 'fire-rate') p.fireInterval = Math.max(0.079, p.fireInterval * 0.84);
+    else if (id === 'damage-up') this.updateDamage();
     else if (id === 'move-dash') {
       p.moveSpeed = Math.min(340, p.moveSpeed * 1.08);
-      p.dashMaxCooldown = Math.max(0.68, p.dashMaxCooldown * 0.82);
+      p.dashMaxCooldown = Math.max(0.58, p.dashMaxCooldown * 0.82);
     } else if (id === 'item-cd') p.itemCdMult = Math.max(0.51, p.itemCdMult * 0.8);
     else if (id === 'multishot') p.multishot = Math.min(3, p.multishot + 1);
     else if (id === 'pierce') p.pierce = Math.min(2, p.pierce + 1);
     else if (id === 'repair') {
       p.maxHp = Math.min(8, p.maxHp + 1);
-      p.hp = Math.min(p.maxHp, p.hp + 2);
+      p.hp = Math.min(p.maxHp, p.hp + 1);
     } else {
       const item = id.slice('equip-'.length) as ItemId;
       const owned = this.items.find(slot => slot.id === item);
@@ -506,13 +532,13 @@ export class ArenaEngine {
   private offerUpgrades() {
     const p = this.player;
     const pool = (Object.keys(UPGRADES) as UpgradeId[]).filter(id =>
-      this.levelOf(id) < UPGRADES[id].maxLevel && (id !== 'repair' || p.hp < p.maxHp));
+      this.levelOf(id) < UPGRADES[id].maxLevel);
     const picked: UpgradeId[] = [];
     const take = (filter: (id: UpgradeId) => boolean) => {
       const options = pool.filter(id => !picked.includes(id) && filter(id));
       if (options.length) picked.push(options[Math.floor(this.random() * options.length)]);
     };
-    // 第一次升级必给一个新技能，残血时必给修复，其余随机
+    // 第一次升级必给一个新技能，残血过关必给修复，其余随机
     if (this.items.length === 1) take(id => id.startsWith('equip-'));
     if (p.hp <= 2) take(id => id === 'repair');
     while (picked.length < 3 && picked.length < pool.length) take(() => true);
@@ -526,7 +552,7 @@ export class ArenaEngine {
     });
     this.choicesAt = this.time;
     this.phase = 'upgrade';
-    this.callbacks.onUpgrade?.();
+    this.callbacks.onWaveEnd?.();
   }
 
   selectUpgrade(id: string): boolean {
@@ -545,6 +571,23 @@ export class ArenaEngine {
       return;
     }
     this.beginWave(this.wave + 1);
+  }
+
+  /** 重玩旧关后接着打下一关，得分和连击保留。 */
+  nextWave() {
+    if (this.phase !== 'cleared') return;
+    this.phase = 'playing';
+    this.beginWave(this.wave + 1);
+  }
+
+  /** 每关只能领一次强化，重玩已经领过的关卡直接结算。 */
+  private endWave() {
+    if (this.upgrades.length < this.wave) {
+      this.offerUpgrades();
+      return;
+    }
+    this.phase = 'cleared';
+    this.callbacks.onWaveEnd?.();
   }
 
   step(rawDt: number, input: ArenaInput) {
@@ -599,7 +642,7 @@ export class ArenaEngine {
 
     if (this.clearTimer > 0) {
       this.clearTimer -= dt;
-      if (this.clearTimer <= 0) this.offerUpgrades();
+      if (this.clearTimer <= 0) this.endWave();
     } else if (this.waveSpawned >= this.waveQuota && !this.enemies.length && !this.portals.length) {
       this.clearWave();
     }
@@ -611,7 +654,8 @@ export class ArenaEngine {
     this.score += this.wave * 150;
     this.clearTimer = 1.1;
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 1.3);
-    this.callbacks.onWaveClear?.(this.wave);
+    this.stars = starsForHits(this.hits);
+    this.callbacks.onWaveClear?.(this.wave, this.stars);
   }
 
   private updatePlayer(dt: number, input: ArenaInput) {
@@ -669,7 +713,7 @@ export class ArenaEngine {
         e.stateTimer = Math.max(e.stateTimer, 0.9);
       }
       this.shakeAmount = Math.max(this.shakeAmount, 5);
-      this.damageEnemy(e, p.bulletDamage * 3, true);
+      this.damageEnemy(e, p.bulletDamage * 4, true);
       this.callbacks.onDashHit?.();
       if (e.hp <= 0) this.refundDash(0.3);
     }
@@ -692,7 +736,7 @@ export class ArenaEngine {
   }
 
   private shoot(x: number, y: number, angle: number, speed: number, options: Partial<BulletEntity> & { friendly: boolean; tone: Tone }) {
-    if (!options.friendly && this.bullets.length > MAX_ENEMY_BULLETS) return;
+    if (!options.friendly && this.enemyBullets() >= this.bulletCap()) return;
     this.bullets.push({
       id: this.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       radius: options.friendly ? 5 : 6, damage: 1, life: options.friendly ? 1 : 5, pierceLeft: 0, hitIds: new Set(),
@@ -700,11 +744,29 @@ export class ArenaEngine {
     });
   }
 
+  private enemyBullets() {
+    let count = 0;
+    for (const b of this.bullets) if (!b.friendly) count++;
+    return count;
+  }
+
+  /** 场上敌弹上限，随关卡逐步放开；Boss 弹幕按招式设计，不在这里截断。 */
+  private bulletCap() {
+    return this.boss ? 140 : Math.min(140, 24 + this.wave * 6);
+  }
+
+  /** 同时蓄力的敌人上限：危险一个接一个来，不会从四面一起压上。 */
+  private canWindup() {
+    let count = 0;
+    for (const e of this.enemies) if (e.state === 'windup') count++;
+    return count < (this.boss ? Math.min(3, Math.ceil(this.boss.tier / 2)) : Math.min(8, 2 + Math.floor(this.wave / 3)));
+  }
+
   private fire() {
     const p = this.player;
     const over = this.overdriveTimer > 0;
     // 多发时单发降伤，否则散射一项就让火力翻倍，其他升级没有意义
-    const damage = p.bulletDamage * [1, 0.7, 0.56][p.multishot - 1];
+    const damage = p.bulletDamage * [1, 0.75, 0.62][p.multishot - 1];
     for (let i = 0; i < p.multishot; i++) {
       const angle = p.aimAngle + (i - (p.multishot - 1) / 2) * 0.13;
       this.shoot(p.x + Math.cos(angle) * 22, p.y + Math.sin(angle) * 22, angle, 680, {
@@ -774,7 +836,7 @@ export class ArenaEngine {
       const angle = target ? Math.atan2(target.y - b.y, target.x - b.x) : Math.atan2(b.y - p.y, b.x - p.x);
       b.friendly = true;
       b.tone = 'gold';
-      b.damage = p.bulletDamage * 2;
+      b.damage = p.bulletDamage * 2.5;
       b.pierceLeft = 1;
       b.life = 1.6;
       b.vx = Math.cos(angle) * 640;
@@ -790,7 +852,7 @@ export class ArenaEngine {
         e.vy = ((e.y - p.y) / (d || 1)) * force;
         e.stun = 0.35;
       }
-      this.damageEnemy(e, p.bulletDamage * 1.5, true);
+      this.damageEnemy(e, p.bulletDamage * 2.5, true);
     }
     this.score += reflected * 20 * this.combo;
     this.shakeAmount = Math.max(this.shakeAmount, 5);
@@ -820,7 +882,7 @@ export class ArenaEngine {
       this.beams.push({ x: p.x, y: p.y, angle, length, width, life: 0.4, maxLife: 0.4 });
       this.bullets = this.bullets.filter(b => b.friendly || rayDistance(b.x, b.y, p.x, p.y, angle, length) > width * 0.6);
       for (const e of [...this.enemies]) {
-        if (rayDistance(e.x, e.y, p.x, p.y, angle, length) < width * 0.5 + e.radius) this.damageEnemy(e, p.bulletDamage * 4.5, true);
+        if (rayDistance(e.x, e.y, p.x, p.y, angle, length) < width * 0.5 + e.radius) this.damageEnemy(e, p.bulletDamage * 6 * skillPower(count), true);
       }
     }
     this.shakeAmount = Math.max(this.shakeAmount, 6);
@@ -843,7 +905,7 @@ export class ArenaEngine {
       if (t.shootTimer > 0) continue;
       t.shootTimer = 0.34 - t.level * 0.04;
       this.shoot(t.x + Math.cos(t.angle) * 16, t.y + Math.sin(t.angle) * 16, t.angle, 620, {
-        friendly: true, tone: 'heal', radius: 4.5, damage: this.player.bulletDamage * 0.6
+        friendly: true, tone: 'heal', radius: 4.5, damage: this.player.bulletDamage * 0.7 * skillPower(t.level)
       });
     }
   }
@@ -865,22 +927,22 @@ export class ArenaEngine {
     if (!this.enemies.length && !this.portals.length) this.spawnTimer = Math.min(this.spawnTimer, 0.25);
     if (this.spawnTimer > 0) return;
     const bossWave = isBossWave(this.wave);
-    const cap = bossWave ? 4 + Math.floor(this.wave / 5) : Math.min(26, 6 + this.wave * 2);
+    const cap = bossWave ? 4 + Math.floor(this.wave / 5) : Math.min(42, 6 + this.wave * 2);
     const alive = this.enemies.length + this.portals.length;
     if (alive >= cap) {
       this.spawnTimer = 0.4;
       return;
     }
-    const group = Math.min(1 + Number(this.wave >= 3) + Number(this.wave >= 8), this.waveQuota - this.waveSpawned, cap - alive);
+    const group = Math.min(1 + Number(this.wave >= 2) + Number(this.wave >= 6) + Number(this.wave >= 11) + Number(this.wave >= 17), this.waveQuota - this.waveSpawned, cap - alive);
     const heading = this.random() * Math.PI * 2;
     for (let i = 0; i < group; i++) this.openPortal(this.rollKind(), heading + i * 0.45);
     this.waveSpawned += group;
-    this.spawnTimer = (bossWave ? 3.4 : Math.max(0.36, 1.1 - this.wave * 0.085)) * group * (0.8 + this.random() * 0.4);
+    this.spawnTimer = (bossWave ? 3.2 : Math.max(0.1, 0.95 - this.wave * 0.07)) * group * (0.8 + this.random() * 0.4);
   }
 
   private rollKind(): EnemyKind {
     const r = this.random(), w = this.wave;
-    // 每隔一两波只引入一种新敌人，玩家有时间认识它
+    // 每隔一两关只引入一种新敌人，玩家有时间认识它
     if (w >= 6 && r < 0.14) return 'splitter';
     if (w >= 4 && r < 0.3) return 'spinner';
     if (w >= 3 && r < 0.5) return 'charger';
@@ -903,8 +965,7 @@ export class ArenaEngine {
 
   private spawnEnemy(kind: EnemyKind, x: number, y: number, vx = 0, vy = 0) {
     const stats = ENEMY_STATS[kind as Exclude<EnemyKind, 'boss'>];
-    const n = this.wave - 1;
-    const hp = stats.hp * (1 + n * 0.2 + n * n * 0.03);
+    const hp = stats.hp * toughness(this.wave);
     this.enemies.push({
       id: this.nextId++, kind, x, y, vx, vy, radius: stats.radius, hp, maxHp: hp,
       angle: Math.atan2(this.player.y - y, this.player.x - x), hitFlash: 0, state: 'move',
@@ -914,15 +975,16 @@ export class ArenaEngine {
   }
 
   private spawnBoss(portal: SpawnPortal) {
-    const type = (this.wave / BOSS_EVERY - 1) % BOSSES.length;
-    const hp = 2600 * Math.pow(this.wave / BOSS_EVERY, 1.25);
+    const tier = this.wave / BOSS_EVERY, type = (tier - 1) % BOSSES.length;
+    // 技能和射速也在成长，Boss 要比小怪多涨一截，才撑得住几轮招式
+    const hp = 3800 * toughness(this.wave) * (1 + (tier - 1) * 0.4);
     const body: EnemyEntity = {
       id: this.nextId++, kind: 'boss', x: portal.x, y: portal.y, vx: 0, vy: 0, radius: BOSSES[type].radius, hp, maxHp: hp,
       angle: 0, hitFlash: 0, state: 'move', stateTimer: 0, attackAngle: 0, shootTimer: 0, stun: 0
     };
     this.enemies.push(body);
     this.boss = {
-      body, type, name: BOSSES[type].name, phase: 'rest', pattern: BOSSES[type].patterns[0],
+      body, type, tier, name: BOSSES[type].name, phase: 'rest', pattern: BOSSES[type].patterns[0],
       timer: 1.2, duration: 1.2, angle: 0, shotTimer: 0, shots: 0, step: 0, enraged: false
     };
     this.wavefront(portal.x, portal.y, 260, 0.6, 'boss');
@@ -994,7 +1056,7 @@ export class ArenaEngine {
     const toPlayer = Math.atan2(dy, dx);
     if (e.kind === 'chaser' || e.kind === 'splitter' || e.kind === 'mini') {
       const base = e.kind === 'chaser' ? 135 : e.kind === 'mini' ? 165 : 92;
-      const speed = base + Math.min(85, this.wave * 7);
+      const speed = base + Math.min(85, this.wave * 5);
       // 追踪者各自偏一点角度包抄，不会叠成一条直线
       const bend = d > 90 ? Math.sin(this.time * 1.4 + e.id * 2.1) * 0.5 : 0;
       e.angle = toPlayer;
@@ -1006,11 +1068,16 @@ export class ArenaEngine {
       this.steer(e, (dx / d) * 62, (dy / d) * 62, edt * 3);
       e.shootTimer -= edt;
       if (e.shootTimer > 0) return;
-      e.shootTimer = Math.max(1.6, 2.5 - this.wave * 0.06);
-      const count = this.wave >= 9 ? 8 : 6;
+      const count = this.wave >= 14 ? 8 : this.wave >= 8 ? 6 : 5;
+      // 弹幕已经够密就晚点再放，整圈一起出，不会缺一块
+      if (this.enemyBullets() + count > this.bulletCap()) {
+        e.shootTimer = 0.4;
+        return;
+      }
+      e.shootTimer = Math.max(1.6, 3 - this.wave * 0.08);
       for (let k = 0; k < count; k++) {
         const a = e.angle + (k * Math.PI * 2) / count;
-        this.shoot(e.x + Math.cos(a) * 24, e.y + Math.sin(a) * 24, a, 190, { friendly: false, tone: 'danger' });
+        this.shoot(e.x + Math.cos(a) * 24, e.y + Math.sin(a) * 24, a, Math.min(200, 160 + this.wave * 3), { friendly: false, tone: 'danger' });
       }
       return;
     }
@@ -1030,14 +1097,15 @@ export class ArenaEngine {
       e.angle = e.attackAngle;
       if (e.stateTimer > 0) return;
       if (e.kind === 'sniper') {
-        this.shoot(e.x + Math.cos(e.angle) * 22, e.y + Math.sin(e.angle) * 22, e.angle, 540, { friendly: false, tone: 'danger', life: 2.2 });
+        this.shoot(e.x + Math.cos(e.angle) * 22, e.y + Math.sin(e.angle) * 22, e.angle, Math.min(560, 430 + this.wave * 8), { friendly: false, tone: 'danger', life: 2.2 });
         e.state = 'move';
-        e.stateTimer = 1.9 + this.random() * 0.7;
+        e.stateTimer = Math.max(1.6, 2.5 - this.wave * 0.05) + this.random() * 0.7;
       } else {
         e.state = 'attack';
         e.stateTimer = 0.56;
-        e.vx = Math.cos(e.angle) * 540;
-        e.vy = Math.sin(e.angle) * 540;
+        const speed = Math.min(560, 450 + this.wave * 7);
+        e.vx = Math.cos(e.angle) * speed;
+        e.vy = Math.sin(e.angle) * speed;
       }
       return;
     }
@@ -1048,7 +1116,7 @@ export class ArenaEngine {
     } else {
       this.steer(e, (dx / d) * 112, (dy / d) * 112, edt * 5);
     }
-    if (e.stateTimer <= 0 && d < (e.kind === 'sniper' ? 460 : 300)) {
+    if (e.stateTimer <= 0 && d < (e.kind === 'sniper' ? 460 : 300) && this.canWindup()) {
       e.state = 'windup';
       e.stateTimer = e.kind === 'sniper' ? 0.95 : 0.7;
       e.attackAngle = toPlayer;
@@ -1077,21 +1145,23 @@ export class ArenaEngine {
       const patterns = BOSSES[boss.type].patterns;
       boss.pattern = patterns[boss.step++ % patterns.length];
       boss.phase = 'windup';
-      boss.duration = boss.timer = { fan: 0.8, ring: 0.95, slam: 0.5, spiral: 0.95, charge: 0.9, summon: 0.6 }[boss.pattern];
+      boss.duration = boss.timer = { fan: 0.8, ring: 0.95, slam: 0.5, spiral: 0.95, charge: boss.tier > 2 ? 0.9 : 1.1, summon: 0.6 }[boss.pattern];
       boss.angle = boss.pattern === 'ring' || boss.pattern === 'spiral' ? this.random() * Math.PI * 2 : toPlayer;
       return;
     }
     if (boss.phase === 'windup') {
       this.steer(b, 0, 0, dt * 6);
-      if ((boss.pattern === 'fan' || boss.pattern === 'charge') && boss.timer > 0.28) boss.angle = toPlayer;
+      // 前两个 Boss 更早锁定方向，看清预警线再横移也来得及
+      if ((boss.pattern === 'fan' || boss.pattern === 'charge') && boss.timer > (boss.tier > 2 ? 0.28 : 0.5)) boss.angle = toPlayer;
       if (boss.timer > 0) return;
       boss.phase = 'act';
       boss.shotTimer = 0;
       boss.shots = 0;
       boss.duration = boss.timer = { fan: 1.1, ring: 0.6, slam: 1.7, spiral: 2.3, charge: 0.72, summon: 0.1 }[boss.pattern];
       if (boss.pattern === 'charge') {
-        b.vx = Math.cos(boss.angle) * 600;
-        b.vy = Math.sin(boss.angle) * 600;
+        const speed = Math.min(600, 480 + boss.tier * 30);
+        b.vx = Math.cos(boss.angle) * speed;
+        b.vy = Math.sin(boss.angle) * speed;
         this.shakeAmount = Math.max(this.shakeAmount, 5);
       }
       return;
@@ -1103,17 +1173,17 @@ export class ArenaEngine {
     if (boss.shotTimer <= 0) {
       if (boss.pattern === 'fan' && boss.shots < (boss.enraged ? 3 : 2)) {
         // 隔发错开半格，站定不动躲不掉全部，但缝隙始终够一个身位
-        for (const a of FAN_ANGLES) fire(boss.angle + a + (boss.shots % 2 ? 0.13 : 0), 270);
+        for (const a of fanAngles(boss)) fire(boss.angle + a + (boss.shots % 2 ? 0.13 : 0), 270);
         boss.shotTimer = 0.38;
       } else if (boss.pattern === 'ring' && boss.shots < (boss.enraged ? 2 : 1)) {
-        const count = RING_COUNT(boss);
+        const count = ringCount(boss);
         for (let k = 0; k < count; k++) fire(boss.angle + ((k + boss.shots * 0.5) * Math.PI * 2) / count, 175);
         boss.shotTimer = 0.45;
       } else if (boss.pattern === 'spiral') {
         const arms = boss.enraged ? 3 : 2;
         for (let k = 0; k < arms; k++) fire(boss.angle + boss.shots * 0.27 + (k * Math.PI * 2) / arms, 165);
-        boss.shotTimer = 0.12;
-      } else if (boss.pattern === 'slam' && boss.shots < (boss.enraged ? 5 : 4)) {
+        boss.shotTimer = boss.tier > 2 ? 0.12 : 0.15;
+      } else if (boss.pattern === 'slam' && boss.shots < (boss.enraged ? 4 : 3) + Number(boss.tier > 2)) {
         const lead = boss.shots % 2 ? 0.45 : 0;
         this.zones.push({
           x: clamp(p.x + p.vx * lead, 40, ARENA_SIZE - 40), y: clamp(p.y + p.vy * lead, 40, ARENA_SIZE - 40),
@@ -1129,11 +1199,12 @@ export class ArenaEngine {
     if (boss.pattern !== 'charge') this.steer(b, 0, 0, dt * 4);
     if (boss.timer > 0) return;
     if (boss.pattern === 'charge') {
-      for (let k = 0; k < 10; k++) fire((k * Math.PI * 2) / 10 + b.angle, 175);
+      const count = boss.tier > 2 ? 10 : 8;
+      for (let k = 0; k < count; k++) fire((k * Math.PI * 2) / count + b.angle, 175);
       this.shakeAmount = Math.max(this.shakeAmount, 6);
     }
     boss.phase = 'rest';
-    boss.duration = boss.timer = boss.enraged ? 0.75 : 1.25;
+    boss.duration = boss.timer = (boss.enraged ? 0.55 : 1) + Math.max(0, 0.75 - boss.tier * 0.15);
   }
 
   private updateZones(dt: number) {
@@ -1203,7 +1274,7 @@ export class ArenaEngine {
     const index = this.enemies.indexOf(e);
     if (index >= 0) this.enemies.splice(index, 1);
     this.kills++;
-    // 分裂出的小体不在配额内，不计入波次进度
+    // 分裂出的小体不在配额内，不计入关卡进度
     if (e.kind !== 'mini') this.waveKills++;
     this.streak++;
     this.maxStreak = Math.max(this.maxStreak, this.streak);
@@ -1223,7 +1294,8 @@ export class ArenaEngine {
     this.wavefront(e.x, e.y, e.radius * 3, 0.26, tone);
     this.say(e.x, e.y - 12, `+${gained}`, this.combo >= 8 ? 'gold' : 'white', 12 + this.combo * 0.5);
     this.dropShards(e.x, e.y, stats.shards);
-    if (this.player.hp < this.player.maxHp && this.random() < 0.07) {
+    // 按本关人数折算，敌人再多也平均只掉一两颗，站着不动耗不过去
+    if (this.player.hp < this.player.maxHp && this.random() < Math.min(0.07, 1.5 / this.waveQuota)) {
       this.pickups.push({ kind: 'heal', x: e.x, y: e.y, vx: 0, vy: 0, life: 12, phase: 0 });
     }
     if (e.kind === 'splitter') {
@@ -1266,6 +1338,7 @@ export class ArenaEngine {
     const p = this.player;
     if (p.invulnTimer > 0 || p.dashTimer > 0 || this.clearTimer > 0 || this.phase !== 'playing') return;
     p.hp--;
+    this.hits++;
     p.invulnTimer = 1.2;
     this.combo = 1;
     this.streak = 0;
@@ -1337,7 +1410,7 @@ export class ArenaEngine {
   private chargeOverdrive() {
     if (this.overdriveTimer > 0) return;
     this.overdriveCharge++;
-    // 收尾阶段攒满先留着，等下一波开打再触发，免得白白浪费
+    // 收尾阶段攒满先留着，等下一关开打再触发，免得白白浪费
     if (this.overdriveCharge < OVERDRIVE_COST || this.clearTimer > 0) return;
     this.overdriveCharge = 0;
     this.overdriveTimer = OVERDRIVE_TIME;
@@ -1425,8 +1498,9 @@ export class ArenaEngine {
       phase: this.phase,
       score: this.score,
       wave: this.wave,
-      startWave: this.startWave,
-      progress: this.clearTimer > 0 || this.phase === 'upgrade' ? 1 : clamp(this.waveKills / this.waveQuota, 0, 1),
+      hits: this.hits,
+      stars: this.stars,
+      progress: this.stars ? 1 : isBossWave(this.wave) ? (boss ? clamp(1 - boss.body.hp / boss.body.maxHp, 0, 1) : 0) : clamp(this.waveKills / this.waveQuota, 0, 1),
       kills: this.kills,
       streak: this.streak,
       combo: this.combo,

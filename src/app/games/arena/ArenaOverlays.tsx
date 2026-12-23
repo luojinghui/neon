@@ -1,22 +1,22 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Tag } from '@/components/ui/display';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { GameScorePayload } from '../types';
-import { gradeRun, type ArenaSnapshot, type UpgradeId } from './engine';
+import { STAR_HITS, isBossWave, type ArenaSnapshot, type UpgradeId } from './engine';
 import { Glyph } from './glyphs';
+import { LevelPicker, Stars } from './LevelPicker';
 import styles from './arena.module.css';
 
 export interface ArenaRecord {
   best: number;
+  /** 已解锁的最高关卡。 */
   bestWave: number;
   upgrades: string[];
+  /** 每关最好成绩，1–3 星。 */
+  stars: Record<string, number>;
   games: number;
 }
-
-/** checkpoint 接着存档打，fresh 从第 1 波重新成长。 */
-export type RunMode = 'checkpoint' | 'fresh';
 
 function upgradeTone(id: UpgradeId) {
   if (id.startsWith('equip-')) return 'skill';
@@ -24,17 +24,21 @@ function upgradeTone(id: UpgradeId) {
   return id === 'move-dash' || id === 'item-cd' ? 'motion' : 'attack';
 }
 
-export function StartOverlay({ record, onStart }: { record: ArenaRecord; onStart: (mode: RunMode) => void }) {
-  const saved = record.bestWave > 1;
+export function StartOverlay({ record, level, onSelect, onStart }: {
+  record: ArenaRecord;
+  level: number;
+  onSelect: (level: number) => void;
+  onStart: () => void;
+}) {
+  const latest = level === record.bestWave;
   return <div className={styles.overlay} data-kind="start">
     <div className={styles.start}>
       <h2 className={styles.logo}><span>霓虹</span><span>特工</span></h2>
-      {record.best > 0 ? <p className={styles.best}>最高 <strong>{record.best.toLocaleString()}</strong></p> : null}
+      <LevelPicker level={level} unlocked={record.bestWave} stars={record.stars} onSelect={onSelect} />
       <div className={styles.startActions}>
-        <Button variant="primary" size="lg" data-pill onClick={() => onStart('checkpoint')}>
-          {saved ? `继续第 ${record.bestWave} 波` : '开始行动'}
+        <Button variant="primary" size="lg" data-pill onClick={onStart}>
+          {!latest ? `重玩第 ${level} 关` : level > 1 ? `继续第 ${level} 关` : '开始行动'}
         </Button>
-        {saved ? <Button variant="outline" size="lg" data-pill onClick={() => onStart('fresh')}>从第 1 波开始</Button> : null}
       </div>
       <ul className={styles.howto} aria-label="操作">
         <li><kbd><span className={styles.mouseOnly}>WASD</span><span className={styles.touchOnly}>拖动</span></kbd>移动</li>
@@ -45,14 +49,20 @@ export function StartOverlay({ record, onStart }: { record: ArenaRecord; onStart
   </div>;
 }
 
-export function PauseOverlay({ snap, onResume, onRestart }: { snap: ArenaSnapshot; onResume: () => void; onRestart: () => void }) {
+export function PauseOverlay({ snap, onResume, onRetry, onLevels }: {
+  snap: ArenaSnapshot;
+  onResume: () => void;
+  onRetry: () => void;
+  onLevels: () => void;
+}) {
   return <div className={styles.overlay}>
     <div className={styles.panel}>
       <h2 className={styles.title}>已暂停</h2>
-      <p className={styles.sub}>第 {snap.wave} 波 · {snap.score.toLocaleString()} 分</p>
+      <p className={styles.sub}>第 {snap.wave} 关 · {snap.score.toLocaleString()} 分</p>
       <div className={styles.actions}>
         <Button variant="primary" size="lg" onClick={onResume}>继续行动</Button>
-        <Button variant="outline" size="lg" onClick={onRestart}>重新开始</Button>
+        <Button variant="outline" size="lg" onClick={onRetry}>重打本关</Button>
+        <Button variant="ghost" size="lg" onClick={onLevels}>选关</Button>
       </div>
     </div>
   </div>;
@@ -61,7 +71,10 @@ export function PauseOverlay({ snap, onResume, onRestart }: { snap: ArenaSnapsho
 export function UpgradeOverlay({ snap, onSelect }: { snap: ArenaSnapshot; onSelect: (id: UpgradeId) => void }) {
   return <div className={styles.overlay} data-kind="upgrade">
     <div className={styles.upgrade}>
-      <h2 className={styles.title}>选一项强化</h2>
+      <div className={styles.upgradeHead}>
+        {snap.stars ? <Stars value={snap.stars} size={22} /> : null}
+        <h2 className={styles.title}>{snap.stars ? `第 ${snap.wave} 关通过，选一项强化` : '选一项强化'}</h2>
+      </div>
       <ul className={styles.cards}>
         {snap.choices.map((option, index) => <li key={option.id} className={styles.cardSlot} data-tone={upgradeTone(option.id)}>
           <Button variant="ghost" data-ui-surface className={styles.cardButton} aria-keyshortcuts={String(index + 1)} onClick={() => onSelect(option.id)}>
@@ -81,34 +94,57 @@ export function UpgradeOverlay({ snap, onSelect }: { snap: ArenaSnapshot; onSele
   </div>;
 }
 
-export function ResultOverlay({ snap, record, newBest, mode, onRetry, onBack, onShareScore }: {
+/** 重玩旧关后的结算；首次通关直接进选卡，不多一步。 */
+export function ClearOverlay({ snap, onNext, onRetry, onLevels }: {
+  snap: ArenaSnapshot;
+  onNext: () => void;
+  onRetry: () => void;
+  onLevels: () => void;
+}) {
+  return <div className={styles.overlay}>
+    <div className={styles.panel}>
+      <Stars value={snap.stars} size={44} className={styles.bigStars} />
+      <h2 className={styles.title}>第 {snap.wave} 关通过</h2>
+      <p className={styles.sub}>
+        {snap.hits ? `受伤 ${snap.hits} 次` : '毫发无伤'}{snap.stars < 3 ? `，三星最多 ${STAR_HITS[0]} 次` : ''}
+      </p>
+      <div className={styles.actions}>
+        <Button variant="primary" size="lg" onClick={onNext}>下一关</Button>
+        <Button variant="outline" size="lg" onClick={onRetry}>重玩</Button>
+        <Button variant="ghost" size="lg" onClick={onLevels}>选关</Button>
+      </div>
+    </div>
+  </div>;
+}
+
+export function ResultOverlay({ snap, record, newBest, onRetry, onLevels, onShareScore }: {
   snap: ArenaSnapshot;
   record: ArenaRecord;
   newBest: boolean;
-  mode: RunMode;
   onRetry: () => void;
-  onBack: () => void;
+  onLevels: () => void;
   onShareScore?: (payload: GameScorePayload) => void;
 }) {
-  const grade = gradeRun(snap.startWave, snap.wave, snap.maxStreak);
+  // 向下取整且不到 100%，差一点就是差一点
+  const progress = Math.min(99, Math.floor(snap.progress * 100));
   return <div className={styles.overlay}>
     <div className={styles.panel}>
-      <div className={styles.grade} data-grade={grade} role="img" aria-label={`评级 ${grade}`}>{grade}</div>
-      <div className={styles.scoreRow}>
-        <span className={styles.finalScore}>{snap.score.toLocaleString()}</span>
-        {newBest ? <Tag color="warning">新纪录</Tag> : <span className={styles.sub}>最高 {record.best.toLocaleString()}</span>}
+      <h2 className={styles.title}>第 {snap.wave} 关</h2>
+      <div className={styles.reached}>
+        <strong>{progress}%</strong>
+        <span className={styles.bar} aria-hidden="true"><i style={{ transform: `scaleX(${progress / 100})` }} /></span>
+        <span className={styles.sub}>{isBossWave(snap.wave) ? 'Boss 血量已削减' : '本关进度'}</span>
       </div>
       <dl className={styles.stats}>
-        <div><dt>波次</dt><dd>{snap.wave}</dd></div>
+        <div><dt>{newBest ? '新纪录' : '得分'}</dt><dd data-best={newBest || undefined}>{snap.score.toLocaleString()}</dd></div>
         <div><dt>击杀</dt><dd>{snap.kills}</dd></div>
         <div><dt>最长连击</dt><dd>{snap.maxStreak}</dd></div>
       </dl>
+      {newBest ? null : <p className={styles.sub}>最高 {record.best.toLocaleString()}</p>}
       <div className={styles.actions}>
-        <Button variant="primary" size="lg" onClick={onRetry}>
-          {mode === 'checkpoint' && record.bestWave > 1 ? `再战第 ${record.bestWave} 波` : '再来一局'}
-        </Button>
+        <Button variant="primary" size="lg" onClick={onRetry}>再战一次</Button>
+        <Button variant="outline" size="lg" onClick={onLevels}>选关</Button>
         <ShareResultButton size="lg" payload={{ kind: 'score', game: 'arena', score: snap.score }} onShareScore={onShareScore} />
-        {record.bestWave > 1 ? <Button variant="ghost" size="lg" onClick={onBack}>返回</Button> : null}
       </div>
     </div>
   </div>;

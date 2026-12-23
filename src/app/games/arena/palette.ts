@@ -40,3 +40,17 @@ export const SCENE = {
   hull: '#0d0b22',
   hullLight: '#2c2a63'
 } as const;
+
+type SceneTheme = Partial<Record<'floorLight' | 'centerLight' | 'edgeA' | 'edgeB' | 'grid' | 'railA' | 'railB' | 'cliff', string>>;
+
+/** 每章只换地板和护栏的灯光，避开敌弹的红色，敌我辨识不受影响。 */
+const THEMES: SceneTheme[] = [
+  {},
+  { floorLight: '#2f9f9a', centerLight: '#0f4a52', edgeA: '#15665a', edgeB: '#2b3f8f', grid: '#2b8f9c', railA: '#4dffc4', railB: '#6f8cff', cliff: '#0f2f45' },
+  { floorLight: '#b07a34', centerLight: '#4d3318', edgeA: '#6b4a17', edgeB: '#4a2a6b', grid: '#8a6a3c', railA: '#ffc24d', railB: '#a06bff', cliff: '#33241c' },
+  { floorLight: '#3f74e0', centerLight: '#173a80', edgeA: '#1a4a86', edgeB: '#17646f', grid: '#3a66cc', railA: '#5aa8ff', railB: '#4df3ff', cliff: '#142a55' },
+  { floorLight: '#5fae3f', centerLight: '#23501f', edgeA: '#3b6b1a', edgeB: '#155f55', grid: '#4f9440', railA: '#b4ff4a', railB: '#3dffb0', cliff: '#1b3a20' },
+  { floorLight: '#c25ad6', centerLight: '#5a2277', edgeA: '#6b2b78', edgeB: '#70591c', grid: '#a04cc4', railA: '#f08bff', railB: '#ffd84d', cliff: '#3a1a52' }
+];
+
+export const sceneFor = (chapter: number) => ({ ...SCENE, ...THEMES[chapter % THEMES.length] });

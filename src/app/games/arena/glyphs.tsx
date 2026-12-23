@@ -1,6 +1,6 @@
 import type { ItemId, UpgradeId } from './engine';
 
-export type GlyphName = ItemId | UpgradeId | 'dash' | 'overdrive';
+export type GlyphName = ItemId | UpgradeId | 'dash' | 'overdrive' | 'boss';
 
 const DASH = 'M12.5 5l7 7-7 7M4.5 5l7 7-7 7';
 const BOLT = 'M13 2 5 13.5h6L10 22l9-12.5h-6.5z';
@@ -12,6 +12,7 @@ const TURRET = 'M5 20.5h14M8 20.5l1.2-6h5.6l1.2 6M8 9.5h8v5H8zM12 9.5v-6';
 const PATHS: Record<GlyphName, string> = {
   dash: DASH,
   overdrive: BOLT,
+  boss: 'M4 5l4 3.5h8L20 5l-1 9-4 5.5H9L5 14zM8.5 12.5l2 1.5M15.5 12.5l-2 1.5',
   pulse: 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M6 6a8.5 8.5 0 0 0 0 12M18 6a8.5 8.5 0 0 1 0 12',
   slow: SLOW,
   beam: BEAM,
