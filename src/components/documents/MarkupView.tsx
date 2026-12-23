@@ -11,6 +11,7 @@ const shell = `<!doctype html><html lang="zh-CN"><head>
 <style>
 * { box-sizing:border-box }
 html { overflow-wrap:anywhere; font: var(--font-size-body-lg)/1.9 var(--font-sans); color:hsl(var(--foreground)); }
+:where(body) { background:hsl(var(--surface)) }
 body { padding:24px 0; margin:0 auto }
 h1,h2,h3 { line-height:1.45; margin: 1.25em 0 .5em; font-weight:600 }
 h1:first-child { margin-top:0 } h1 { font-size:var(--font-size-display) } h2 {font-size:var(--font-size-heading)}
@@ -67,6 +68,7 @@ export function MarkupView({ source, editing, onText, onComposition, markdown, o
       'radius-md',
       'foreground',
       'foreground-secondary',
+      'surface',
       'surface-inset',
       'surface-hover',
       'primary'

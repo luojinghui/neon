@@ -21,7 +21,9 @@ const dev = process.env.NODE_ENV !== 'production';
 const nextApp = next({ dev });
 const handle = nextApp.getRequestHandler();
 const app = express();
-const server = http.createServer(app);
+// A 500 MiB upload on a 10 Mbps uplink exceeds Node's five-minute default.
+// Keep the header deadline and bound the total time for receiving the body.
+const server = http.createServer({ requestTimeout: 30 * 60 * 1000 }, app);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
