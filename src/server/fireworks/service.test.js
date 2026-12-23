@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, readdir, rm, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
@@ -347,4 +347,53 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   assert.equal((await remove(key)).status, 204, 'retrying a completed deletion succeeds');
   await closed;
   assert.equal((await fetch(root + id)).status, 404);
+});
+
+test('the admin list shows what was shared, without keys or particles, and drops expired or damaged links', async (t) => {
+  const { store, directory, advance } = await fixture(t);
+  t.mock.method(console, 'error', () => {});
+  assert.deepEqual(await store.list(), []);
+  const old = await store.create({ kind: 'show', show });
+  advance(1000);
+  const recent = await store.create({ kind: 'room', show: story, card });
+  await writeFile(path.join(directory, 'f'.repeat(32) + '.json'), '{');
+
+  const items = await store.list();
+  assert.deepEqual(items.map((item) => item.id), [recent.id, old.id]);
+  assert.deepEqual(items[0].messages, ['生日快乐 🎂', '愿你自由如风']);
+  assert.equal(items[0].portraits, 2);
+  assert.equal(items[0].created, recent.expires - lifetime);
+  assert.deepEqual(items[0].card, card);
+  assert.deepEqual([items[1].messages, items[1].portraits, items[1].duration], [['生日快乐'], 1, 60]);
+  assert.doesNotMatch(JSON.stringify(items), /hash|p1:/);
+
+  advance(lifetime - 1000);
+  assert.deepEqual((await store.list()).map((item) => item.id), [recent.id]);
+  assert.equal(await store.discard(recent.id), true);
+  assert.equal(await store.discard(recent.id), false);
+  assert.equal(await store.discard('../secret'), false);
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith(recent.id)), []);
+});
+
+test('removing a link as an admin ends the room for everyone watching', async (t) => {
+  const { store } = await fixture(t);
+  const app = express();
+  const server = http.createServer(app);
+  const sockets = new Server(server, { path: '/im' });
+  const stop = mountFireworks(app, sockets, store);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { id, key } = await store.create({ kind: 'room', show });
+  const client = io(`http://localhost:${server.address().port}/fireworks`, { path: '/im', auth: { id, key } });
+  t.after(async () => {
+    client.disconnect();
+    stop();
+    await sockets.close();
+  });
+  await once(client, 'state');
+  assert.equal((await app.locals.fireworks.list())[0].online, 1);
+  const ended = once(client, 'ended');
+  assert.equal(await app.locals.fireworks.remove(id), true);
+  assert.deepEqual(await ended, ['邀请已被管理员移除']);
+  assert.equal(await app.locals.fireworks.remove(id), false);
 });

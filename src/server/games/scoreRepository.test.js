@@ -176,3 +176,50 @@ test('resumed games restore difficulty and equipment with no free points', () =>
   assert.equal(orbit.tier, 3);
   assert.equal(orbit.score, 0);
 });
+
+test('a removed score stays off the board when saves replay it, and later results still rank', async t => {
+  const dataFile = path.join(makeTempDir(t), 'scores.json');
+  let repo = new GameScoreRepository({ dataFile });
+  const cheat = { stick: { best: 9999999, coins: 3 } };
+  repo.syncProgress(alice, cheat);
+  repo.submitScore(bob, 'stick', { score: 20 });
+
+  await repo.removeScore('stick', alice.publicKey);
+  await assert.rejects(repo.removeScore('stick', alice.publicKey), { code: 'SCORE_NOT_FOUND', status: 404 });
+  await assert.rejects(repo.removeScore('pool', alice.publicKey), { code: 'SCORE_NOT_FOUND' });
+
+  repo = new GameScoreRepository({ dataFile });
+  assert.equal(repo.syncProgress(alice, cheat).ranks.stick, undefined);
+  assert.throws(() => repo.submitScore(alice, 'stick', { score: 9999999 }), { code: 'SCORE_REMOVED' });
+  assert.deepEqual(repo.getLeaderboard('stick').entries.map(e => e.userId), ['Bob02']);
+
+  // An honest result ranks again, and removing that one as well does not bring the first back.
+  assert.equal(repo.submitScore(alice, 'stick', { score: 30 }).rank, 1);
+  assert.equal(repo.syncProgress(alice, cheat).ranks.stick, 1);
+  assert.equal(repo.getLeaderboard('stick').entries[0].score, 30);
+  await repo.removeScore('stick', alice.publicKey);
+  repo.syncProgress(alice, cheat);
+  assert.equal(repo.getLeaderboard('stick').totalPlayers, 1);
+  await repo.writeQueue;
+});
+
+test('the admin list covers ranked players, removed scores and unranked saves', async t => {
+  const repo = new GameScoreRepository({ dataFile: path.join(makeTempDir(t), 'scores.json') });
+  repo.syncProgress(alice, { meow: { best: { 1: 30, 3: 50 } }, arena: { best: 40, games: 2, bestWave: 3, stars: { 1: 3, 2: 1 } }, pool: { aiWins: 2 } });
+  repo.submitScore(bob, 'meow', { level: 5, seconds: 60 });
+  await repo.removeScore('arena', alice.publicKey);
+
+  const { games, totalPlayers } = repo.listAdmin();
+  const of = id => games.find(game => game.id === id).items;
+  assert.equal(totalPlayers, 2);
+  assert.deepEqual(of('meow').map(i => [i.userId, i.rank, i.level, i.progress]), [
+    ['Bob02', 1, 5, null],
+    ['Alice01', 2, 3, { unlocked: 4, cleared: 2 }]
+  ]);
+  assert.deepEqual(of('arena').map(i => [i.key, i.rank, i.removed, i.progress]), [
+    ['alice-pub', null, true, { best: 40, games: 2, bestWave: 3, stars: 4 }]
+  ]);
+  assert.deepEqual(of('pool').map(i => [i.rank, i.removed, i.progress.aiWins]), [[null, false, 2]]);
+  assert.deepEqual(of('blocks'), []);
+  await repo.writeQueue;
+});

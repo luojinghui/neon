@@ -54,6 +54,24 @@ function compareScore(gameId, a, b) {
   return a.score - b.score;
 }
 
+// Per-game facts for the admin console. The full save (every meow level, arena build) stays out of the list.
+function summarizeProgress(gameId, progress) {
+  const data = progress?.[gameId];
+  if (!data) return null;
+  if (gameId === 'meow') return { unlocked: data.unlocked, cleared: Object.keys(data.best).length };
+  if (gameId === 'arena') {
+    const stars = Object.values(data.stars).reduce((sum, value) => sum + value, 0);
+    return { best: data.best, games: data.games, bestWave: data.bestWave, stars };
+  }
+  return { ...data };
+}
+
+function hasPlayed(gameId, progress) {
+  if (gameId === 'meow') return Object.keys(progress.meow.best).length > 0;
+  if (gameId === 'pool') return Object.values(progress.pool).some(Boolean);
+  return progress[gameId].best > 0;
+}
+
 function compareEntriesForLeaderboard(gameId, a, b) {
   const diff = compareScore(gameId, b, a);
   if (diff !== 0) return diff;
@@ -67,6 +85,8 @@ class GameScoreRepository {
     /** @type {Map<string, Map<string, any>>} */
     this.scores = new Map();
     this.progress = new Map();
+    /** Results an admin took off the board, by game and player. @type {Map<string, Map<string, any[]>>} */
+    this.removed = new Map();
     this.loaded = false;
     this.writeQueue = Promise.resolve();
     this.loadSync();
@@ -75,12 +95,21 @@ class GameScoreRepository {
   loadSync() {
     this.scores.clear();
     this.progress.clear();
-    for (const id of RANKED_GAMES) this.scores.set(id, new Map());
+    this.removed.clear();
+    for (const id of RANKED_GAMES) {
+      this.scores.set(id, new Map());
+      this.removed.set(id, new Map());
+    }
     try {
       if (fs.existsSync(this.dataFile)) {
         const raw = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
         for (const [key, data] of Object.entries(raw?.progress || {})) {
           this.progress.set(key, mergeProgress(data));
+        }
+        for (const id of RANKED_GAMES) {
+          for (const [key, list] of Object.entries(raw?.removed?.[id] || {})) {
+            if (Array.isArray(list)) this.removed.get(id).set(key, list);
+          }
         }
         const games = raw?.games && typeof raw.games === 'object' ? raw.games : {};
         for (const id of RANKED_GAMES) {
@@ -101,10 +130,12 @@ class GameScoreRepository {
 
   persist() {
     const games = {};
+    const removed = {};
     for (const id of RANKED_GAMES) {
       games[id] = [...(this.scores.get(id)?.values() || [])];
+      removed[id] = Object.fromEntries(this.removed.get(id));
     }
-    const payload = JSON.stringify({ version: SCORE_DATA_VERSION, games, progress: Object.fromEntries(this.progress) }, null, 2);
+    const payload = JSON.stringify({ version: SCORE_DATA_VERSION, games, removed, progress: Object.fromEntries(this.progress) }, null, 2);
     this.writeQueue = this.writeQueue
       .then(() => runFileExclusive(this.dataFile, () => writeFileAtomic(this.dataFile, payload)))
       .then(() => { this.saveFailed = false; })
@@ -137,7 +168,7 @@ class GameScoreRepository {
       const score = game === 'meow'
         ? level && { level, seconds: progress.meow.best[level] }
         : progress[game].best && { score: progress[game].best };
-      if (score && (!entry || compareScore(game, score, entry) > 0)) {
+      if (score && !this.isRemoved(game, key, score) && (!entry || compareScore(game, score, entry) > 0)) {
         this.storeScore(user, game, score);
         changed = true;
       }
@@ -178,6 +209,10 @@ class GameScoreRepository {
       throw new GameScoreError('用户身份无效', 'USER_INVALID', 401);
     }
     const normalized = normalizeScoreEntry(gameId, input);
+    const current = this.scores.get(gameId).get(playerKey(user));
+    if (this.isRemoved(gameId, playerKey(user), normalized) && (!current || compareScore(gameId, normalized, current) > 0)) {
+      throw new GameScoreError('该成绩已被管理员移出排行榜', 'SCORE_REMOVED', 409);
+    }
     const { stored, isNewBest, changed } = this.storeScore(user, gameId, normalized);
     if (changed || this.saveFailed) this.persist();
     const sorted = this.getSorted(gameId);
@@ -243,6 +278,49 @@ class GameScoreRepository {
       entries,
       me
     };
+  }
+
+  // Saves replay their best result on every sync, so a removed one must be recognised. Any other result still counts.
+  isRemoved(gameId, key, score) {
+    return (this.removed.get(gameId).get(key) || []).some((item) => compareScore(gameId, item, score) === 0);
+  }
+
+  async removeScore(gameId, key) {
+    const bucket = this.scores.get(gameId);
+    const entry = bucket?.get(key);
+    if (!entry) throw new GameScoreError('这条成绩不存在或已被移除', 'SCORE_NOT_FOUND', 404);
+    const score = gameId === 'meow' ? { level: entry.level, seconds: entry.seconds } : { score: entry.score };
+    const removed = this.removed.get(gameId);
+    removed.set(key, [...(removed.get(key) || []), score]);
+    bucket.delete(key);
+    await this.persist();
+    if (this.saveFailed) throw new GameScoreError('保存失败，请重试', 'SAVE_FAILED', 503);
+    return entry;
+  }
+
+  /** Every player of every game: ranked entries first, then saves without a ranked score. */
+  listAdmin() {
+    const players = new Set(this.progress.keys());
+    const games = ['pool', ...RANKED_GAMES].map((id) => {
+      const ranked = RANKED_GAMES.includes(id) ? this.getSorted(id) : [];
+      const listed = new Set(ranked.map(playerKey));
+      for (const key of listed) players.add(key);
+      const row = (key, entry, rank) => ({
+        ...this.presentEntry(entry, rank),
+        key,
+        removed: rank === null && Boolean(this.removed.get(id)?.has(key)),
+        progress: summarizeProgress(id, this.progress.get(key))
+      });
+      const saves = [...this.progress].filter(([key, progress]) => !listed.has(key) && hasPlayed(id, progress));
+      return {
+        id,
+        items: [
+          ...ranked.map((entry, index) => row(playerKey(entry), entry, index + 1)),
+          ...saves.map(([key]) => row(key, { userId: '', publicKey: key, updatedAt: null }, null))
+        ]
+      };
+    });
+    return { games, totalPlayers: players.size };
   }
 
   getUserRank(gameId, userId) {

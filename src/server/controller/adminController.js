@@ -170,13 +170,13 @@ function adminRoomRecords() {
 function adminError(error) {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
   const message = error instanceof Error ? error.message : '管理操作失败';
-  const isValidationError = ['ProfileRepositoryError', 'RoomRepositoryError', 'DoodleShareError', 'DoodleReviewError', 'MomentRepositoryError', 'IslandRepositoryError'].includes(error?.name);
+  const isValidationError = ['ProfileRepositoryError', 'RoomRepositoryError', 'DoodleShareError', 'DoodleReviewError', 'MomentRepositoryError', 'IslandRepositoryError', 'GameScoreError'].includes(error?.name);
   const status =
-    code === 'PROFILE_NOT_FOUND' || code === 'ROOM_NOT_FOUND' || code === 'SHARE_NOT_FOUND' || code === 'REVIEW_NOT_FOUND' || code === 'MOMENT_NOT_FOUND' || code === 'COMMENT_NOT_FOUND' || code === 'ISLAND_NOT_FOUND' || code === 'ISLAND_ITEM_NOT_FOUND' || code === 'ISLAND_MEMBER_NOT_FOUND'
+    code === 'PROFILE_NOT_FOUND' || code === 'ROOM_NOT_FOUND' || code === 'SHARE_NOT_FOUND' || code === 'REVIEW_NOT_FOUND' || code === 'MOMENT_NOT_FOUND' || code === 'COMMENT_NOT_FOUND' || code === 'ISLAND_NOT_FOUND' || code === 'ISLAND_ITEM_NOT_FOUND' || code === 'ISLAND_MEMBER_NOT_FOUND' || code === 'SCORE_NOT_FOUND'
       ? 404
       : code === 'USER_ID_TAKEN'
         ? 409
-        : code === 'REVIEW_STORAGE_UNAVAILABLE' || code === 'REVIEW_IMAGE_MISSING' || code === 'SHARE_STORAGE_UNAVAILABLE' || code === 'MOMENT_STORAGE_UNAVAILABLE' || code === 'ISLAND_STORAGE_UNAVAILABLE'
+        : code === 'REVIEW_STORAGE_UNAVAILABLE' || code === 'REVIEW_IMAGE_MISSING' || code === 'SHARE_STORAGE_UNAVAILABLE' || code === 'MOMENT_STORAGE_UNAVAILABLE' || code === 'ISLAND_STORAGE_UNAVAILABLE' || code === 'SAVE_FAILED'
           ? 503
           : code || isValidationError
             ? 400
@@ -350,6 +350,22 @@ function mountAdminController(app, io) {
     const owner = profileRepository.getByUuid(share.ownerUuid);
     return { ...share, ownerName: owner?.name || '未知人员', ownerUserId: owner?.userId || '', shareUrl: `/doodle/s/${encodeURIComponent(share.id)}` };
   }) }));
+
+  router.get('/games', (req, res) => res.json(req.app.locals.gameScores.listAdmin()));
+  router.delete('/games/:gameId/scores/:key', asyncRoute(async (req, res) => {
+    const { gameId, key } = req.params;
+    const entry = await req.app.locals.gameScores.removeScore(gameId, key);
+    const { userId, name, score, level, seconds } = entry;
+    await audit(req, 'game.score.remove', 'game', gameId, { key, userId, name, score, level, seconds });
+    return res.status(204).end();
+  }));
+
+  router.get('/fireworks', asyncRoute(async (req, res) => res.json({ items: await req.app.locals.fireworks.list() })));
+  router.delete('/fireworks/:id', asyncRoute(async (req, res) => {
+    if (!(await req.app.locals.fireworks.remove(req.params.id))) return res.status(404).json({ error: '链接已过期或已被移除', code: 'FIREWORKS_NOT_FOUND' });
+    await audit(req, 'fireworks.delete', 'fireworks', req.params.id);
+    return res.status(204).end();
+  }));
 
   router.get(
     '/cloud',
