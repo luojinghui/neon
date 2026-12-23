@@ -87,6 +87,17 @@
   transform: translateX(-50%);
   top: max(1rem,env(safe-area-inset-top));
 }
+.corners {
+  position: absolute;
+  z-index: 8;
+  top: max(.25rem, env(safe-area-inset-top));
+  left: max(.5rem, env(safe-area-inset-left));
+  right: max(.5rem, env(safe-area-inset-right));
+  display: flex;
+  pointer-events: none;
+}
+.corners > button { pointer-events: auto; min-width: 2.75rem; min-height: 2.75rem; }
+.corners > :last-child { margin-inline-start: auto; }
 .stopMark {
   width: .72rem;
   height: .72rem;
@@ -187,6 +198,9 @@
 }
 
 .composerRoot :global(.ui-modal-mask) { background: none; }
+/* 编辑卡片时可以直接在上方的预览里拖动拆封。 */
+.seeThrough, .seeThrough :global(.ui-modal-wrap) { pointer-events: none; }
+.seeThrough .editor { pointer-events: auto; }
 .composerRoot :global(.ui-modal-wrap) {
   padding: 0;
   align-items: flex-end;
@@ -197,6 +211,9 @@
 }
 .editor :global(.ui-modal-header) { margin-bottom: .5rem; gap: .375rem; }
 .editorTitle { display: flex; align-items: center; letter-spacing: .125em; }
+@media (max-width: 640px) {
+  .editorTitle button:not([role='switch']) { min-width: 2.75rem; min-height: 2.75rem; }
+}
 .sky[data-editing] {
   height: max(7rem, calc(100% - var(--sheet-height, 0px) + 1.125rem));
 }

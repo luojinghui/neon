@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
@@ -22,6 +22,16 @@ const story = {
   emoji: '👨‍👩‍👧‍👦',
   sign: '与你 · 岁岁年年',
   beats: [1, 1.3, 119.9]
+};
+
+const card = {
+  look: { gift: 'gacha', set: 'checker', frame: 'heart', paper: 'dots', layout: 'center', air: 'star', palette: 'dopamine', type: 'pop' },
+  to: '小婷',
+  title: '生日快乐',
+  body: '恭喜解锁新的一岁！',
+  from: '小初',
+  date: '2027-02-06',
+  dateStyle: 'both'
 };
 
 async function fixture(t) {
@@ -200,6 +210,75 @@ test('six full portraits and six messages fit in both kinds of links, oversized 
   }
   assert.equal((await post('show', { ...scene, outlines: ['p1:AAA'] })).status, 400);
   assert.equal((await post('room', { ...scene, outlines: ['p1:' + 'AAAA'.repeat(170000)] })).status, 413);
+});
+
+test('gift cards are optional, stored as given and limited by visible characters', async (t) => {
+  const { store } = await fixture(t);
+  const plain = await store.create({ kind: 'show', show });
+  assert.equal('card' in (await store.read(plain.id)), false);
+  const family = '👨‍👩‍👧‍👦';
+  for (const extra of [
+    {},
+    { time: '23:59', calendar: '2096-12-31' },
+    { date: '2028-02-29' },
+    { to: '', title: '', body: '', from: '' },
+    { to: family.repeat(12), title: '一二三四五六', body: '字'.repeat(70), from: '小'.repeat(12) }
+  ]) {
+    const value = { ...card, ...extra };
+    const { id } = await store.create({ kind: 'room', show, card: value });
+    assert.deepEqual((await store.read(id)).card, value);
+  }
+  const { to: _to, ...unaddressed } = card;
+  for (const bad of [
+    null,
+    unaddressed,
+    { ...card, look: { ...card.look, gift: 'bomb' } },
+    { ...card, look: { ...card.look, gift: undefined } },
+    { ...card, look: { ...card.look, glow: 'on' } },
+    { ...card, to: '小'.repeat(13) },
+    { ...card, title: '一二三四五六七' },
+    { ...card, body: '字'.repeat(71) },
+    { ...card, from: family.repeat(13) },
+    { ...card, body: '第一行\n第二行' },
+    { ...card, date: '2027-02-29' },
+    { ...card, date: '1969-12-31' },
+    { ...card, date: '2097-01-01' },
+    { ...card, date: '2027-2-6' },
+    { ...card, calendar: '' },
+    { ...card, time: '24:00' },
+    { ...card, time: '9:30' },
+    { ...card, dateStyle: 'roman' },
+    { ...card, photo: 'data:image/png;base64,AAAA' },
+    { ...card, html: '<b>' }
+  ])
+    await assert.rejects(store.create({ kind: 'show', show, card: bad }), JSON.stringify(bad));
+});
+
+test('the public API returns a card only when one was sent, and nothing after revocation', async (t) => {
+  const { store, directory } = await fixture(t);
+  const app = express();
+  const server = http.createServer(app);
+  const io = new Server(server);
+  const stop = mountFireworks(app, io, store);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    stop();
+    io.close();
+  });
+  const url = `http://127.0.0.1:${server.address().port}/api/fireworks/`;
+  const post = (body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const sent = await (await post({ kind: 'show', show, card })).json();
+  assert.deepEqual((await (await fetch(url + sent.id)).json()).card, card);
+  const plain = await (await post({ kind: 'show', show })).json();
+  assert.deepEqual(Object.keys(await (await fetch(url + plain.id)).json()).sort(), ['expires', 'kind', 'show']);
+  assert.equal((await post({ kind: 'show', show, card: { ...card, time: '25:00' } })).status, 400);
+  // 上线前保存的快照没有 card 字段。
+  const id = 'a'.repeat(32);
+  await writeFile(path.join(directory, id + '.json'), JSON.stringify({ kind: 'show', show, expires: Date.now() + 60000, hash: '' }));
+  assert.deepEqual((await (await fetch(url + id)).json()).show, show);
+  assert.equal((await fetch(url + sent.id, { method: 'DELETE', headers: { 'X-Fireworks-Key': sent.key } })).status, 204);
+  assert.equal((await fetch(url + sent.id)).status, 404);
 });
 
 test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {

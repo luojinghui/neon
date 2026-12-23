@@ -125,7 +125,7 @@ Card 为无外边框的轻阴影容器，默认 lg 圆角、16px 内距，paddin
 
 Modal、AlertDialog、useConfirm 均为原生实现。桌面默认可拖动标题，位置受可视区域约束；Modal、AlertDialog 与全局确认在手机统一从底部滑入；桌面提醒保持居中。采用 xl 圆角、无外边框和柔和阴影。
 
-Modal 保留 open/onCancel/onOk/footer、okText/cancelText、width、confirmLoading、closable、keyboard、mask/maskClosable、destroyOnHidden、afterOpenChange 等属性。draggable 可关闭拖动；mobilePresentation="dialog" 可显式保持手机居中但仍沿用滑入动效（只用于需要该布局的专用编辑器）。移动端 420ms 柔和减速入场、280ms 退出，关闭完成后回焦与解除滚动锁，包含底部安全区与键盘可视视口；减少动态效果偏好下立即切换。styles/classNames 支持 root/mask/wrapper/container/header/title/body/footer 槽位。业务弹窗布局使用 ui-modal-root / ui-modal-wrap / ui-modal-container / ui-modal-header / ui-modal-body / ui-modal-footer，不依赖 ant-modal 类。
+Modal 保留 open/onCancel/onOk/footer、okText/cancelText、width、confirmLoading、closable、keyboard、mask/maskClosable、destroyOnHidden、afterOpenChange 等属性。draggable 可关闭拖动；swipeToClose 在手机底部弹窗的标题上方显示把手，按住标题下拉超过 70px 等同点关闭按钮，默认关闭；mobilePresentation="dialog" 可显式保持手机居中但仍沿用滑入动效（只用于需要该布局的专用编辑器）。移动端 420ms 柔和减速入场、280ms 退出，关闭完成后回焦与解除滚动锁，包含底部安全区与键盘可视视口；减少动态效果偏好下立即切换。styles/classNames 支持 root/mask/wrapper/container/header/title/body/footer 槽位。业务弹窗布局使用 ui-modal-root / ui-modal-wrap / ui-modal-container / ui-modal-header / ui-modal-body / ui-modal-footer，不依赖 ant-modal 类。
 
 手机底部弹窗和底部 Drawer 固定在视口底部，仅超长正文可纵向滚动。标题、底部操作和遮罩不随正文滚动。
 
