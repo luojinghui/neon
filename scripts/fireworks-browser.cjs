@@ -400,7 +400,7 @@ async function checkReply(browser) {
   await photo(p).waitFor();
   await click(p, '完成');
   await click(p, '分享');
-  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
+  await p.getByText('照片会随链接上传，持有链接的人和管理员可以看到。').waitFor();
   await click(p, '生成链接');
   const url = await p.getByLabel('邀请链接').inputValue();
   const id = new URL(url).searchParams.get('invite');
@@ -605,7 +605,7 @@ async function checkBackdrops(browser) {
     return canvas.toDataURL().split(',')[1];
   });
   await choosePhoto(Buffer.from(png, 'base64'));
-  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
+  await p.getByText('照片会随链接上传，持有链接的人和管理员可以看到。').waitFor();
   await p.getByRole('slider', { name: '亮度' }).fill('100');
   await p.getByRole('slider', { name: '放大' }).fill('150');
   await p.waitForTimeout(400);
