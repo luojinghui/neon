@@ -43,7 +43,8 @@ const STORAGE_KEYS = {
   themePicked: 'neon:stick-theme-picked',
   skin: 'neon:stick-skin',
   muted: 'neon:stick-muted',
-  hazardSeen: 'neon:stick-hazard-seen'
+  hazardSeen: 'neon:stick-hazard-seen',
+  flipLearned: 'neon:stick-flip-learned'
 } as const;
 
 function readInt(key: string, fallback = 0): number {
@@ -73,6 +74,9 @@ function saveStorage(key: string, value: string) {
   }
 }
 
+/** 结束后这段时间内不响应重开，避免连点时跳过结算。 */
+const RESTART_GUARD_MS = 500;
+
 /** 旧版每次打开都会写入默认的 sunset，无法区分是否主动选过，这种情况改用新默认「旅途」。 */
 function readTheme(): StickThemeChoice {
   const saved = readChoice<StickThemeChoice>(STORAGE_KEYS.theme, 'journey', ['journey', ...STICK_THEMES.map(t => t.id)]);
@@ -84,6 +88,11 @@ function readSkin(coins: number): HeroSkinId {
   return isSkinUnlocked(getHeroSkin(id), coins) ? id : 'wanderer';
 }
 
+/** 学会翻身之前，每局第一次遇到星币都停下来教。 */
+function newRun() {
+  return createInitialState(Math.random, { teachFlip: readInt(STORAGE_KEYS.flipLearned) === 0 });
+}
+
 function buzz(pattern: number | number[]) {
   try { navigator.vibrate?.(pattern); } catch { /* 部分浏览器在无手势时会抛错 */ }
 }
@@ -91,7 +100,7 @@ function buzz(pattern: number | number[]) {
 export function StickGame({ mode = 'standalone', paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
   const embedded = mode === 'embedded';
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [initialState] = useState(() => createInitialState());
+  const [initialState] = useState(newRun);
   const stateRef = useRef<GameState>(initialState);
   const [fx] = useState(() => new StickFxLayer());
   const pointerActiveRef = useRef(false);
@@ -111,8 +120,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
   const [hud, setHud] = useState<HudSnapshot>(() => takeHudSnapshot(initialState));
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [banner, setBanner] = useState<{ station: number; name: string } | null>(null);
-  // 吃到过星币说明已经会翻身，不再提示
-  const [flipLearned, setFlipLearned] = useState(() => totalCoins > 0);
+  const [climbNote, setClimbNote] = useState(false);
   const [hazardLearned, setHazardLearned] = useState(() => readInt(STORAGE_KEYS.hazardSeen) > 0);
 
   const theme = getStationTheme(themeId, hud.station);
@@ -162,6 +170,12 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
     return () => window.clearTimeout(timer);
   }, [banner]);
 
+  useEffect(() => {
+    if (!climbNote) return;
+    const timer = window.setTimeout(() => setClimbNote(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [climbNote]);
+
   const syncHud = useCallback(() => {
     const next = takeHudSnapshot(stateRef.current);
     setHud(prev => (sameSnapshot(prev, next) ? prev : next));
@@ -199,7 +213,8 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
 
   const restartGame = useCallback(() => {
     stickAudio.stopGrow();
-    stateRef.current = createInitialState();
+    if (canvasRef.current) fx.captureFrame(canvasRef.current);
+    stateRef.current = newRun();
     fx.reset();
     pointerActiveRef.current = false;
     hazardPassedRef.current = false;
@@ -207,6 +222,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
     resumeHoldRef.current = 0;
     setSummary(null);
     setBanner(null);
+    setClimbNote(false);
     syncHud();
   }, [fx, syncHud]);
 
@@ -273,7 +289,12 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
               break;
             case 'flip':
               stickAudio.flip(ev.inverted);
-              if (!ev.inverted) setFlipLearned(true);
+              break;
+            case 'flip-learned':
+              saveStorage(STORAGE_KEYS.flipLearned, '1');
+              break;
+            case 'climb':
+              setClimbNote(true);
               break;
             case 'coin':
               stickAudio.coin();
@@ -345,10 +366,18 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
     if (releaseAction(stateRef.current)) syncHud();
   }, [syncHud]);
 
+  const restartFromResult = useCallback(() => {
+    if (performance.now() - gameoverAtRef.current > RESTART_GUARD_MS) restartGame();
+  }, [restartGame]);
+
   const onStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     // 多指时只认第一根手指
     if (!e.isPrimary || (e.button !== 0 && e.pointerType === 'mouse')) return;
-    if (stateRef.current.phase === 'gameover') return;
+    if (stateRef.current.phase === 'gameover') {
+      // 面板打开时，这一下只用来关面板
+      if (!heldRef.current && !pausedRef.current) restartFromResult();
+      return;
+    }
     setStyleOpen(false);
     pointerActiveRef.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -368,13 +397,12 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
     const onKeyDown = (e: KeyboardEvent) => {
       if (pausedRef.current || heldRef.current || e.repeat) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest('button, a, input, textarea, [contenteditable="true"]')) return;
+      if (target?.closest('button, a, input, textarea, [contenteditable="true"], [role="dialog"]')) return;
 
       if (isAction(e)) {
         e.preventDefault();
         if (stateRef.current.phase === 'gameover') {
-          // 坠落时的连按不应直接跳过结算
-          if (performance.now() - gameoverAtRef.current > 350) restartGame();
+          restartFromResult();
           return;
         }
         press();
@@ -394,17 +422,15 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [press, release, restartGame, syncHud]);
+  }, [press, release, restartFromResult, syncHud]);
 
   let hint: { text: string; icon?: 'swap' } | null = null;
   if (!hazardLearned && hud.hazard !== 'none') {
     if (hud.hazard === 'passed') hint = { text: '再点翻回', icon: 'swap' };
     else if (hud.phase === 'walking') hint = hud.inverted ? null : { text: '点击翻身', icon: 'swap' };
     else if (hud.phase === 'idle' || hud.phase === 'growing') hint = { text: '前方障碍，过桥时翻到桥下' };
-  } else if (!flipLearned && hud.phase === 'walking') {
-    if (hud.inverted) hint = hud.coinAhead ? null : { text: '再点翻回', icon: 'swap' };
-    else if (hud.coinAhead) hint = { text: '点击翻身，吃到星币', icon: 'swap' };
   }
+  if (climbNote && hud.phase !== 'gameover') hint = { text: '撞墙只救一次，到对岸前要翻回来' };
 
   // 局部深浅范围会按默认皮肤重算，曜黑这类整套改色的皮肤要在同一层重新声明
   const siteSkin = document.documentElement.dataset.skin;
@@ -470,7 +496,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
         <main className={styles.stage} onPointerDown={onStagePointerDown} onPointerUp={onStagePointerUp} onPointerCancel={interrupt}>
           <canvas ref={canvasRef} className={styles.canvas} aria-label="星桥：按住搭桥，走桥时点击翻身" />
 
-          <StickHud hud={hud} best={bestScore} />
+          <StickHud hud={hud} best={bestScore} summary={hud.phase === 'gameover' ? summary : null} />
 
           {banner && hud.phase !== 'gameover' ? (
             <div key={banner.station} className={styles.banner} role="status">
@@ -479,14 +505,7 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
             </div>
           ) : null}
 
-          {hud.phase === 'idle' && hud.bridges === 0 ? (
-            <div className={styles.hintDock} aria-hidden="true">
-              <span className={styles.pulseRing}>
-                <span className={styles.pulseDot} />
-              </span>
-              <span className={styles.hintPill}>按住搭桥，松手放下</span>
-            </div>
-          ) : hint ? (
+          {hint ? (
             <div className={styles.flipHint} role="status">
               <span className={styles.hintPill}>
                 {hint.icon ? <Icon name={hint.icon} size="sm" /> : null}

@@ -1,5 +1,5 @@
 import { canvasFont } from '../canvasFont';
-import { WORLD, type GameEvent, type GameState, type Hazard } from './engine';
+import { diveTargetAhead, WORLD, type FailureCause, type GameEvent, type GameState, type Hazard } from './engine';
 import { mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
 
 interface Particle {
@@ -54,6 +54,8 @@ interface StarDot {
 
 /** 站点换景的渐变时长（秒）。 */
 const SCENE_FADE = 1.6;
+/** 重开时旧画面淡出的时长（秒）。 */
+const RESTART_FADE = 0.3;
 
 export class StickFxLayer {
   reducedMotion = false;
@@ -69,6 +71,9 @@ export class StickFxLayer {
   pops: FloatingPop[] = [];
   private motes: AmbientMote[] = [];
   private stars: StarDot[] = [];
+  /** 重开前的最后一帧，盖在新画面上淡出。 */
+  private lastFrame: HTMLCanvasElement | null = null;
+  private fade = 0;
 
   constructor() {
     for (let i = 0; i < 24; i++) {
@@ -96,6 +101,24 @@ export class StickFxLayer {
     this.ripples = [];
     this.pops = [];
     this.view.zoom = 0;
+  }
+
+  /** 记下当前画面，接下来的重开就能淡入而不是硬切。 */
+  captureFrame(canvas: HTMLCanvasElement) {
+    if (!canvas.width || !canvas.height) return;
+    this.lastFrame ??= document.createElement('canvas');
+    this.lastFrame.width = canvas.width;
+    this.lastFrame.height = canvas.height;
+    this.lastFrame.getContext('2d')?.drawImage(canvas, 0, 0);
+    this.fade = 1;
+  }
+
+  drawFade(ctx: CanvasRenderingContext2D, width: number, height: number) {
+    if (this.fade <= 0 || !this.lastFrame) return;
+    ctx.save();
+    ctx.globalAlpha = this.fade;
+    ctx.drawImage(this.lastFrame, 0, 0, width, height);
+    ctx.restore();
   }
 
   setTheme(theme: StickTheme) {
@@ -173,6 +196,8 @@ export class StickFxLayer {
         this.spawnBurst(ev.x, ev.y + (ev.inverted ? 10 : -10), 6, theme.pillarRim, 'circle', 80);
       } else if (ev.type === 'bonk') {
         this.spawnBurst(ev.x, ev.y, 14, theme.bullseyeColor, 'star', 165);
+      } else if (ev.type === 'climb') {
+        this.addRipple(ev.x, ev.y, 8, 52, theme.pillarRim);
       } else if (ev.type === 'hazard-hit') {
         this.spawnBurst(ev.x + 10, ev.y, 16, theme.hazardEdge, 'star', 185);
       } else if (ev.type === 'hazard-pass') {
@@ -249,6 +274,7 @@ export class StickFxLayer {
 
   step(dt: number) {
     const clamped = Math.min(Math.max(dt, 0), 0.05);
+    this.fade = Math.max(0, this.fade - clamped / RESTART_FADE);
 
     if (this.sceneFrom && this.sceneTo) {
       this.sceneT = Math.min(1, this.sceneT + clamped / SCENE_FADE);
@@ -786,6 +812,177 @@ function drawStation(ctx: CanvasRenderingContext2D, x: number, station: number, 
   ctx.restore();
 }
 
+interface LabelView {
+  /** 1 个 CSS 像素对应的场景长度，文字按它换算，任何缩放下都一样大。 */
+  px: number;
+  left: number;
+  right: number;
+}
+
+/** 场景内的说明文字，不会超出画面左右边缘。 */
+function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, view: LabelView, scene: StickScene) {
+  const { px } = view;
+  ctx.save();
+  ctx.font = canvasFont(100, 600);
+  const size = 14 * px;
+  const width = (ctx.measureText(text).width / 100) * size + 24 * px;
+  const height = 30 * px;
+  const half = width / 2 + 10 * px;
+  const cx = Math.max(view.left + half, Math.min(view.right - half, x));
+  const light = scene.hudInk === 'light';
+  ctx.fillStyle = light ? 'rgba(14, 10, 26, 0.74)' : 'rgba(255, 255, 255, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(cx - width / 2, y - height / 2, width, height, height / 2);
+  ctx.fill();
+  ctx.translate(cx, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = light ? '#ffffff' : '#2d1e1b';
+  ctx.fillText(text, 0, 4);
+  ctx.restore();
+}
+
+function drawTapRing(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, color: string, still: boolean) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(x, y, 21, 0, Math.PI * 2);
+  ctx.stroke();
+  if (!still) {
+    const t = (time * 0.9) % 1;
+    ctx.globalAlpha = 1 - t;
+    ctx.beginPath();
+    ctx.arc(x, y, 21 + t * 17, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 开局演示：虚线桥升到合适长度后放下。 */
+function drawBuildDemo(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, still: boolean) {
+  const current = state.platforms[state.currentIndex];
+  const next = state.platforms[state.currentIndex + 1];
+  const edge = current.x + current.w;
+  const full = next.x + next.w / 2 - edge;
+  const t = still ? 0.8 : (state.time / 2.8) % 1;
+  const grow = Math.min(1, t / 0.42);
+  const drop = Math.min(1, Math.max(0, (t - 0.5) / 0.16));
+
+  ctx.save();
+  ctx.translate(edge, WORLD.platformTop + 1.5);
+  ctx.rotate(drop * drop * (Math.PI / 2));
+  ctx.globalAlpha = t > 0.88 ? (1 - t) / 0.12 : 0.8;
+  ctx.strokeStyle = scene.hudInk === 'light' ? '#ffffff' : scene.stickColor;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([7, 7]);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -full * grow);
+  ctx.stroke();
+  ctx.restore();
+
+  drawLabel(ctx, '按住搭桥，松手放下', state.hero.x, WORLD.platformTop + 36 * view.px, view, scene);
+}
+
+function drawFlipLesson(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, still: boolean) {
+  const down = state.teachWait === 'down';
+  const { x } = state.hero;
+  if (down) {
+    const coin = state.coins.find(c => !c.collected);
+    if (coin) drawTapRing(ctx, coin.x, coin.y, state.time, scene.coinFill, still);
+  } else {
+    drawTapRing(ctx, x, WORLD.platformTop - 18, state.time, scene.coinFill, still);
+  }
+  drawLabel(ctx, down ? '点一下，翻到桥下' : '再点一下，翻回桥上', x, WORLD.platformTop - 66 * Math.max(1, view.px), view, scene);
+}
+
+/** 该翻回来了：对岸边缘亮起，直到玩家翻回桥上。 */
+function drawReturnCue(ctx: CanvasRenderingContext2D, x: number, time: number, scene: StickScene, still: boolean) {
+  const pulse = still ? 1 : 0.7 + Math.sin(time * 16) * 0.3;
+  const top = WORLD.platformTop;
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  const glow = ctx.createLinearGradient(x - 26, 0, x, 0);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  glow.addColorStop(1, scene.bullseyeGlow);
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - 26, top + 5, 26, 46);
+  ctx.fillStyle = scene.bullseyeColor;
+  ctx.beginPath();
+  ctx.roundRect(x - 2, top + 3, 4.5, 50, 2);
+  ctx.fill();
+  // 向上的箭头，提示翻回桥面
+  ctx.strokeStyle = scene.bullseyeColor;
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 7, top - 12);
+  ctx.lineTo(x, top - 19);
+  ctx.lineTo(x + 7, top - 12);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 失误时差得不多，值得告诉玩家“就差一点”。 */
+const NEAR_MISS = 16;
+
+export function failureLabel(cause: FailureCause, miss: number) {
+  if (cause === 'bonk') return '倒挂撞墙，到对岸前要翻回来';
+  if (cause === 'hazard') return '撞上障碍，要从桥下绕过去';
+  const near = miss <= NEAR_MISS ? '一点' : '';
+  return cause === 'short' ? `桥短了${near}` : `桥长了${near}`;
+}
+
+/** 结算时留在失误现场的标记：桥差了多少，或人物撞在哪里。 */
+function drawFailure(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, skin: HeroSkin) {
+  const { failure } = state;
+  if (!failure) return;
+  const { cause, x, miss } = failure;
+  const top = WORLD.platformTop;
+  const missed = cause === 'short' || cause === 'long';
+
+  if (missed) {
+    const from = cause === 'short' ? x : x - miss;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.setLineDash([6, 7]);
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.6;
+    ctx.strokeStyle = scene.hudInk === 'light' ? '#ffffff' : scene.stickColor;
+    ctx.beginPath();
+    ctx.moveTo(state.stick.originX, top + 1.5);
+    ctx.lineTo(from, top + 1.5);
+    ctx.stroke();
+    // 差的那一段用实线和两端刻度标出
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.strokeStyle = scene.bullseyeColor;
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(from, top + 1.5);
+    ctx.lineTo(from + miss, top + 1.5);
+    ctx.moveTo(from, top - 7);
+    ctx.lineTo(from, top + 10);
+    ctx.moveTo(from + miss, top - 7);
+    ctx.lineTo(from + miss, top + 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 人物已经掉出画面，在失误处留一个淡影
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  drawHero(ctx, {
+    x, y: top, flipAnim: cause === 'bonk' ? -1 : 1, squash: 0, rotation: 0, walkCycle: 0, walking: false, time: 0.4, aura: null
+  }, skin, scene.pillarRim);
+  ctx.restore();
+  drawLabel(ctx, failureLabel(cause, miss), missed && cause === 'long' ? x - miss / 2 : x, top - 66 * Math.max(1, view.px), view, scene);
+}
+
 /**
  * 竖屏手机的可视宽度放不下最宽的间隙，目标平台会露不全甚至在屏外。
  * 先把镜头右移，仍不够再缩小；矮屏（横屏手机）则放大一些，角色不至于太小。
@@ -980,6 +1177,12 @@ export function renderStickScene(
   ctx.scale(view.zoom, view.zoom);
   ctx.translate(-state.cameraX, 0);
 
+  const labels: LabelView = {
+    px: 1 / (scale * view.zoom),
+    left: state.cameraX - view.offset / view.zoom,
+    right: state.cameraX + (viewW - view.offset) / view.zoom
+  };
+
   // 8. Platforms & Red Heart Bullseyes
   const pillarHeight = (WORLD.height - WORLD.platformTop + 40) / Math.min(1, view.zoom);
   for (let i = 0; i < state.platforms.length; i++) {
@@ -1148,12 +1351,16 @@ export function renderStickScene(
     squash: hero.squash,
     rotation: hero.rotation,
     walkCycle: hero.walkCycle,
-    walking: state.phase === 'walking',
+    walking: state.phase === 'walking' && !state.teachWait,
     time: state.time,
     aura: state.combo >= 2 && alive ? theme.bullseyeGlow : null
   }, skin, theme.pillarRim);
   if (state.shield || state.phase === 'rescuing') {
     drawShield(ctx, hero.x, shieldY, state.time, theme, state.phase === 'rescuing');
+  }
+
+  if (state.phase === 'walking' && hero.inverted && !diveTargetAhead(state)) {
+    drawReturnCue(ctx, state.platforms[state.currentIndex + 1].x, state.time, theme, fx.reducedMotion);
   }
 
   // 12. Ripples
@@ -1206,6 +1413,12 @@ export function renderStickScene(
     ctx.restore();
   }
 
+  // 15. 场景内的说明：开局演示、翻身教学、失误标记
+  if (state.phase === 'idle' && state.bridges === 0) drawBuildDemo(ctx, state, labels, theme, fx.reducedMotion);
+  else if (state.teachWait) drawFlipLesson(ctx, state, labels, theme, fx.reducedMotion);
+  else if (state.phase === 'gameover') drawFailure(ctx, state, labels, theme, skin);
+
   ctx.restore(); // end world space
   ctx.restore(); // end dpr/scale
+  fx.drawFade(ctx, canvas.width, canvas.height);
 }

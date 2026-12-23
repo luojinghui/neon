@@ -1,5 +1,6 @@
 import { Icon } from '@/components/ui/icon';
-import { ENERGY_MAX, STATION_LENGTH, type GamePhase, type GameState } from './engine';
+import { ENERGY_MAX, STATION_LENGTH, type Failure, type GamePhase, type GameState } from './engine';
+import type { RunSummary } from './StickResult';
 import styles from './stick.module.css';
 
 export interface HudSnapshot {
@@ -12,10 +13,10 @@ export interface HudSnapshot {
   station: number;
   energy: number;
   shield: boolean;
-  coinAhead: boolean;
   inverted: boolean;
   /** ahead：障碍还在前面；passed：已从桥下经过，该翻回来了。 */
   hazard: 'none' | 'ahead' | 'passed';
+  failure: Failure | null;
 }
 
 export function takeHudSnapshot(state: GameState): HudSnapshot {
@@ -31,9 +32,9 @@ export function takeHudSnapshot(state: GameState): HudSnapshot {
     station: state.station,
     energy: state.energy,
     shield: state.shield,
-    coinAhead: state.coins.some(coin => !coin.collected && coin.x > state.hero.x - 10),
     inverted,
-    hazard: !hazard ? 'none' : !hazard.cleared ? 'ahead' : inverted ? 'passed' : 'none'
+    hazard: !hazard ? 'none' : !hazard.cleared ? 'ahead' : inverted ? 'passed' : 'none',
+    failure: state.failure
   };
 }
 
@@ -41,12 +42,30 @@ export function sameSnapshot(a: HudSnapshot, b: HudSnapshot) {
   return (Object.keys(a) as Array<keyof HudSnapshot>).every(key => a[key] === b[key]);
 }
 
-export function StickHud({ hud, best }: { hud: HudSnapshot; best: number }) {
+/** 结算时接在分数下面的一行：新纪录，或离最高分还差多少。 */
+function ScoreGoal({ score, previousBest }: { score: number; previousBest: number }) {
+  if (score > previousBest) {
+    return (
+      <span className={styles.goal} data-record>
+        <Icon name="trophy" size="sm" />
+        {previousBest > 0 ? `新纪录 +${score - previousBest}` : '新纪录'}
+      </span>
+    );
+  }
+  if (previousBest === 0) return null;
+  return (
+    <span className={styles.goal}>
+      {score === previousBest ? `追平最高 ${previousBest}` : `距最高 ${previousBest} 还差 ${previousBest - score}`}
+    </span>
+  );
+}
+
+export function StickHud({ hud, best, summary }: { hud: HudSnapshot; best: number; summary: RunSummary | null }) {
   const done = hud.bridges % STATION_LENGTH;
   const beating = best > 0 && hud.score > best;
 
   return (
-    <div className={styles.hud}>
+    <div className={styles.hud} data-over={summary ? true : undefined}>
       <div className={styles.side} data-align="start">
         <div
           className={styles.energy}
@@ -80,16 +99,17 @@ export function StickHud({ hud, best }: { hud: HudSnapshot; best: number }) {
             ))}
           </span>
         </span>
+        {summary ? <ScoreGoal score={hud.score} previousBest={summary.previousBest} /> : null}
       </div>
 
       <div className={styles.side}>
-        {best > 0 ? (
+        {best > 0 && !summary ? (
           <span className={styles.pill} data-tone={beating ? 'primary' : undefined}>
             <Icon name="trophy" size="sm" label={beating ? '新纪录' : '最高'} />
             {Math.max(best, hud.score)}
           </span>
         ) : null}
-        {hud.runCoins > 0 ? (
+        {hud.runCoins > 0 && !summary ? (
           <span key={hud.runCoins} className={`${styles.pill} ${styles.pillPop}`}>
             <Icon name="star-filled" size="sm" label="本局星币" className={styles.coinIcon} />
             {hud.runCoins}

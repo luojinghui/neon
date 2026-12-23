@@ -11,8 +11,9 @@
  *   - Red Heart Bullseye (`bullseyeHalfWidth`): landing tip inside target platform center
  *     awards double points (+2) and increments combo streak.
  *   - Inverted Walk (`hero.inverted`): tap/press while crossing the gap to flip underneath
- *     the bridge and collect hanging star coins; hitting the next platform edge while
- *     inverted causes a wall-bonk fall!
+ *     the bridge and collect hanging star coins, or just to show off. Taps right before the next
+ *     platform count as holding early for the next bridge. Hitting the next platform edge while
+ *     inverted is forgiven once per run, then ends it.
  *   - Moving Platforms: after a few bridges, selected target platforms gently oscillate horizontally
  *     within a visible range so the player times the stick drop.
  *   - Journey: every STATION_LENGTH bridges reach a station with a wide resting platform.
@@ -42,8 +43,11 @@ export const WORLD = {
   minStickLength: 50,
   /** Stick angular acceleration when dropping (rad/sec^2). */
   stickFallGravity: 15.5,
-  /** Hero walking speed across the bridge (px/sec). */
+  /** Hero walking speed across a plain bridge (px/sec). */
   walkSpeed: 295,
+  /** 有星币的桥要翻下去再翻回来，走得慢一些；随进度从前者升到后者。 */
+  coinWalkSpeed: 175,
+  coinWalkSpeedMax: 220,
   /** Camera slide speed when advancing to the next platform (px/sec). */
   slideSpeed: 640,
   /** Hero fall gravity (px/sec^2). */
@@ -60,13 +64,29 @@ export const WORLD = {
   invertBonkGrace: 5,
   /** Half-range around a hazard where an upright hero is hit. */
   hazardReach: 18,
-  /** 障碍前后各留出的安全距离，按 hazardWalkSpeed 折算约 0.36 秒，够翻下去再翻回来。 */
+  /** 障碍前留出的安全距离。翻下去可以在上桥前就点，所以比障碍后短。 */
   hazardMargin: 78,
-  /** Slower walk while a hazard is on this gap (px/sec). */
-  hazardWalkSpeed: 218,
+  /** 障碍后留出的安全距离，按最快的障碍桥速度也有 0.4 秒翻回来。 */
+  hazardExitMargin: 94,
+  /** 有障碍的桥的速度，同样随进度从前者升到后者。 */
+  hazardWalkSpeed: 175,
+  hazardWalkSpeedMax: 205,
+  /** 吃到星币到撞上对岸之间至少留出的秒数。 */
+  coinReturnTime: 0.45,
+  /** 第一颗星币离桥头的最短距离，太近来不及翻下去。 */
+  coinLead: 30,
+  /** 前面没有东西时，离对岸近于此就不再翻下去：来不及翻回，多半是想提前按住搭下一座桥。 */
+  lateDive: 60,
   /** Seconds of the starlight rescue flight. */
-  rescueDuration: 0.85
+  rescueDuration: 0.85,
+  /** 每局第一次撞墙后爬上平台的秒数。 */
+  climbDuration: 0.75
 };
+
+/** 倒挂时人物中心到对岸侧壁还剩这么多就算撞上。 */
+const WALL_CONTACT = WORLD.heroHalfWidth - WORLD.invertBonkGrace;
+/** 倒挂经过时，离星币多远就能吃到（水平方向）。 */
+const COIN_REACH = Math.sqrt(WORLD.coinPickupRadius ** 2 - 6 ** 2);
 
 /** 连击 1、2 为 +2，之后每多两次再加 1，封顶 +6。 */
 export function bullseyePoints(combo) {
@@ -75,6 +95,14 @@ export function bullseyePoints(combo) {
 
 export function stationOf(bridges) {
   return Math.floor(bridges / STATION_LENGTH) + 1;
+}
+
+/** 这座桥上的行走速度。只有需要翻身的桥才放慢；普通桥上倒挂时按星币桥算。 */
+export function crossingSpeed(bridges, hasCoin, hasHazard) {
+  const ramp = from => Math.min(1, Math.max(0, (bridges - from) / 22));
+  if (hasHazard) return WORLD.hazardWalkSpeed + (WORLD.hazardWalkSpeedMax - WORLD.hazardWalkSpeed) * ramp(STATION_LENGTH);
+  if (hasCoin) return WORLD.coinWalkSpeed + (WORLD.coinWalkSpeedMax - WORLD.coinWalkSpeed) * ramp(1);
+  return WORLD.walkSpeed;
 }
 
 /**
@@ -124,9 +152,11 @@ export function generateNextStage(currentPlatform, bridges, nextId, rng = Math.r
   const maxW = Math.round(112 - difficulty * 34 - late * 34); // 112 -> 78 -> 44
   const w = reachesStation ? 104 : Math.round(minW + rng() * (maxW - minW));
 
-  const hazardGap = (WORLD.hazardMargin + WORLD.hazardReach) * 2;
-  const minGap = hazardStep ? hazardGap : Math.round(62 + difficulty * 18); // 62 -> 80
-  const maxGap = reachesStation ? 180 : hazardStep ? hazardGap + 36 : Math.round(205 + difficulty * 65); // 205 -> 270
+  const hazardGap = WORLD.hazardMargin + WORLD.hazardExitMargin + WORLD.hazardReach * 2;
+  // 第 2 座桥固定有一颗星币，间隙适中，新玩家在这里学翻身
+  const flipLesson = bridges === 1;
+  const minGap = flipLesson ? 150 : hazardStep ? hazardGap : Math.round(62 + difficulty * 18); // 62 -> 80
+  const maxGap = flipLesson ? 176 : reachesStation ? 180 : hazardStep ? hazardGap + 36 : Math.round(205 + difficulty * 65); // 205 -> 270
   const gap = Math.round(minGap + rng() * (maxGap - minGap));
 
   const gapStart = currentPlatform.x + currentPlatform.w;
@@ -136,10 +166,9 @@ export function generateNextStage(currentPlatform, bridges, nextId, rng = Math.r
   // 偶数站以障碍为主，奇数站以移动平台为主
   const hazardChance = station % 2 === 0 ? 0.6 : 0.35;
   if (station > 1 && !reachesStation && step >= 2 && gap >= hazardGap && (hazardStep || rng() < hazardChance)) {
-    const inset = WORLD.hazardMargin + WORLD.hazardReach;
     hazards.push({
       id: `${nextId}-h0`,
-      x: Math.round(gapStart + inset + rng() * (gap - inset * 2)),
+      x: Math.round(gapStart + WORLD.hazardMargin + WORLD.hazardReach + rng() * (gap - hazardGap)),
       phase: rng() * Math.PI * 2,
       cleared: false
     });
@@ -177,17 +206,22 @@ export function generateNextStage(currentPlatform, bridges, nextId, rng = Math.r
     bobPhase: rng() * Math.PI * 2 + coins.length * 1.4
   });
   const usableGap = gap - moveRange;
+  // 再靠后就来不及翻回来了
+  const lastCoin = usableGap - WALL_CONTACT + COIN_REACH - WORLD.coinReturnTime * crossingSpeed(bridges, true, false);
 
   if (hazards.length > 0) {
     // 金币贴着障碍下方：躲障碍的那段倒挂路程正好能吃到，不会互相冲突
     addCoin(hazards[0].x + (rng() - 0.5) * 32);
-  } else if (usableGap >= 72 && (bridges === 0 || rng() < 0.82)) {
-    // High spawn rate (82%) so inverted coin-grabbing is a core rhythmic joy
-    if (usableGap >= 165 && rng() < 0.42) {
-      addCoin(gapStart + usableGap * 0.34);
-      addCoin(gapStart + usableGap * 0.66);
+  } else if (flipLesson) {
+    addCoin(gapStart + usableGap * 0.42);
+  } else if (bridges > 0 && lastCoin >= WORLD.coinLead && rng() < 0.9) {
+    // 第 1 座桥只学搭桥，不放星币
+    const place = ratio => gapStart + Math.min(lastCoin, Math.max(WORLD.coinLead, usableGap * ratio));
+    if (usableGap >= 165 && place(0.62) - place(0.28) >= 40 && rng() < 0.42) {
+      addCoin(place(0.28));
+      addCoin(place(0.62));
     } else {
-      addCoin(gapStart + usableGap * (0.34 + rng() * 0.32));
+      addCoin(place(0.34 + rng() * 0.32));
     }
   }
 
@@ -197,13 +231,14 @@ export function generateNextStage(currentPlatform, bridges, nextId, rng = Math.r
 /**
  * Create a fresh initial game state.
  * @param {() => number} [rng]
+ * @param {{ teachFlip?: boolean }} [opts] teachFlip：还没学会翻身，第一次遇到星币时停下来教
  */
-export function createInitialState(rng = Math.random) {
+export function createInitialState(rng = Math.random, { teachFlip = false } = {}) {
   const first = createPlatform(WORLD.anchorLeft, WORLD.initialPlatformWidth, { id: 1 });
   const { platform: second, coins, hazards } = generateNextStage(first, 0, 2, rng);
 
   return {
-    phase: 'idle', // 'idle' | 'growing' | 'falling' | 'walking' | 'sliding' | 'rescuing' | 'dying' | 'gameover'
+    phase: 'idle', // 'idle' | 'growing' | 'falling' | 'walking' | 'sliding' | 'rescuing' | 'climbing' | 'dying' | 'gameover'
     score: 0,
     runCoins: 0,
     combo: 0,
@@ -219,6 +254,14 @@ export function createInitialState(rng = Math.random) {
     /** 还没走上桥时的翻身操作，走上桥后立即执行。 */
     flipQueued: false,
     rescue: null,
+    teachFlip,
+    /** 教学停顿：等玩家点一下翻下去（down）或翻回来（up）。 */
+    teachWait: null,
+    /** 本局唯一一次撞墙不死的机会是否已用掉。 */
+    climbUsed: false,
+    climb: null,
+    /** 结束的原因和位置，结算时标在画面上。 */
+    failure: null,
     nextPlatformId: 3,
     cameraX: 0,
     targetCameraX: 0,
@@ -312,34 +355,51 @@ export function cancelGrowing(state) {
   return true;
 }
 
+/** 前面还有没有需要翻到桥下的东西：没吃的星币，或没过的障碍。 */
+export function diveTargetAhead(state) {
+  const { x } = state.hero;
+  return (
+    state.coins.some(coin => !coin.collected && coin.x > x - 10) ||
+    state.hazards.some(hazard => !hazard.cleared && hazard.x + WORLD.hazardReach > x)
+  );
+}
+
 function invertHero(state, events) {
-  state.hero.inverted = !state.hero.inverted;
-  events.push({ type: 'flip', inverted: state.hero.inverted, x: state.hero.x, y: state.hero.y });
+  const { hero } = state;
+  hero.inverted = !hero.inverted;
+  state.teachWait = null;
+  events.push({ type: 'flip', inverted: hero.inverted, x: hero.x, y: hero.y });
+  if (state.teachFlip && !hero.inverted && state.coins.some(coin => coin.collected)) {
+    state.teachFlip = false;
+    events.push({ type: 'flip-learned' });
+  }
 }
 
 /**
  * Toggle hero upside-down while walking over the gap!
+ * 倒挂时总能翻回；正立时随时能翻下去，只有快到对岸、翻下去必撞墙时除外。
  * Returns true if flipped.
  */
 export function toggleInvert(state) {
   if (state.phase !== 'walking') return false;
+  const { hero } = state;
   const current = state.platforms[state.currentIndex];
   const next = state.platforms[state.currentIndex + 1];
-  const currentRight = current.x + current.w;
 
   // Can only flip once hero has stepped onto the bridge gap and before stepping onto next platform
-  if (state.hero.x <= currentRight - 4) {
+  if (hero.x <= current.x + current.w - 4) {
     state.flipQueued = !state.flipQueued;
     return true;
   }
-  if (state.hero.x >= next.x - WORLD.invertBonkGrace) return false;
+  if (hero.x >= next.x - WORLD.invertBonkGrace) return false;
+  if (!hero.inverted && next.x - hero.x < WORLD.lateDive && !diveTargetAhead(state)) return false;
 
   invertHero(state, state.pending);
   return true;
 }
 
 /**
- * 单指操作入口：待机时伸长，走桥时翻身，过渡期间先记下按住状态。
+ * 单指操作入口：待机时伸长，走桥时翻身，其余时候先记下按住状态。
  * @returns {'grow' | 'flip' | 'queue' | null}
  */
 export function pressAction(state) {
@@ -347,7 +407,7 @@ export function pressAction(state) {
   if (state.phase === 'walking') {
     if (toggleInvert(state)) return 'flip';
     if (!state.stick.willSucceed) return null;
-  } else if (state.phase !== 'sliding' && state.phase !== 'rescuing') {
+  } else if (state.phase !== 'sliding' && state.phase !== 'rescuing' && state.phase !== 'climbing') {
     return null;
   }
   state.holdQueued = true;
@@ -370,12 +430,27 @@ function addEnergy(state, amount) {
   }
 }
 
-/** 失误：有护盾就被星光送到下一座平台，否则坠落。 */
+function describeFailure(state, type, x) {
+  if (type !== 'fall') return { cause: type === 'bonk' ? 'bonk' : 'hazard', x, miss: 0 };
+  const next = state.platforms[state.currentIndex + 1];
+  const short = x < next.x;
+  return { cause: short ? 'short' : 'long', x, miss: short ? next.x - x : x - next.x - next.w };
+}
+
+/** 失误：首次撞墙爬上平台；有护盾就被星光送到下一座平台；否则坠落。 */
 function failRun(state, type, x, y, bonked) {
   state.events.push({ type, x, y });
   state.shake = Math.max(state.shake, bonked ? 7 : 0);
   state.hero.bonked = bonked;
   state.flipQueued = false;
+  if (type === 'bonk' && !state.climbUsed) {
+    state.climbUsed = true;
+    state.combo = 0;
+    state.climb = { t: 0, fromX: state.hero.x };
+    state.phase = 'climbing';
+    state.events.push({ type: 'climb', x, y: WORLD.platformTop });
+    return;
+  }
   if (state.shield) {
     const next = state.platforms[state.currentIndex + 1];
     state.shield = false;
@@ -387,6 +462,7 @@ function failRun(state, type, x, y, bonked) {
     state.events.push({ type: 'rescue', x, y: WORLD.platformTop });
     return;
   }
+  state.failure = describeFailure(state, type, x);
   state.hero.vy = bonked ? -140 : -60;
   state.phase = 'dying';
 }
@@ -417,6 +493,20 @@ function swingMissedStick(state, dt) {
   if (state.hero.bonked || state.stick.angle >= Math.PI) return;
   state.stick.angularVel = Math.max(state.stick.angularVel, 4.5) + WORLD.stickFallGravity * dt;
   state.stick.angle = Math.min(Math.PI, state.stick.angle + state.stick.angularVel * dt);
+}
+
+/** 教学时在关键位置停下，等玩家亲手翻一次。返回是否停着。 */
+function holdForLesson(state) {
+  if (!state.teachFlip || state.coins.length === 0 || state.hazards.length > 0) return false;
+  if (!state.stick.willSucceed || state.flipQueued) return false;
+  const { hero } = state;
+  const current = state.platforms[state.currentIndex];
+  const ahead = diveTargetAhead(state);
+  const eaten = state.coins.some(coin => coin.collected);
+  state.teachWait = null;
+  if (!hero.inverted && ahead && !eaten && hero.x >= current.x + current.w + 10) state.teachWait = 'down';
+  else if (hero.inverted && !ahead && eaten) state.teachWait = 'up';
+  return state.teachWait !== null;
 }
 
 /**
@@ -520,9 +610,12 @@ export function stepGame(state, dt, rng = Math.random) {
     const { hero } = state;
     const current = state.platforms[state.currentIndex];
     const next = state.platforms[state.currentIndex + 1];
-    const slow = state.hazards.length > 0 && hero.x < next.x;
-    hero.x += (slow ? WORLD.hazardWalkSpeed : WORLD.walkSpeed) * clampedDt;
-    hero.walkCycle += clampedDt * (slow ? 11 : 15);
+    if (holdForLesson(state)) return state.events;
+    const speed = hero.x < next.x
+      ? crossingSpeed(state.bridges, state.coins.length > 0 || hero.inverted, state.hazards.length > 0)
+      : WORLD.walkSpeed;
+    hero.x += speed * clampedDt;
+    hero.walkCycle += clampedDt * (speed / WORLD.walkSpeed) * 15;
 
     if (state.flipQueued && hero.x > current.x + current.w - 4) {
       state.flipQueued = false;
@@ -555,7 +648,7 @@ export function stepGame(state, dt, rng = Math.random) {
       }
 
       // 倒挂撞上下一座平台的侧壁。搭桥时已得的分保留，与原版 Stick Hero 一致
-      if (hero.x + WORLD.heroHalfWidth - WORLD.invertBonkGrace >= next.x) {
+      if (hero.x + WALL_CONTACT >= next.x) {
         hero.x = next.x - WORLD.heroHalfWidth;
         failRun(state, 'bonk', hero.x, WORLD.platformTop + 16, true);
         return state.events;
@@ -567,6 +660,23 @@ export function stepGame(state, dt, rng = Math.random) {
       hero.x = hero.targetX;
       if (state.stick.willSucceed) reachPlatform(state, rng);
       else failRun(state, 'fall', hero.x, WORLD.platformTop, false);
+    }
+    return state.events;
+  }
+
+  if (state.phase === 'climbing') {
+    const { climb, hero } = state;
+    climb.t = Math.min(1, climb.t + clampedDt / WORLD.climbDuration);
+    // 先在墙边顿一下，再翻身跃上平台
+    const u = Math.max(0, (climb.t - 0.28) / 0.72);
+    const eased = u * u * (3 - 2 * u);
+    if (u > 0.12) hero.inverted = false;
+    hero.x = climb.fromX + (hero.targetX - climb.fromX) * eased;
+    hero.y = WORLD.platformTop + Math.sin(Math.min(1, climb.t / 0.28) * Math.PI) * 7 - Math.sin(u * Math.PI) * 46;
+    if (climb.t >= 1) {
+      hero.y = WORLD.platformTop;
+      state.climb = null;
+      reachPlatform(state, rng);
     }
     return state.events;
   }

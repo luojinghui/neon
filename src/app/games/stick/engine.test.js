@@ -5,6 +5,7 @@ import {
   cancelGrowing,
   createInitialState,
   createPlatform,
+  crossingSpeed,
   ENERGY_MAX,
   evaluateStickLanding,
   generateNextStage,
@@ -128,26 +129,65 @@ test('walking upside-down collects hanging star coins and survives when flipped 
   assert.equal(state.phase, 'idle');
 });
 
-test('staying upside-down into the next platform wall triggers bonk and gameover', () => {
+test('the first wall bonk climbs up and only costs the combo, the second ends the run', () => {
   const state = createInitialState(makeRng([0.5]));
-  const current = state.platforms[0];
-  const next = state.platforms[1];
+  state.combo = 3;
+  const bonk = () => {
+    build(state);
+    state.coins = [];
+    state.hazards = [];
+    state.hero.inverted = true;
+  };
 
-  startGrowing(state);
-  state.stick.length = next.x + next.w / 2 - (current.x + current.w);
-  releaseStick(state);
-  advanceUntil(state, s => s.phase === 'walking');
+  bonk();
+  const climbed = advanceUntil(state, s => s.phase === 'idle');
+  assert.ok(climbed.some(e => e.type === 'bonk'));
+  assert.ok(climbed.some(e => e.type === 'climb'));
+  assert.equal(state.phase, 'idle');
+  assert.equal(state.bridges, 1);
+  assert.equal(state.combo, 0);
+  assert.equal(state.hero.inverted, false);
+  assert.equal(state.hero.y, WORLD.platformTop);
+  assert.equal(state.failure, null);
 
-  advanceUntil(state, s => s.hero.x > current.x + current.w + 8);
-  assert.equal(toggleInvert(state), true);
-
-  // Do NOT flip back upright -> bonks into next platform wall
-  const events = advanceUntil(state, s => s.phase === 'dying');
-  assert.ok(events.some(e => e.type === 'bonk'));
-  assert.equal(state.hero.bonked, true);
-
+  bonk();
   advanceUntil(state, s => s.phase === 'gameover');
   assert.equal(state.phase, 'gameover');
+  assert.equal(state.hero.bonked, true);
+  assert.equal(state.failure.cause, 'bonk');
+});
+
+test('climbing keeps the shield, which then covers the second bonk', () => {
+  const state = createInitialState(makeRng([0.5]));
+  state.shield = true;
+  state.energy = ENERGY_MAX;
+  build(state);
+  state.hero.inverted = true;
+  advanceUntil(state, s => s.phase === 'idle');
+  assert.equal(state.shield, true);
+
+  build(state);
+  state.hero.inverted = true;
+  const events = advanceUntil(state, s => s.phase === 'idle');
+  assert.ok(events.some(e => e.type === 'rescue'));
+  assert.equal(state.shield, false);
+  assert.equal(state.bridges, 2);
+});
+
+test('failures record why and by how much the bridge missed', () => {
+  const run = offsetFrom => {
+    const state = createInitialState(makeRng([0.5]));
+    const half = state.platforms[1].w / 2;
+    build(state, offsetFrom(half));
+    advanceUntil(state, s => s.phase === 'gameover');
+    return state.failure;
+  };
+  const short = run(half => -half - 12);
+  assert.equal(short.cause, 'short');
+  assert.ok(Math.abs(short.miss - 12) < 0.01);
+  const long = run(half => half + 9);
+  assert.equal(long.cause, 'long');
+  assert.ok(Math.abs(long.miss - 9) < 0.01);
 });
 
 test('stick too short or too long misses platform and ends run', () => {
@@ -274,10 +314,73 @@ test('holding during the slide starts growing as soon as the platform is ready',
 test('a flip tapped before stepping onto the bridge runs at the edge', () => {
   const state = createInitialState(makeRng([0.5]));
   build(state);
+  state.coins = [{ id: 'c', x: state.platforms[1].x - 60, y: WORLD.platformTop + 26, collected: false, bobPhase: 0 }];
   assert.equal(pressAction(state), 'flip');
   assert.equal(state.hero.inverted, false);
   const events = advanceUntil(state, s => s.hero.inverted);
   assert.ok(events.some(e => e.type === 'flip' && e.inverted));
+});
+
+test('heroes can flip for show on a plain bridge, walking slower while underneath', () => {
+  const state = createInitialState(makeRng([0.5]));
+  build(state);
+  assert.equal(state.coins.length, 0);
+  const pace = () => {
+    const { x } = state.hero;
+    stepGame(state, 0.01);
+    return (state.hero.x - x) / 0.01;
+  };
+  advanceUntil(state, s => s.hero.x > s.platforms[0].x + s.platforms[0].w + 4);
+  assert.ok(Math.abs(pace() - WORLD.walkSpeed) < 0.01);
+  assert.equal(pressAction(state), 'flip');
+  assert.equal(state.hero.inverted, true);
+  assert.ok(Math.abs(pace() - WORLD.coinWalkSpeed) < 0.01);
+  assert.equal(pressAction(state), 'flip');
+  assert.equal(state.hero.inverted, false);
+  advanceUntil(state, s => s.phase === 'idle');
+  assert.equal(state.bridges, 1);
+  assert.equal(state.climbUsed, false);
+});
+
+test('tapping right before the next platform holds early instead of diving into the wall', () => {
+  const state = createInitialState(makeRng([0.5]));
+  build(state);
+  advanceUntil(state, s => s.platforms[1].x - s.hero.x < WORLD.lateDive - 5);
+  assert.equal(toggleInvert(state), false);
+  assert.equal(pressAction(state), 'queue');
+  assert.equal(state.hero.inverted, false);
+  advanceUntil(state, s => s.phase === 'growing');
+  assert.equal(state.phase, 'growing');
+  assert.equal(state.bridges, 1);
+});
+
+test('the flip lesson waits for both taps on the second bridge and then never again', () => {
+  const state = createInitialState(makeRng([0.5]), { teachFlip: true });
+  assert.equal(state.coins.length, 0);
+  build(state);
+  advanceUntil(state, s => s.phase === 'idle');
+  assert.equal(state.coins.length, 1);
+
+  build(state);
+  advanceUntil(state, s => s.teachWait);
+  assert.equal(state.teachWait, 'down');
+  const { x } = state.hero;
+  advanceUntil(state, () => false, 200);
+  assert.equal(state.hero.x, x);
+
+  assert.equal(pressAction(state), 'flip');
+  advanceUntil(state, s => s.teachWait);
+  assert.equal(state.teachWait, 'up');
+  assert.equal(state.runCoins, 1);
+  advanceUntil(state, () => false, 200);
+  assert.equal(state.phase, 'walking');
+
+  assert.equal(pressAction(state), 'flip');
+  const events = advanceUntil(state, s => s.phase === 'idle');
+  assert.ok(events.some(e => e.type === 'flip-learned'));
+  assert.equal(state.teachFlip, false);
+  assert.equal(state.climbUsed, false);
+  assert.equal(state.bridges, 2);
 });
 
 test('pausing while growing takes the bridge back instead of failing the run', () => {
@@ -347,6 +450,7 @@ test('hazards hit upright heroes and are cleared underneath the bridge', () => {
 
 test('every generated stage is reachable and hazards always leave time to flip both ways', () => {
   let hazards = 0;
+  const wall = WORLD.heroHalfWidth - WORLD.invertBonkGrace;
   for (let seed = 1; seed <= 400; seed++) {
     const rng = seeded(seed);
     let current = createPlatform(WORLD.anchorLeft, WORLD.initialPlatformWidth);
@@ -366,9 +470,19 @@ test('every generated stage is reachable and hazards always leave time to flip b
         hazards += 1;
         assert.equal(platform.moveRange, 0);
         assert.ok(hazard.x - WORLD.hazardReach - edge >= WORLD.hazardMargin - 1);
-        assert.ok(platform.x - hazard.x - WORLD.hazardReach >= WORLD.hazardMargin - 1);
+        const back = platform.x - wall - hazard.x - WORLD.hazardReach;
+        assert.ok(back / crossingSpeed(bridges, true, true) >= 0.39);
         // 只要为躲障碍翻下去，就一定经过金币的拾取范围
         for (const coin of stage.coins) assert.ok(Math.abs(coin.x - hazard.x) <= WORLD.hazardReach);
+      }
+      if (bridges === 0) assert.equal(stage.coins.length, 0);
+      if (bridges === 1) assert.equal(stage.coins.length, 1);
+      if (stage.coins.length > 0 && stage.hazards.length === 0) {
+        // 移动平台停在最近处时也要来得及翻回来
+        const last = stage.coins[stage.coins.length - 1];
+        const back = platform.x - platform.moveRange - wall - (last.x - WORLD.coinPickupRadius);
+        assert.ok(back / crossingSpeed(bridges, true, false) >= 0.44);
+        assert.ok(stage.coins[0].x - edge >= WORLD.coinLead - 1);
       }
       current = platform;
     }
