@@ -169,6 +169,48 @@ function applyPreset(image: ImageData, style: string, amount: number) {
         case 'bw':
           red = green = blue = (l - 124) * 1.22 + 124;
           break;
+        case 'cream': {
+          const base = 24 + l * 0.86 + 8 * mid;
+          red = base + (r - l) * 0.86 + 6;
+          green = base + (g - l) * 0.84 + 3;
+          blue = base + (b - l) * 0.78 - 4;
+          break;
+        }
+        case 'sakura': {
+          const base = 14 + l * 0.92 + 6 * mid;
+          red = base + (r - l) + 10 * mid + 4;
+          green = base + (g - l) * 0.9 - 6 * mid;
+          blue = base + (b - l) * 0.95 + 7 * mid + 3;
+          break;
+        }
+        case 'forest': {
+          const base = 10 + l * 0.92;
+          red = base + (r - l) * 0.82 - 6 * mid;
+          green = base + (g - l) * 0.9 + 7 * mid + 2;
+          blue = base + (b - l) * 0.78 + 10 * shadow - 2;
+          break;
+        }
+        case 'hongkong': {
+          const base = (l - 128) * 1.12 + 122;
+          red = base + (r - l) * 1.22 + 10 * mid;
+          green = base + (g - l) * 1.02 + 6 * shadow;
+          blue = base + (b - l) * 0.9 - 10 * mid + 10 * shadow;
+          break;
+        }
+        case 'latte': {
+          const base = 12 + l * 0.9;
+          red = base + (r - l) * 0.7 + 12 * mid + 2;
+          green = base + (g - l) * 0.66 + 2 * mid;
+          blue = base + (b - l) * 0.55 - 14 * mid;
+          break;
+        }
+        case 'cyber': {
+          const base = (l - 128) * 1.08 + 122;
+          red = base + (r - l) * 1.2 + 34 * mid * (1 - shadow) - 14 * shadow;
+          green = base + (g - l) - 18 * mid;
+          blue = base + (b - l) * 1.25 + 34 * mid * shadow + 14 * shadow;
+          break;
+        }
         case 'cool':
           red = r * 0.98 + 3 + Math.max(0, r - b) * 0.1;
           green = g * 1.02 + 3 + 8 * mid;

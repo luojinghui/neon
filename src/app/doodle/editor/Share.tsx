@@ -72,9 +72,9 @@ export default function Share({ image, file, edit, renderQR, onPublishingChange 
       } else {
         setPublication({ ...link, exportKey: edit });
       }
-      message.success(publication ? '已更新公开作品' : '已生成公开链接');
+      message.success(publication ? '已更新' : '链接已生成');
     } catch (cause) {
-      setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : '分享失败，请检查网络后重试');
+      setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : '分享失败，请重试');
     } finally {
       setPublishing(false);
       onPublishingChange?.(false);
@@ -85,7 +85,7 @@ export default function Share({ image, file, edit, renderQR, onPublishingChange 
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url);
-      message.success('已复制分享链接');
+      message.success('已复制');
     } catch {
       setManualCopy(true);
       message.info('请长按链接复制');
@@ -103,10 +103,10 @@ export default function Share({ image, file, edit, renderQR, onPublishingChange 
 
   function revoke(link: Publication) {
     modal.confirm({
-      title: '销毁分享链接？',
-      content: '链接将立即失效。无法撤回他人已保存的图片，审核记录仍会保留至到期。',
-      okText: '立即销毁',
-      cancelText: '保留',
+      title: '销毁链接？',
+      content: '链接立即失效，他人已保存的图片无法撤回，审核记录保留至到期。',
+      okText: '销毁',
+      cancelText: '取消',
       okButtonProps: { danger: true },
       async onOk() {
         await deleteDoodleShare(link.share.id);
@@ -114,26 +114,26 @@ export default function Share({ image, file, edit, renderQR, onPublishingChange 
         setPublication(null);
         setManualCopy(false);
         setError('');
-        message.success('已销毁分享链接和公开副本');
+        message.success('已销毁');
       }
     });
   }
 
   return (
     <section ref={section} className={s.share} aria-label="公开分享">
-      {!publication && <p>生成链接会上传原图和作品供审核，仅作品公开 30 天。</p>}
+      {!publication && <p>将上传原图和作品供审核，仅作品公开 30 天</p>}
       {publication && (
         <div className={s.summary}>
           {current && <QRCode value={publication.shareUrl} size={88} />}
           <div className={s.info}>
             <span>
               {current
-                ? '扫码查看作品'
+                ? '扫码查看'
                 : publishing
-                  ? '正在同步作品'
+                  ? '同步中'
                   : publication.exportKey === null
-                    ? '链接已创建，请重试同步'
-                    : '新改动尚未公开'}
+                    ? '同步失败，请重试'
+                    : '有新改动未公开'}
             </span>
             <span className={s.expiry}>有效至 {new Date(publication.share.expiresAt).toLocaleDateString('zh-CN')}</span>
           </div>
@@ -168,7 +168,7 @@ export default function Share({ image, file, edit, renderQR, onPublishingChange 
         </>
       ) : (
         <Button size="lg" icon={<Icon name="qrcode" />} loading={publishing} onClick={publish}>
-          {publishing ? '正在提交…' : publication ? '更新公开作品' : '生成公开链接'}
+          {publishing ? '提交中' : publication ? '更新链接' : '公开链接'}
         </Button>
       )}
     </section>

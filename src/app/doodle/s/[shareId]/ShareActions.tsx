@@ -43,7 +43,7 @@ function Actions({ id, title, imageUrl, pageUrl }: ShareActionsProps) {
       else await copy();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      message.error('分享没有完成，请复制链接重试');
+      message.error('分享失败，请复制链接');
     }
   };
 
@@ -56,14 +56,14 @@ function Actions({ id, title, imageUrl, pageUrl }: ShareActionsProps) {
 
   const destroy = () => {
     modal.confirm({
-      title: '销毁这张涂鸦？',
-      content: '销毁后当前链接会立即失效，服务器上的图片也会被删除。',
-      okText: '立即销毁',
+      title: '销毁作品？',
+      content: '链接立即失效，图片将被删除。',
+      okText: '销毁',
       okButtonProps: { danger: true },
       cancelText: '取消',
       async onOk() {
         await deleteDoodleShare(id);
-        message.success('分享已销毁');
+        message.success('已销毁');
         window.location.reload();
       }
     });
@@ -71,10 +71,10 @@ function Actions({ id, title, imageUrl, pageUrl }: ShareActionsProps) {
 
   return (
     <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
-      <Button size="lg" icon={<DownloadOutlined />} onClick={download}>保存图片</Button>
+      <Button size="lg" icon={<DownloadOutlined />} onClick={download}>保存</Button>
       <Button size="lg" icon={<CopyOutlined />} onClick={() => void copy()}>复制链接</Button>
       <Button variant="primary" size="lg" icon={<ShareAltOutlined />} onClick={() => void share()}>分享</Button>
-      {isOwner && <Button variant="ghost" icon={<DeleteOutlined />} onClick={destroy} className="sm:col-span-3 lg:col-span-1">我是创建者，销毁这条分享</Button>}
+      {isOwner && <Button variant="ghost" icon={<DeleteOutlined />} onClick={destroy} className="sm:col-span-3 lg:col-span-1">销毁作品</Button>}
     </div>
   );
 }

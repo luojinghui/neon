@@ -1,4 +1,5 @@
-export type Beauty = { smooth: number; whiten: number; blush: number; glow: number };
+/** `slim`, `lip` and `shade` need face landmarks and are handled in makeup.ts. */
+export type Beauty = { smooth: number; whiten: number; blush: number; glow: number; slim: number; lip: number; shade: string };
 
 // One luminance plane per blur. Symmetric exponential sweeps keep the work per
 // pixel constant even when the blur radius increases for a full-size export.

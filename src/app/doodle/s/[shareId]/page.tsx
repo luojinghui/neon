@@ -46,9 +46,9 @@ export default async function DoodleSharePage({ params }: SharePageProps) {
           <div className="mx-auto flex h-28 w-28 rotate-6 items-center justify-center rounded-xl bg-[#ff7ba8]/60 text-5xl text-[#201a17]">
             <StarFilled />
           </div>
-          <h1 className="mt-10 text-4xl font-black sm:text-5xl">这张涂鸦已经离开星球</h1>
-          <p className="mt-4 font-semibold text-[#6f5f57] dark:text-[#cbb9ae]">{isGone ? '它可能已经到期，或被创建者主动销毁。' : '分享地址似乎不完整，检查一下链接再来看看吧。'}</p>
-          <Link href="/doodle" className={buttonClassName({ variant: 'primary', className: 'mt-8' })}><CameraOutlined />生成我的今日角色</Link>
+          <h1 className="mt-10 text-4xl font-black sm:text-5xl">作品已失效</h1>
+          <p className="mt-4 font-semibold text-[#6f5f57] dark:text-[#cbb9ae]">{isGone ? '已到期或被销毁' : '请检查链接是否完整'}</p>
+          <Link href="/doodle" className={buttonClassName({ variant: 'primary', className: 'mt-8' })}><CameraOutlined />去画镜</Link>
         </div>
       </main>
     );
@@ -70,15 +70,13 @@ export default async function DoodleSharePage({ params }: SharePageProps) {
         </div>
 
         <section className="rounded-lg border border-border/70 bg-surface/75 p-5">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#79e7c2]/30 px-4 py-2 text-sm font-bold text-foreground"><StarFilled />今日角色已送达</div>
-          <p className="mt-7 text-sm font-black uppercase tracking-[0.2em] text-[#88746a] dark:text-[#cbb9ae]">TODAY&apos;S SOUL ROLE</p>
-          <h1 className="mt-2 text-4xl font-black leading-tight sm:text-5xl">{share.title}</h1>
-          <p className="mt-4 font-semibold text-[#6f5f57] dark:text-[#cbb9ae]">生成于 {createdAt}</p>
+          <h1 className="text-4xl font-black leading-tight sm:text-5xl">{share.title}</h1>
+          <p className="mt-4 font-semibold text-[#6f5f57] dark:text-[#cbb9ae]">{createdAt}</p>
           <div className="mt-6 rounded-lg bg-[#fff0b8] p-4 text-sm font-bold text-[#5d4c43]">
-            <ClockCircleOutlined className="mr-2" />这条分享有效至 {expiresAt}，到期后图片会自动删除。
+            <ClockCircleOutlined className="mr-2" />有效至 {expiresAt}
           </div>
           <ShareActions id={share.id} title={share.title} imageUrl={share.imageUrl} pageUrl={pageUrl} />
-          <Link href="/doodle" className={buttonClassName({ block: true, className: 'mt-8' })}><CameraOutlined />我也要拍一张</Link>
+          <Link href="/doodle" className={buttonClassName({ block: true, className: 'mt-8' })}><CameraOutlined />我也拍一张</Link>
         </section>
       </div>
     </main>

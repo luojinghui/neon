@@ -157,7 +157,7 @@ export default function PhotoEntry() {
         <Modal open width={380} centered title="换图" footer={null} onCancel={() => open(null)}>
           <div className={s.sheet}>
             {actions}
-            <p>换图会清空当前编辑</p>
+            <p>将清空当前编辑</p>
           </div>
         </Modal>
       )}
