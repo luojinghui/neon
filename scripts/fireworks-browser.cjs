@@ -12,6 +12,8 @@ async function load(p, url) {
     });
   }
   await p.goto(url, { timeout: 60000 });
+  // The dev server's own badge covers the bottom left corner.
+  await p.addStyleTag({ content: 'nextjs-portal { display: none; }' });
   await p.waitForFunction(() => document.querySelector('canvas')?.width > 300);
 }
 function btn(p, name) {
@@ -45,6 +47,11 @@ async function returnToOrder(p) {
 }
 const sky = (p) => p.locator('main > canvas');
 const timeline = (p) => p.getByLabel('播放进度', { exact: true });
+// Skip to the last second, so the end of a show is reached by playing.
+const nearEnd = (p) => timeline(p).evaluate((e) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.max - 1);
+  e.dispatchEvent(new Event('input', { bubbles: true }));
+});
 async function waitForTime(p, at, timeout = 22000) {
   await p.waitForFunction((t) => Number(document.querySelector('[aria-label="播放进度"]')?.value) >= t, at, { timeout });
 }
@@ -167,7 +174,7 @@ async function checkCards(browser) {
   const random = await world(p).getAttribute('class');
   await click(p, '上一套');
   assert.notEqual(await world(p).getAttribute('class'), random);
-  await tab(p, '文字与日期').click();
+  await tab(p, '照片与文字').click();
   await phase(p, 'card');
   assert.equal(await p.getByLabel('收件人', { exact: true }).inputValue(), '小婷');
   assert.equal(await p.getByLabel('落款', { exact: true }).inputValue(), '小初');
@@ -332,10 +339,330 @@ async function checkCards(browser) {
   await calm.close();
 }
 
+// A photo in the card window, and the card a recipient sends back.
+async function checkReply(browser) {
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const sender = await browser.newContext(phone);
+  const p = await sender.newPage();
+  await load(p, origin);
+  await click(p, '创作');
+  await btn(p, '卡片').click();
+  await phase(p, 'sealed');
+  await tab(p, '照片与文字').click();
+  await phase(p, 'card');
+  await shot(p, 'photo-empty');
+  const file = p.getByLabel('选择卡片照片', { exact: true });
+  await file.setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await p.getByText('图片无法读取，换一张试试').waitFor();
+  // A tall photo: red above, green below, so the framing is visible in the pixels.
+  const png = await p.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1800;
+    const c = canvas.getContext('2d');
+    const sky = c.createLinearGradient(0, 0, 0, 1800);
+    ['#ff4d6d', '#ffd166', '#06d6a0'].forEach((color, i) => sky.addColorStop(i / 2, color));
+    c.fillStyle = sky;
+    c.fillRect(0, 0, 900, 1800);
+    c.fillStyle = '#fff';
+    c.beginPath();
+    c.arc(450, 700, 220, 0, 7);
+    c.fill();
+    return canvas.toDataURL().split(',')[1];
+  });
+  await file.setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await photo(p).waitFor();
+  assert.equal(await p.getByRole('alert').filter({ hasText: '图片' }).count(), 0);
+  const position = (q) => photo(q).evaluate((e) => e.style.objectPosition);
+  assert.equal(await position(p), '50% 35%');
+  assert.equal(await veil(p), 0);
+  const box = await photo(p).boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(100);
+  const dragged = parseFloat((await position(p)).split(' ')[1]);
+  const travel = await photo(p).evaluate((e) => {
+    const box = e.getBoundingClientRect();
+    return Math.max(box.width / e.naturalWidth, box.height / e.naturalHeight) * e.naturalHeight - box.height;
+  });
+  assert.ok(Math.abs(dragged - (35 - 3000 / travel)) < 0.5, 'The photo follows the whole drag');
+  await p.getByRole('group', { name: '照片取景，用方向键移动' }).focus();
+  await p.keyboard.press('ArrowUp');
+  assert.ok(Math.abs(parseFloat((await position(p)).split(' ')[1]) - dragged - 5) < 0.01, 'Arrow keys move the photo like a drag');
+  await shot(p, 'photo-picked');
+  await click(p, '移除照片');
+  await btn(p, '添加照片').waitFor();
+  assert.equal(await photo(p).count(), 0);
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('main > canvas')).opacity === '1');
+  await file.setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await photo(p).waitFor();
+  await click(p, '完成');
+  await click(p, '分享');
+  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
+  await click(p, '生成链接');
+  const url = await p.getByLabel('邀请链接').inputValue();
+  const id = new URL(url).searchParams.get('invite');
+  const api = base + '/api/fireworks/';
+  const { card } = await (await p.request.get(api + id)).json();
+  assert.deepEqual(card.photo, { x: 0.5, y: 0.35 });
+  const stored = await p.request.get(api + id + '/card/photo');
+  assert.match(stored.headers()['content-type'], /^image\/(webp|jpeg)$/);
+  assert.ok((await stored.body()).length < 160 * 1024);
+  console.log('card photo, framing and upload OK');
+
+  await Promise.all([answerCard(browser, phone, p, url, card), missingPhoto(browser, url)]);
+  await sender.close();
+}
+const photo = (p) => p.getByRole('img', { name: '卡片照片' });
+const veil = (p) => sky(p).evaluate((e) => Number(getComputedStyle(e).opacity));
+async function answerCard(browser, phone, p, url, card) {
+  const api = base + '/api/fireworks/';
+  const recipient = await browser.newContext(phone);
+  const q = await recipient.newPage();
+  await load(q, url);
+  await phase(q, 'sealed');
+  await swipe(q, 0, 0);
+  await phase(q, 'card');
+  await q.waitForTimeout(900);
+  assert.equal(await veil(q), 0);
+  assert.ok(await photo(q).evaluate((e) => e.complete && e.naturalWidth > 0));
+  await aligned(q);
+  await contained(q);
+  await shot(q, 'photo-read');
+  await click(q, '看烟花');
+  await q.waitForTimeout(350);
+  const half = await veil(q);
+  assert.ok(half > 0 && half < 1, 'The night fades in over the photo: ' + half);
+  await shot(q, 'photo-leaving');
+  await phase(q, 'gone');
+  assert.equal(await btn(q, '回赠一张').count(), 0);
+  await nearEnd(q);
+  await btn(q, '回赠一张').waitFor({ timeout: 8000 });
+  await q.waitForTimeout(600);
+  await shot(q, 'reply-offer');
+  await clickAction(q, '看卡片');
+  await phase(q, 'card');
+  await q.waitForTimeout(100);
+  assert.equal(await veil(q), 0);
+  await aligned(q);
+  await click(q, '看烟花');
+  await phase(q, 'gone');
+  await nearEnd(q);
+  await btn(q, '回赠一张').click({ timeout: 8000 });
+  await phase(q, 'card');
+  await btn(q, '下一步').waitFor();
+  assert.equal(new URL(q.url()).search, '');
+  assert.equal(await q.getByLabel('收件人', { exact: true }).inputValue(), card.from);
+  assert.equal(await q.getByLabel('落款', { exact: true }).inputValue(), card.to);
+  assert.equal(await q.getByLabel('标题', { exact: true }).inputValue(), '收到啦');
+  assert.equal(await photo(q).count(), 0, 'The received photo is not reused');
+  await q.waitForTimeout(700);
+  await aligned(q);
+  await shot(q, 'reply-edit');
+  await click(q, '下一步');
+  await q.waitForTimeout(400);
+  assert.equal(await world(q).count(), 0, 'Sharing starts over the open sky');
+  await shot(q, 'reply-share');
+  await click(q, '生成链接');
+  const back = await q.getByLabel('邀请链接').inputValue();
+  const answer = await (await q.request.get(api + new URL(back).searchParams.get('invite'))).json();
+  assert.deepEqual(answer.card.look, card.look);
+  assert.equal(answer.card.photo, undefined);
+  assert.equal(answer.show.text, '收到你的烟花');
+  await q.keyboard.press('Escape');
+  await q.goBack();
+  await phase(q, 'sealed');
+  await load(p, url);
+  await phase(p, 'sealed');
+  await swipe(p, 0, 0);
+  await phase(p, 'card');
+  await click(p, '看烟花');
+  await phase(p, 'gone');
+  await nearEnd(p);
+  await btn(p, '再看一次').waitFor({ timeout: 8000 });
+  assert.equal(await btn(p, '回赠一张').count(), 0, 'The sender is not asked to answer their own card');
+  console.log('reply OK');
+  await recipient.close();
+}
+async function missingPhoto(browser, url) {
+  // Without the photo file the card still opens on the distant lake.
+  const wide = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const w = await wide.newPage();
+  await w.route('**/card/photo', (route) => route.abort());
+  await load(w, url);
+  await swipe(w, 0, 0);
+  await phase(w, 'card');
+  await w.waitForTimeout(900);
+  assert.equal(await photo(w).count(), 0);
+  assert.equal(await veil(w), 1);
+  await w.unroute('**/card/photo');
+  await load(w, url);
+  await swipe(w, 0, 0);
+  await phase(w, 'card');
+  await photo(w).waitFor();
+  await w.waitForTimeout(400);
+  await aligned(w);
+  await contained(w);
+  await shot(w, 'photo-wide');
+  await click(w, '看烟花');
+  await phase(w, 'gone');
+  await nearEnd(w);
+  await btn(w, '回赠一张').waitFor({ timeout: 8000 });
+  await w.waitForTimeout(600);
+  await shot(w, 'reply-wide');
+  console.log('landscape and missing photo OK');
+  await wide.close();
+}
+
+// The lowest tenth of the opening frame, clear of the fireworks and their glow on the ground. With reduced motion the scenery there holds still,
+// so equal works give equal pixels.
+async function openingFrame(p) {
+  await reveal(p, '暂停');
+  await click(p, '暂停');
+  await timeline(p).fill('0');
+  await p.waitForTimeout(500);
+  return sky(p).evaluate((canvas) => {
+    const part = document.createElement('canvas');
+    part.width = canvas.width;
+    part.height = Math.floor(canvas.height / 10);
+    part.getContext('2d').drawImage(canvas, 0, part.height - canvas.height);
+    return part.toDataURL();
+  });
+}
+async function checkBackdrops(browser) {
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' };
+  const context = await browser.newContext(phone);
+  const p = await context.newPage();
+  await load(p, origin);
+  await click(p, '创作');
+  const row = btn(p, '背景');
+  const theme = async (name) => {
+    await click(p, '主题与配色');
+    await tab(p, name).click();
+    await click(p, '完成');
+  };
+  assert.match(await row.innerText(), /湖畔 · 余晖/);
+  await theme('生日');
+  assert.match(await row.innerText(), /游乐园 · 粉紫/);
+  await theme('纪念日');
+  assert.match(await row.innerText(), /湖畔 · 余晖/);
+  await row.click();
+  await click(p, '月球');
+  await click(p, '完成');
+  await theme('跨年');
+  assert.match(await row.innerText(), /月球 · 深夜/, 'A picked backdrop is not replaced by a theme');
+  await row.click();
+  await click(p, '演唱会');
+  await tab(p, '粉紫').click();
+  await click(p, '雪镇');
+  await click(p, '演唱会');
+  assert.equal(await tab(p, '粉紫').getAttribute('aria-selected'), 'true', 'Each scene remembers its tone');
+  await p.waitForTimeout(700);
+  await shot(p, 'backdrop-picker');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click(p, '试看');
+  const sent = await openingFrame(p);
+  await click(p, '返回编辑');
+  await btn(p, '演唱会').waitFor();
+  await click(p, '完成');
+  const publish = async () => {
+    await click(p, '分享');
+    if (await p.getByRole('switch', { name: '先看卡片' }).isChecked()) await toggle(p, '先看卡片');
+    const note = await p.getByText('照片会随链接上传').count();
+    await click(p, '生成链接');
+    const url = await p.getByLabel('邀请链接').inputValue();
+    const api = base + '/api/fireworks/' + new URL(url).searchParams.get('invite');
+    await p.keyboard.press('Escape');
+    await p.getByLabel('邀请链接').waitFor({ state: 'hidden' });
+    return { url, api, note, show: (await (await p.request.get(api)).json()).show };
+  };
+  const stage = await publish();
+  assert.deepEqual(stage.show.backdrop, { scene: 'stage', tone: 'candy' });
+  assert.equal(stage.note, 0);
+  const guest = await browser.newContext(phone);
+  const q = await guest.newPage();
+  await load(q, stage.url);
+  await click(q, '开始观看');
+  assert.ok((await openingFrame(q)) === sent, 'The recipient sees the backdrop of the preview');
+  console.log('backdrop themes, tones and sharing OK');
+
+  await click(p, '创作');
+  await btn(p, '背景').click();
+  const choosePhoto = (buffer) => p.getByLabel('选择背景照片').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer });
+  await choosePhoto(Buffer.from('not an image'));
+  await p.getByText('图片无法读取，换一张试试').waitFor();
+  const png = await p.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800;
+    canvas.height = 1200;
+    const c = canvas.getContext('2d');
+    for (let x = 0; x < 1800; x += 100) {
+      c.fillStyle = `hsl(${x / 5} 80% 85%)`;
+      c.fillRect(x, 0, 100, 1200);
+    }
+    return canvas.toDataURL().split(',')[1];
+  });
+  await choosePhoto(Buffer.from(png, 'base64'));
+  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
+  await p.getByRole('slider', { name: '亮度' }).fill('100');
+  await p.getByRole('slider', { name: '放大' }).fill('150');
+  await p.waitForTimeout(400);
+  await p.mouse.move(200, 120);
+  await p.mouse.down();
+  await p.mouse.move(120, 150, { steps: 5 });
+  await p.mouse.up();
+  await p.getByRole('group', { name: '照片取景，用方向键移动' }).press('ArrowRight');
+  for (const name of ['城市', '树影', '无', '湖岸']) {
+    await tab(p, name).click();
+    await p.waitForTimeout(250);
+    await shot(p, 'backdrop-photo-' + name);
+  }
+  await tab(p, '无').click();
+  await click(p, '完成');
+  assert.match(await row.innerText(), /我的照片/);
+  const own = await publish();
+  assert.equal(own.note, 1);
+  const { x, ...framing } = own.show.backdrop.photo;
+  assert.ok(x > 0.5 && x < 1, 'Dragging left moves towards the right of the photo');
+  assert.deepEqual({ ...framing, y: 0 }, { y: 0, zoom: 1.5, light: 1, base: 'none' });
+  const picture = await p.request.get(own.api + '/photo');
+  assert.match(picture.headers()['content-type'], /^image\/(webp|jpeg)$/);
+  assert.ok((await picture.body()).length < 300 * 1024);
+  await click(p, '创作');
+  await click(p, '预览');
+  const mine = await openingFrame(p);
+  await load(q, own.url);
+  await click(q, '开始观看');
+  // toDataURL throws on a tainted canvas, which would also stop recording.
+  assert.notEqual(mine, sent);
+  assert.ok((await openingFrame(q)) === mine, 'The recipient sees the framed photo');
+  await click(q, '录制');
+  await btn(q, '结束录制').waitFor();
+  await q.waitForTimeout(1500);
+  await click(q, '结束录制');
+  await q.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
+  console.log('backdrop photo, sharing and recording OK');
+
+  await load(p, origin);
+  await clickAction(p, '观赏设置');
+  await click(p, '分享记录');
+  await btn(p, '删除分享记录').first().click();
+  await click(p, '确认删除');
+  await btn(p, '确认删除').waitFor({ state: 'hidden' });
+  assert.equal((await p.request.get(own.api + '/photo')).status(), 404);
+  assert.equal((await p.request.get(stage.api)).status(), 200);
+  console.log('backdrop photo revoked with its link OK');
+  await context.close();
+  await guest.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
-  if (process.env.FIREWORKS_QA_ONLY === 'card') {
-    await checkCards(browser).catch((error) => {
+  const only = { card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
+  if (only) {
+    await only(browser).catch((error) => {
       console.error(error);
       process.exitCode = 1;
     });
@@ -811,6 +1138,8 @@ async function checkCards(browser) {
     await q.locator('#game-fireworks').getByRole('heading', { name: '烟花', exact: true }).waitFor();
     console.log('reduced motion and landscape OK');
     await checkCards(browser);
+    await checkReply(browser);
+    await checkBackdrops(browser);
     assert.deepEqual(errors, []);
   } catch (e) {
     console.error(e);

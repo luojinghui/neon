@@ -12,6 +12,10 @@ import { paintOutline } from './renderer';
 import { endings, palette, presets, sequenceFor, showDuration, showLengths, type Show, type Outline, type Segment } from './show';
 import { CueList, label } from './CueList';
 import { EndingPicker, type Outro } from './EndingPicker';
+import { Slider } from './Slider';
+import { BackdropArt, BackdropPicker } from './backdrop/BackdropPicker';
+import { describe } from './backdrop/choice';
+import type { BackdropDraft } from './backdrop/useBackdrop';
 import type { Sound } from './sound';
 import styles from './Editor.module.css';
 
@@ -40,6 +44,7 @@ type Props = {
   share: () => void;
   cardName: string;
   cardEditor: ReactNode;
+  backdrop: BackdropDraft;
   settings: {
     fx: boolean;
     music: boolean;
@@ -129,39 +134,6 @@ async function processPhoto(
   for (let i = 3; i < data.length; i += 4) if (data[i] < 30) clear++;
   const { sample } = analysePhoto(source, frame, clear > canvas.width * canvas.height * 0.25 ? undefined : await detector(), pixels);
   return { source, crop, preview: canvas.toDataURL('image/webp', 0.86), density, sample, points: sample(density) };
-}
-
-function Slider({
-  label,
-  value,
-  zoom,
-  disabled,
-  change
-}: {
-  label: string;
-  value: number;
-  zoom?: boolean;
-  disabled: boolean;
-  change: (value: number) => void;
-}) {
-  return (
-    <label className={styles.slider}>
-      {label}
-      <input
-        type="range"
-        min={zoom ? 100 : 0}
-        max={zoom ? 300 : 100}
-        aria-label={label}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => change(e.currentTarget.valueAsNumber)}
-      />
-      <span>
-        {value}
-        {zoom && '%'}
-      </span>
-    </label>
-  );
 }
 
 // Drag the bounded source, then run the detector once on the chosen crop.
@@ -526,6 +498,7 @@ export const pages = {
   sound: '声音',
   text: '文字',
   ending: '收尾',
+  scene: '背景',
   card: '礼品卡',
   look: '主题与配色',
   sort: '移到第几位',
@@ -551,7 +524,8 @@ export function Editor({
   fit,
   thumbnails,
   cardName,
-  cardEditor
+  cardEditor,
+  backdrop
 }: Props) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [index, select] = useState(0);
@@ -689,8 +663,8 @@ export function Editor({
     const idx = page === 'ending' ? 'end' : page === 'text' ? position : selected;
     const last = plan.finale;
     const at = idx === 'end' && last ? last.at + 0.43 * (last.end - last.at) : plan.slots[Number(idx)]?.still;
-    // 编辑卡片时画窗里是远景烟花，不停在某一帧。
-    still(proposal, page === 'card' ? null : (at ?? 1.45));
+    // 编辑卡片、挑选背景时燃放远景烟花作参考，不停在某一帧。
+    still(proposal, page === 'card' || page === 'scene' ? null : (at ?? 1.45));
   }, [active, page, position, selected, proposal, plan, still]);
   async function loadSong(file?: File) {
     if (!file || loading) return;
@@ -820,6 +794,17 @@ export function Editor({
             </Button>
           </div>
           <div className={styles.lastRow}>
+            <Icon name="picture" size="lg" tone="primary" />
+            <Button variant="ghost" block align="start" data-ui-surface="" aria-label="背景" onClick={() => changePage('scene')}>
+              背景
+              <span className={styles.outroLabel}>{describe(show.backdrop)}</span>
+              <span className={styles.backdropThumb}>
+                <BackdropArt value={show.backdrop} photo={backdrop.photo} color={show.color} />
+              </span>
+              <Icon name="right" size="sm" />
+            </Button>
+          </div>
+          <div className={styles.lastRow}>
             <Icon name="gift" size="lg" tone="primary" />
             <Button variant="ghost" block align="start" data-ui-surface="" aria-label="卡片" onClick={() => changePage('card')}>
               卡片
@@ -843,6 +828,9 @@ export function Editor({
         </>
       )}
       {page === 'card' && cardEditor}
+      {page === 'scene' && (
+        <BackdropPicker draft={backdrop} color={show.color} preview={() => preview(shared)} done={done} />
+      )}
       {page === 'clear' && (
         <div className={styles.actions}>
           <Button variant="ghost" onClick={done}>
@@ -959,7 +947,8 @@ export function Editor({
                   const i = previous.words.findIndex((word) => word === x);
                   return i < 0 ? x : next.words[i];
                 }),
-                color: show.color === previous.color ? next.color : show.color
+                color: show.color === previous.color ? next.color : show.color,
+                backdrop: backdrop.follow(next.theme)
               });
             }}
           />

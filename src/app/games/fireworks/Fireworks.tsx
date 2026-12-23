@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
 import { TopBar, TopBarBack } from '@/components/topbar';
@@ -15,15 +15,18 @@ import { Switch } from '@/components/ui/switch';
 import { Sound } from './sound';
 import { player } from './player';
 import { Editor, OutlinePreview, pages, type Page } from './Editor';
-import { historyItems, link, publish, read, revoke } from './links';
+import { historyItems, link, publish, read, readPhoto, revoke } from './links';
+import { openPhoto } from './backdrop/photo';
+import { useBackdrop } from './backdrop/useBackdrop';
 import { characters, validGreeting } from '@/lib/fireworksText';
 import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
 import type { Phase } from './card/GiftCard';
 import { suiteName, type Card } from './card/model';
+import { openPicture } from './card/photo';
 import { useCard } from './card/useCard';
-import { initial, clipRange, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
+import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
 import styles from './fireworks.module.css';
 
 const loadGift = () => import('./card/GiftCard');
@@ -31,6 +34,7 @@ const GiftCard = dynamic(loadGift, { ssr: false });
 const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
+type Received = { show: Show; card: Card };
 type State = { members: string[]; host: string; start: number; now: number };
 const titles = {
   edit: '创作',
@@ -135,16 +139,29 @@ function Chapters({ show, time, jump, thumbs }: { thumbs: string[]; show: Show; 
 
 export default function Fireworks() {
   const id = useSearchParams().get('invite') || '';
-  return <Stage key={id} id={id} />;
+  const router = useRouter();
+  // 回赠的底稿只在本页传递，不写进地址；返回上一页仍是收到的那张。
+  const [source, setSource] = useState<Received>();
+  return (
+    <Stage
+      key={id}
+      id={id}
+      source={id ? undefined : source}
+      reply={(received) => {
+        setSource(received);
+        router.push('/games/fireworks');
+      }}
+    />
+  );
 }
-function Stage({ id }: { id: string }) {
+function Stage({ id, source, reply }: { id: string; source?: Received; reply: (received: Received) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof player> | null>(null);
   const [audio] = useState(() => new Sound());
   const [song, setSong] = useState<AudioBuffer>();
-  const [show, setShow] = useState<Show>(initial);
+  const [show, setShow] = useState<Show>(() => (source ? replyShow(source.show) : initial));
   const duration = showDuration(show);
-  const [page, changePage] = useState<Page>('main');
+  const [page, changePage] = useState<Page>(source ? 'card' : 'main');
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [sync, setSync] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -172,10 +189,13 @@ function Stage({ id }: { id: string }) {
   const [room, setRoom] = useState<State>();
   const [offline, setOffline] = useState(false);
   const [asShared, setAsShared] = useState(false);
-  const draft = useCard(show.theme);
+  const draft = useCard(show.theme, source?.card);
+  const { setPicture } = draft;
   const [received, setReceived] = useState<Card>();
   const resume = useRef(0);
   const card = received ?? draft.card;
+  const backdrop = useBackdrop(engine, canvas, show.backdrop, setShow);
+  const { apply: paintBackdrop, setPhoto: setBackdropPhoto } = backdrop;
   const socket = useRef<Socket | null>(null);
   const last = useRef(0);
   const host = !!room?.host && room.host === socket.current?.id;
@@ -185,6 +205,8 @@ function Stage({ id }: { id: string }) {
   const editable = !id;
   const paired = !offline && !!room?.host && room.members.length === 2;
   const editing = panel === 'edit';
+  // 挑选背景时可以直接拖动上方的画面：照片用来取景，其他场景环视。
+  const framing = editing && page === 'scene';
   // 礼物和卡片盖住夜空的阶段；编辑面板里的小预览不算。
   const wrapped = !!gift && gift !== 'gone' && !editing;
   const viewing = !cover && (editable ? time !== null : kind === 'show' || (together && playing));
@@ -198,8 +220,14 @@ function Stage({ id }: { id: string }) {
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const invite = records.find((x) => x.id === id);
 
+  function settle() {
+    if (!framing) return;
+    engine.current?.center();
+    setShifted(false);
+  }
   function open(next: Panel) {
     setError('');
+    settle();
     if (next === 'history') setRecords(historyItems());
     if (next === 'edit') placeGift(page);
     setPanel(next);
@@ -219,24 +247,47 @@ function Stage({ id }: { id: string }) {
           // The host already chose to enter from the creation or history panel.
           const host = entry.kind === 'room' && localRecords.some((item) => item.id === id);
           // 卡片代码加载失败时退回原有封面，烟花仍可观看。
-          const ready = !host && entry.card && (await loadGift().catch(() => null));
-          if (cancelled) return;
+          // 背景照片取不到时显示湖畔，烟花照常。
+          const scenery = async () => {
+            const photo =
+              entry.show.backdrop?.scene === 'photo' ? await readPhoto(id).then(openPhoto).catch(() => undefined) : undefined;
+            if (!cancelled) await paintBackdrop(entry.show.backdrop, photo);
+            return photo;
+          };
+          // 画窗照片取不到时，窗里仍是远处的夜空。
+          const picture = !host && entry.card?.photo ? readPhoto(id, '/card').then(openPicture).catch(() => undefined) : undefined;
+          const [ready, photo, framed] = await Promise.all([
+            !host && entry.card && loadGift().catch(() => null),
+            scenery(),
+            picture
+          ]);
+          if (cancelled) {
+            if (framed) URL.revokeObjectURL(framed.url);
+            return;
+          }
           if (host) setCover(false);
           if (ready) {
             setReceived(entry.card);
+            setPicture(framed);
             setGift('sealed');
           }
           setKind(entry.kind);
+          setBackdropPhoto(photo);
           setShow(entry.show);
         })
         .catch((e) => {
           if (!cancelled) setFailure(e.message);
         });
+    else if (source) {
+      // 回赠直接从写卡片开始。
+      setPanel('edit');
+      setGift('card');
+    }
     return () => {
       cancelled = true;
       instance.dispose();
     };
-  }, [id, audio, reveal]);
+  }, [id, source, audio, reveal, paintBackdrop, setBackdropPhoto, setPicture]);
 
   const still = useCallback(
     (model: Show, offset: number | null) => {
@@ -362,7 +413,14 @@ function Stage({ id }: { id: string }) {
   function placeGift(page: Page) {
     setGift(page === 'card' && draft.enabled ? 'sealed' : undefined);
   }
+  // 回赠写完卡片就去分享，背后换回夜空。
+  function finishCard() {
+    if (!source) return turn('main');
+    open('show');
+    setGift(undefined);
+  }
   function turn(next: Page) {
+    settle();
     changePage(next);
     placeGift(next);
   }
@@ -378,7 +436,15 @@ function Stage({ id }: { id: string }) {
   async function create(type: 'show' | 'room') {
     setBusy(true);
     try {
-      const item = await publish(type, show, draft.snapshot());
+      const item = await publish(
+        type,
+        show,
+        draft.snapshot(),
+        {
+          backdrop: show.backdrop?.scene === 'photo' ? backdrop.photo?.blob : undefined,
+          card: draft.enabled ? draft.picture?.blob : undefined
+        }
+      );
       setRecords(historyItems());
       setRecord(item);
       open('copy');
@@ -556,7 +622,7 @@ function Stage({ id }: { id: string }) {
           viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
         }
         onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0 || cover || wrapped || panel || recording.capturing) return;
+          if (!e.isPrimary || e.button !== 0 || cover || wrapped || (panel && !framing) || recording.capturing) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
           setCursor(undefined);
@@ -567,10 +633,11 @@ function Stage({ id }: { id: string }) {
           const dx = e.clientX - d.x,
             dy = e.clientY - d.y;
           if (!d.moved && Math.hypot(dx, dy) < 6) return;
-          if (!d.moved) setShifted(true);
           d.moved = true;
           d.x = e.clientX;
           d.y = e.clientY;
+          if (framing && show.backdrop?.scene === 'photo') return backdrop.drag(dx, dy);
+          setShifted(true);
           engine.current?.pan(dx / e.currentTarget.clientWidth, dy / e.currentTarget.clientHeight);
         }}
         onLostPointerCapture={(e) => {
@@ -580,7 +647,7 @@ function Stage({ id }: { id: string }) {
           const d = drag.current;
           if (!d || e.pointerId !== d.id) return;
           drag.current = null;
-          if (d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
+          if (framing || d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
           if (!controls || (viewing && !finished)) {
             viewer.toggle();
             return;
@@ -618,6 +685,8 @@ function Stage({ id }: { id: string }) {
       {gift && !failure && (
         <GiftCard
           card={card}
+          picture={draft.picture?.url}
+          aim={editing ? (photo) => draft.edit({ photo }) : undefined}
           phase={gift}
           change={setGift}
           sky={canvas}
@@ -712,6 +781,22 @@ function Stage({ id }: { id: string }) {
           {time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
           <div className={styles.bottom} hidden={recording.capturing || !!recording.result}>
             {caption && <p className={styles.hint}>{caption}</p>}
+            {received && !invite && finished && gift === 'gone' && (
+              <div className={styles.create}>
+                <Button
+                  data-pill=""
+                  size="lg"
+                  variant="primary"
+                  icon={<Icon name="gift" />}
+                  onClick={() => {
+                    if (viewer.fullscreen) viewer.exit();
+                    reply({ show, card: received });
+                  }}
+                >
+                  回赠一张
+                </Button>
+              </div>
+            )}
             {home && controls && !panel && (
               <div className={styles.create}>
                 <Button data-pill="" size="lg" variant="primary" icon={<Icon name="edit" />} onClick={() => open('edit')}>
@@ -818,7 +903,7 @@ function Stage({ id }: { id: string }) {
           body: { overflowX: 'hidden', overscrollBehavior: 'none' }
         }}
         swipeToClose
-        rootClassName={styles.composerRoot + (page === 'card' ? ' ' + styles.seeThrough : '')}
+        rootClassName={styles.composerRoot + (page === 'card' || page === 'scene' ? ' ' + styles.seeThrough : '')}
         className={styles.editor}
         open={editing}
         aria-label={pages[page]}
@@ -879,7 +964,8 @@ function Stage({ id }: { id: string }) {
           page={page}
           changePage={turn}
           cardName={draft.enabled ? suiteName(card.look) : '已关闭'}
-          cardEditor={<CardEditor draft={draft} show={setGift} done={() => turn('main')} />}
+          cardEditor={<CardEditor draft={draft} reply={!!source} show={setGift} done={finishCard} />}
+          backdrop={backdrop}
           active={editing}
           thumbnails={setThumbs}
           still={still}
@@ -985,6 +1071,7 @@ function Stage({ id }: { id: string }) {
                 {sync && '限两人，由你开场。'}链接 30 天内有效。
                 {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
+                {(show.backdrop?.scene === 'photo' || (draft.enabled && draft.picture)) && '照片会随链接上传，持有链接的人可以看到。'}
               </small>
               <div className={styles.row}>
                 <Button

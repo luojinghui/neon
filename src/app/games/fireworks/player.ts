@@ -152,6 +152,7 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     pan: scene.pan,
     center: scene.center,
     toWorld: scene.toWorld,
+    backdrop: scene.backdrop,
     set(showing: Show, reduce: boolean, cover = false) {
       if (showing !== show) {
         show = showing;

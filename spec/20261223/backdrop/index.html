@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>烟花背景 · 设计预览</title>
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<main class="bench" data-view="phone">
+  <div class="device">
+    <canvas class="sky" tabindex="0" aria-label="烟花夜空，拖动环视"></canvas>
+    <canvas class="ghost" aria-hidden="true"></canvas>
+    <header class="topbar">
+      <button class="icon" id="back" aria-label="返回编辑"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span>烟花</span>
+      <button class="icon" id="mute" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M15 9q3 3 0 6M18 6q6 6 0 12"/><path class="off" d="M16 10l5 5m0-5-5 5"/></svg></button>
+    </header>
+    <button class="primary create" id="create">创作</button>
+    <div class="dock">
+      <button class="icon" id="pause" aria-label="暂停"><svg viewBox="0 0 24 24"><path class="pausing" d="M8 5v14M16 5v14"/><path class="playing" d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/></svg></button>
+      <input type="range" id="seek" min="0" max="30" step="0.1" value="0" aria-label="播放进度">
+      <time>0:00</time>
+      <button class="text" id="again">重播</button>
+    </div>
+    <section class="sheet" aria-label="创作">
+      <header><button class="icon" id="up" aria-label="返回创作"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1></h1><button class="icon" id="close" aria-label="收起"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div data-page="main">
+        <div class="seg" id="themes" role="group" aria-label="烟花主题"><button data-theme="birthday">生日</button><button data-theme="anniversary">纪念日</button><button data-theme="newyear">跨年</button></div>
+        <ol class="cues"></ol>
+        <button class="row" id="open-scene"><span>背景</span><span class="value"></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        <div class="foot"><button class="primary" data-play>完整预览</button></div>
+      </div>
+      <div data-page="scene">
+        <div class="tiles" role="group" aria-label="场景"></div>
+        <div class="tones" role="group" aria-label="天色"></div>
+        <div class="photo" hidden>
+          <p>在上方拖动取景。照片会随链接上传，有链接的人都能看到。</p>
+          <label><span>亮度</span><input type="range" id="light" min="0" max="100" value="45"></label>
+          <label><span>放大</span><input type="range" id="zoom" min="100" max="250" value="100"></label>
+          <div class="bases" role="group" aria-label="底部轮廓"><span>底部</span><button data-base="lake">湖岸</button><button data-base="city">城市</button><button data-base="woods">树影</button><button data-base="none">无</button></div>
+        </div>
+        <div class="foot"><button class="soft" id="replace" hidden>换一张</button><button class="soft" data-play>试看</button><button class="primary" id="done">完成</button></div>
+      </div>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/webp" aria-label="选择背景照片" hidden>
+    </section>
+    <p class="toast" role="status" hidden></p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="views" role="group" aria-label="预览尺寸"><button data-view="phone">手机</button><button data-view="desktop">横屏</button></div>
+  </div>
+</main>
+<script>/*__SCRIPT__*/</script>
+</body>
+</html>

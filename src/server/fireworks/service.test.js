@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { mkdtemp, readdir, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, readdir, rm, utimes, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
@@ -33,6 +33,25 @@ const card = {
   date: '2027-02-06',
   dateStyle: 'both'
 };
+
+// The smallest files with a real header: type and size come from the bitstream.
+function webp(width = 1280, height = 800, extra = 0) {
+  const data = Buffer.alloc(40 + extra);
+  data.write('RIFF');
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write('WEBPVP8 ', 8);
+  data.writeUInt32LE(data.length - 20, 16);
+  data.writeUIntBE(0x9d012a, 23, 3);
+  data.writeUInt16LE(width, 26);
+  data.writeUInt16LE(height, 28);
+  return data;
+}
+function jpeg(width = 640, height = 1280) {
+  const size = [height >> 8, height & 255, width >> 8, width & 255];
+  return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 6, 1, 2, 3, 4, 0xff, 0xc0, 0, 11, 8, ...size, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0, 0xff, 0xd9]);
+}
+const framing = { x: 0.5, y: 0.25, zoom: 1.5, light: 0.45, base: 'lake' };
+const pictured = { ...story, backdrop: { scene: 'photo', photo: framing } };
 
 async function fixture(t) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'fireworks-'));
@@ -281,6 +300,197 @@ test('the public API returns a card only when one was sent, and nothing after re
   assert.equal((await fetch(url + sent.id)).status, 404);
 });
 
+test('backdrops keep their published keys and reject anything else', async (t) => {
+  const { store } = await fixture(t);
+  const { places, tones, bases } = require('../../lib/fireworksBackdrop');
+  for (const [i, scene] of places.entries()) {
+    const scenic = { ...story, backdrop: { scene, tone: tones[i % tones.length] } };
+    const { id } = await store.create({ kind: i % 2 ? 'room' : 'show', show: scenic });
+    assert.deepEqual((await store.read(id)).show, scenic);
+  }
+  for (const backdrop of [
+    null,
+    'lake',
+    { scene: 'lake' },
+    { scene: 'desert', tone: 'dusk' },
+    { scene: 'lake', tone: 'noon' },
+    { scene: 'lake', tone: 'dusk', photo: framing },
+    { scene: 'photo', tone: 'dusk' }
+  ])
+    await assert.rejects(store.create({ kind: 'show', show: { ...story, backdrop } }), { name: 'ZodError' });
+  for (const extra of [{ x: -0.1 }, { y: 1.1 }, { zoom: 0.9 }, { zoom: 2.6 }, { light: 2 }, { base: 'sea' }, { src: 'https://example.com' }]) {
+    const photo = await store.savePhoto(webp());
+    const show = { ...story, backdrop: { scene: 'photo', photo: { ...framing, ...extra } } };
+    await assert.rejects(store.create({ kind: 'show', show, photo }), { name: 'ZodError' });
+  }
+  for (const base of bases) {
+    const show = { ...story, backdrop: { scene: 'photo', photo: { ...framing, base } } };
+    await store.create({ kind: 'show', show, photo: await store.savePhoto(jpeg()) });
+  }
+});
+
+test('photo uploads are judged by their content, not their name or declared type', async (t) => {
+  const { store } = await fixture(t);
+  const lossless = webp();
+  lossless.write('VP8L', 12);
+  lossless[20] = 0x2f;
+  lossless.writeUInt32LE((1279 | (719 << 14)) >>> 0, 21);
+  const extended = webp();
+  extended.write('VP8X', 12);
+  extended[20] = 0x10;
+  extended.writeUIntLE(1279, 24, 3);
+  extended.writeUIntLE(959, 27, 3);
+  for (const data of [webp(), jpeg(), lossless, extended]) assert.match(await store.savePhoto(data), /^[a-f0-9]{32}$/);
+  const animated = Buffer.from(extended);
+  animated[20] |= 2;
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(40)]);
+  for (const data of [
+    Buffer.alloc(0),
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'),
+    png,
+    animated,
+    webp(1281, 10),
+    webp(0, 10),
+    jpeg(1281, 10),
+    webp().subarray(0, 32),
+    Buffer.concat([webp(), Buffer.from('<script>')]),
+    jpeg().subarray(0, -2),
+    webp(1280, 800, 512 * 1024),
+    {}
+  ])
+    await assert.rejects(store.savePhoto(data), { status: 400 });
+});
+
+test('a photo expires and is revoked together with its link, and belongs to one link only', async (t) => {
+  const { store, directory, advance } = await fixture(t);
+  const share = async (data) => store.create({ kind: 'show', show: pictured, photo: await store.savePhoto(data) });
+  const [first, second] = [await share(webp()), await share(jpeg())];
+  assert.deepEqual(await store.readPhoto(first.id), { data: webp(), type: 'image/webp' });
+  assert.deepEqual(await store.readPhoto(second.id), { data: jpeg(), type: 'image/jpeg' });
+  assert.equal(JSON.stringify((await store.read(first.id)).show).includes('upload'), false);
+
+  const token = await store.savePhoto(webp());
+  assert.equal(await store.readPhoto(token), null, 'An unclaimed upload is not public');
+  await store.create({ kind: 'room', show: pictured, photo: token });
+  await assert.rejects(store.create({ kind: 'room', show: pictured, photo: token }), { status: 400 });
+  await assert.rejects(store.create({ kind: 'show', show: pictured }), { name: 'ZodError' });
+  await assert.rejects(store.create({ kind: 'show', show: story, photo: token }), { name: 'ZodError' });
+  await assert.rejects(store.create({ kind: 'show', show: pictured, photo: '../' + token }), { name: 'ZodError' });
+
+  assert.equal(await store.revoke(first.id, 'bad'), false);
+  assert.ok(await store.readPhoto(first.id));
+  assert.equal(await store.revoke(first.id, first.key), true);
+  assert.equal(await store.readPhoto(first.id), null);
+  assert.equal((await readdir(directory)).some((name) => name.startsWith(first.id)), false);
+
+  advance(lifetime - 1);
+  assert.ok(await store.readPhoto(second.id));
+  advance(1);
+  assert.equal(await store.readPhoto(second.id), null);
+  assert.equal((await readdir(directory)).some((name) => name.startsWith(second.id)), false);
+});
+
+test('cleanup removes abandoned uploads, orphans and expired links, and keeps live photos', async (t) => {
+  const { store, directory, advance } = await fixture(t);
+  const live = await store.create({ kind: 'show', show: pictured, photo: await store.savePhoto(webp()) });
+  const abandoned = await store.savePhoto(webp());
+  const orphan = 'b'.repeat(32) + '.photo';
+  await writeFile(path.join(directory, orphan), webp());
+  await store.cleanup();
+  assert.equal((await readdir(directory)).length, 4, 'Recent uploads may still be waiting for their link');
+  advance(3600000 + 1000);
+  const fresh = await store.savePhoto(jpeg());
+  const later = new Date(Date.now() + 3600000);
+  await utimes(path.join(directory, fresh + '.upload'), later, later);
+  await store.cleanup();
+  assert.deepEqual((await readdir(directory)).sort(), [fresh + '.upload', live.id + '.json', live.id + '.photo'].sort());
+  assert.equal((await readdir(directory)).includes(abandoned + '.upload'), false);
+  advance(lifetime);
+  await store.cleanup();
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test('the photo API is same-origin, typed by content, size limited and gone after revocation', async (t) => {
+  const { root } = await startService(t);
+  const upload = (body, type = 'image/webp') => fetch(root + 'photo', { method: 'POST', headers: { 'Content-Type': type }, body });
+  assert.equal((await upload(webp(), 'text/html')).status, 400);
+  assert.equal((await upload(Buffer.from('<html></html>'))).status, 400);
+  assert.equal((await upload(webp(1280, 800, 600 * 1024))).status, 413);
+  const sent = await upload(jpeg(), 'image/webp');
+  assert.equal(sent.status, 201);
+  const { photo } = await sent.json();
+  assert.equal((await fetch(root + photo + '/photo')).status, 404);
+  const create = (body) => fetch(root, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const { id, key } = await (await create({ kind: 'room', show: pictured, card, photo })).json();
+  assert.equal((await create({ kind: 'room', show: pictured, photo })).status, 400);
+  const entry = await (await fetch(root + id)).json();
+  assert.deepEqual(entry.show, pictured);
+  assert.deepEqual(entry.card, card);
+  const picture = await fetch(root + id + '/photo');
+  assert.equal(picture.headers.get('content-type'), 'image/jpeg');
+  assert.equal(picture.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(picture.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()), jpeg());
+  const plain = await (await create({ kind: 'show', show })).json();
+  assert.equal((await fetch(root + plain.id + '/photo')).status, 404);
+  assert.equal((await fetch(root + id, { method: 'DELETE', headers: { 'X-Fireworks-Key': key } })).status, 204);
+  assert.equal((await fetch(root + id + '/photo')).status, 404);
+});
+
+test('a card photo is stored apart from the backdrop photo and shares the life of its link', async (t) => {
+  const { store, directory, advance } = await fixture(t);
+  const framed = { ...card, photo: { x: 0.5, y: 0.35 } };
+  const [photo, picture] = [await store.savePhoto(webp()), await store.savePhoto(jpeg())];
+  const both = await store.create({ kind: 'show', show: pictured, card: framed, photo, picture });
+  assert.deepEqual((await store.readPhoto(both.id)).data, webp());
+  assert.deepEqual(await store.readPhoto(both.id, 'card'), { data: jpeg(), type: 'image/jpeg' });
+  assert.deepEqual((await store.read(both.id)).card, framed);
+  const only = await store.create({ kind: 'room', show: story, card: framed, picture: await store.savePhoto(webp()) });
+  assert.equal(await store.readPhoto(only.id), null);
+  assert.ok(await store.readPhoto(only.id, 'card'));
+
+  const token = await store.savePhoto(webp());
+  for (const bad of [
+    { card: framed },
+    { card, picture: token },
+    { picture: token },
+    { card: { ...framed, photo: { x: 2, y: 0 } }, picture: token },
+    { card: { ...framed, photo: { x: 0, y: 0, url: 'x' } }, picture: token },
+    { show: pictured, card: framed, photo: token, picture: token }
+  ])
+    await assert.rejects(store.create({ kind: 'show', show: story, ...bad }), { name: 'ZodError' }, JSON.stringify(bad));
+  // A missing card photo must not leave the claimed backdrop behind.
+  await assert.rejects(store.create({ kind: 'show', show: pictured, card: framed, photo: token, picture: 'c'.repeat(32) }), { status: 400 });
+  const names = await readdir(directory);
+  assert.equal(names.length, 5, names.join());
+
+  assert.equal(await store.revoke(both.id, both.key), true);
+  assert.equal(await store.readPhoto(both.id, 'card'), null);
+  await writeFile(path.join(directory, 'd'.repeat(32) + '.card'), webp());
+  advance(3600000 + 1000);
+  await store.cleanup();
+  assert.deepEqual((await readdir(directory)).sort(), [only.id + '.card', only.id + '.json'].sort());
+  advance(lifetime);
+  assert.equal(await store.readPhoto(only.id, 'card'), null);
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test('the card photo API serves only its own slot', async (t) => {
+  const { root } = await startService(t);
+  const sent = await fetch(root + 'photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg() });
+  const { photo: picture } = await sent.json();
+  const body = JSON.stringify({ kind: 'show', show, card: { ...card, photo: { x: 0, y: 1 } }, picture });
+  const { id, key } = await (await fetch(root, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).json();
+  const read = await fetch(root + id + '/card/photo');
+  assert.equal(read.headers.get('content-type'), 'image/jpeg');
+  assert.equal(read.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await read.arrayBuffer()), jpeg());
+  assert.equal((await fetch(root + id + '/photo')).status, 404);
+  assert.equal((await fetch(root + id + '/upload/photo')).status, 404);
+  await fetch(root + id, { method: 'DELETE', headers: { 'X-Fireworks-Key': key } });
+  assert.equal((await fetch(root + id + '/card/photo')).status, 404);
+});
+
 test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
   const { root, origin, store, clients } = await startService(t);
   const gallery = {
@@ -355,7 +565,8 @@ test('the admin list shows what was shared, without keys or particles, and drops
   assert.deepEqual(await store.list(), []);
   const old = await store.create({ kind: 'show', show });
   advance(1000);
-  const recent = await store.create({ kind: 'room', show: story, card });
+  const photo = await store.savePhoto(webp());
+  const recent = await store.create({ kind: 'room', show: pictured, card, photo });
   await writeFile(path.join(directory, 'f'.repeat(32) + '.json'), '{');
 
   const items = await store.list();
