@@ -1,3 +1,4 @@
+import { characters } from '@/lib/fireworksText';
 import type { Ending } from './show';
 import { surface } from './landscape';
 import { drawSky } from './finaleSky';
@@ -206,4 +207,24 @@ function drawDots(ctx: CanvasRenderingContext2D, dots: Dots, side: number, t: nu
       ctx.drawImage(p.ink, x - d, y - d, d * 2, d * 2);
     }
   }
+}
+
+// 前景较亮的场景在落款背后垫一小片柔和暗色，随落款一起淡入淡出。
+export function signShade(ctx: CanvasRenderingContext2D, w: number, h: number, time: number, sign: string, strength: number) {
+  if (!sign || !strength || time < 2) return;
+  const size = Math.max(15, Math.min(32, w * 0.054, h * 0.043));
+  const half = Math.min(w * 0.5, size * (1.9 + characters(sign).length * 0.62));
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = strength * clamp((time - 2) / 1.05) * clamp((7.74 - time) / 1.08);
+  ctx.translate(w / 2, h * 0.586 + size * 0.35);
+  ctx.scale(half * 1.35, size * 3.6);
+  const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  fill.addColorStop(0, 'rgba(7,5,24,1)');
+  fill.addColorStop(0.4, 'rgba(7,5,24,.8)');
+  fill.addColorStop(0.72, 'rgba(7,5,24,.26)');
+  fill.addColorStop(1, 'rgba(7,5,24,0)');
+  ctx.fillStyle = fill;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
 }

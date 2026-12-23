@@ -7,6 +7,7 @@ import { chime } from './chime';
 import { stampText } from './dates';
 import { loadFont } from './fonts';
 import type { Card } from './model';
+import { moveFocus, type Focus } from './photo';
 import { createWeather } from './weather';
 import './scene.css';
 
@@ -46,6 +47,8 @@ const html = (value: string) => ({ __html: value });
 
 export default function GiftCard({
   card,
+  picture,
+  aim,
   phase,
   change,
   sky,
@@ -53,6 +56,10 @@ export default function GiftCard({
   action
 }: {
   card: Card;
+  /** 画窗照片的地址；没有或没取到时，窗里是远处的夜空。 */
+  picture?: string;
+  /** 编辑时可在画窗里拖动取景。 */
+  aim?: (focus: Focus) => void;
   phase: Phase;
   change: (next: Phase) => void;
   sky: RefObject<HTMLCanvasElement | null>;
@@ -62,6 +69,8 @@ export default function GiftCard({
   action?: { label: string; run: () => void };
 }) {
   const { look, date, calendar } = card;
+  const photo = picture ? card.photo : undefined;
+  const pictured = !!photo;
   const gift = gifts[look.gift];
   const world = useRef<HTMLDivElement>(null);
   const opening = useRef<HTMLDivElement>(null);
@@ -71,6 +80,7 @@ export default function GiftCard({
   const weather = useRef<ReturnType<typeof createWeather>>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const keyed = useRef(false);
+  const hand = useRef<{ id: number; x: number; y: number; from: Focus }>(null);
   const grip = useRef<{ id: number; x: number; y: number; moved: number; pull: number }>(null);
   const colors = useMemo(() => lookColors(look), [look]);
   const backdrop = useMemo(() => html(backdropHtml(look)), [look]);
@@ -118,6 +128,7 @@ export default function GiftCard({
       document.removeEventListener('visibilitychange', measure);
       document.fonts?.removeEventListener('loadingdone', fit);
       delete canvas.dataset.gift;
+      delete canvas.dataset.pictured;
       canvas.style.transform = canvas.style.clipPath = '';
     };
   }, [sky, fit]);
@@ -128,6 +139,8 @@ export default function GiftCard({
   useLayoutEffect(fit, [fit, card]);
   useEffect(() => void loadFont(look.type), [look.type]);
 
+  // 有照片时读卡阶段只显示照片，开场时夜空从照片上浮现。
+  useLayoutEffect(() => void sky.current!.toggleAttribute('data-pictured', pictured), [pictured, sky]);
   useLayoutEffect(() => {
     const canvas = sky.current!;
     if (phase === 'closing') {
@@ -197,6 +210,15 @@ export default function GiftCard({
     else world.current!.style.setProperty('--pull', '0');
   }
 
+  // 始终从按下时的取景算起，快速滑动时不会漏掉中间的位移。
+  function slide(e: PointerEvent<HTMLDivElement>) {
+    const hold = hand.current;
+    const image = e.currentTarget.querySelector('img');
+    if (!hold || e.pointerId !== hold.id || !image) return;
+    const size = { width: image.naturalWidth, height: image.naturalHeight };
+    aim?.(moveFocus(hold.from, e.clientX - hold.x, e.clientY - hold.y, size, e.currentTarget.getBoundingClientRect()));
+  }
+
   const title = card.title.trim();
   const to = card.to.trim();
   return (
@@ -221,7 +243,22 @@ export default function GiftCard({
         <article className="card" aria-label="礼品卡">
           <div className="paper">
             <div className="pattern" dangerouslySetInnerHTML={pattern} />
-            <div className="win" ref={opening} />
+            <div
+              className="win"
+              ref={opening}
+              data-aim={(photo && aim && phase === 'card') || undefined}
+              onPointerDown={(e) => {
+                if (!photo || !aim || phase !== 'card' || !e.isPrimary || e.button !== 0) return;
+                hand.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: photo };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={slide}
+              onLostPointerCapture={() => (hand.current = null)}
+            >
+              {/* 本机或同源取回的临时地址，不经过图片优化。 */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {photo && <img src={picture} alt="卡片照片" draggable={false} style={{ objectPosition: `${photo.x * 100}% ${photo.y * 100}%` }} />}
+            </div>
           </div>
           <div ref={copy} className={'copy' + (look.layout === 'vertical' ? ' upright' : '')}>
             {/* 贴纸字逐字微微歪斜，朗读时仍是一个标题。 */}

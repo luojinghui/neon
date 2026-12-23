@@ -1,5 +1,6 @@
 import { dateStyles, parts } from '@/lib/fireworksCard';
 import { formatDay, lunar, today, upcoming } from './dates';
+import type { Focus } from './photo';
 
 export type Look = { [Part in keyof typeof parts]: (typeof parts)[Part][number] };
 export type Card = {
@@ -13,6 +14,8 @@ export type Card = {
   dateStyle: (typeof dateStyles)[number];
   /** Only for the calendar gift; follows the card date when absent. */
   calendar?: string;
+  /** 画窗照片的取景；照片本身单独存放。 */
+  photo?: Focus;
 };
 export type Occasion = keyof typeof occasions;
 export const partKeys = Object.keys(parts) as (keyof Look)[];
@@ -32,7 +35,8 @@ export const occasions = {
   love: { name: '纪念日', title: '又一年啦', body: '和你在一起以后，平常的日子也有了可以纪念的理由。往后的四季，还想和你一起过。', day: today },
   thanks: { name: '感谢', title: '谢谢你', body: '那段有点难的日子，是你陪我撑过来的。一直没好意思说，今天认真讲一次。', day: today },
   moon: { name: '中秋', title: '中秋快乐', body: '今晚的月亮很圆，记得抬头看看。流心的那块月饼给你留着，等你回来吃。', day: () => upcoming((d) => lunar(d)?.text === '八月十五') },
-  letter: { name: '日常', title: '在干嘛呢', body: '没什么大事，就是刚刚看到好看的晚霞，第一反应是想发给你。', day: today }
+  letter: { name: '日常', title: '在干嘛呢', body: '没什么大事，就是刚刚看到好看的晚霞，第一反应是想发给你。', day: today },
+  reply: { name: '回赠', title: '收到啦', body: '你的烟花我看到了，卡片也好好收着。这一份换我送你，记得亲手拆开。', day: today }
 };
 export const moods = { cute: '可爱', cool: '潮酷', play: '游戏', classic: '经典' };
 // 顺序：风格、名称、场合、礼物、布景、画窗、信纸、排版、飘落物、配色、字体。
@@ -87,6 +91,10 @@ export const sameLook = (a: Look, b: Look) => partKeys.every((key) => a[key] ===
 export function suiteName(look: Look) {
   const key = Object.keys(suites).find((name) => sameLook(suiteLook(name), look));
   return key ? suites[key][1] : '自由搭配';
+}
+/** 回赠：沿用收到的外观，收件人与落款对调，文字和日期换成自己的。 */
+export function replyTo({ look, to, from, dateStyle }: Card) {
+  return { look, edits: { to: from, from: to, dateStyle } };
 }
 /** Default words and day of an occasion. */
 export function wording(key: Occasion) {

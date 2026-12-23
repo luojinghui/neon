@@ -1,6 +1,7 @@
-import { glow, landscape, night, random, shore, surface } from './landscape';
+import { glow, night, random, shore, surface } from './landscape';
 import { formations, drawFormation, outlineStars } from './formations';
-import { drawStoryEnding, signOff } from './finales';
+import { lakeside, type View } from './backdrop';
+import { drawStoryEnding, signOff, signShade } from './finales';
 import { createPortraitPainter } from './particles';
 import { decodeParticles } from './particlesCodec';
 import { palette, sequenceFor, waveAge, type Outline, type Show, type Shot, type Shell } from './show';
@@ -307,7 +308,9 @@ export function createScene(canvas: HTMLCanvasElement) {
     scaleY = 1;
   let recording = false;
   let paintPortrait: ReturnType<typeof createPortraitPainter> | undefined;
-  let scenery: ReturnType<typeof landscape>, sky: CanvasRenderingContext2D, mirror: CanvasRenderingContext2D;
+  let painter = lakeside,
+    ghost: { image: HTMLCanvasElement; start?: number } | undefined;
+  let scenery: View, sky: CanvasRenderingContext2D, mirror: CanvasRenderingContext2D;
   let targetX = 0,
     targetY = 0,
     viewX = 0,
@@ -371,7 +374,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     const scaleX = canvas.width / w;
     scaleY = canvas.height / h;
     c.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-    scenery = landscape(w, h, scale);
+    scenery = painter(w, h, scale);
+    ghost = undefined;
     sky = surface(canvas.width, canvas.height);
     sky.scale(scaleX, scaleY);
     mirror = surface(canvas.width / 2, canvas.height / 2);
@@ -510,13 +514,18 @@ export function createScene(canvas: HTMLCanvasElement) {
         drawStoryEnding(sky, w, h, age, finale.style, show.color, soft, finale.emoji);
         sky.restore();
         // Leave room above the bridge in wide, shallow viewports.
-        signOff(sky, w, w > h ? h * 0.94 : h, age, finale.sign);
+        const room = w > h ? h * 0.94 : h;
+        signShade(sky, w, room, age, finale.sign, scenery.shade);
+        signOff(sky, w, room, age, finale.sign);
       }
     }
     for (const s of free) draw(s, clock);
     while (free.length && clock - free[0].at > 4.1) free.shift();
     sky.restore();
-    scenery(c, offsetX, offsetY);
+    const mood = { clock, color: show.color, detail };
+    scenery.back(c, offsetX, offsetY, mood);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
     const line = h * shore + offsetY;
     c.save();
     c.beginPath();
@@ -537,10 +546,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       c.save();
       c.translate(w * s.x + offsetX, line);
       c.scale(1, 1.6);
-      halo(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26);
+      halo(c, 0, 0, Math.min(w, h) * 0.13 * s.size, rgb(s.color), fade * 0.26 * scenery.pool);
       c.restore();
       c.fillStyle = s.color;
-      const glints = 30 + detail * 20;
+      const glints = scenery.mirror ? 30 + detail * 20 : 0;
       for (let j = 0; j < glints; j++) {
         const v = j / glints;
         const x = w * s.x + offsetX + Math.sin(j * 74 + t * 2) * v * w * 0.07;
@@ -557,10 +566,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     const { canvas: pool } = mirror;
     mirror.drawImage(sky.canvas, 0, 0, pool.width, pool.height);
     const strip = 4.5 - detail;
-    for (let i = 0; i < h - line; i += strip) {
+    for (let i = 0; scenery.mirror && i < h - line; i += strip) {
       const v = i / (h - line);
       const shift = (Math.sin(i * 43 + t * 2) + Math.sin(i * 2 - t * 3)) * (3 + v * 17);
-      c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85);
+      c.globalAlpha = (0.35 + 0.19 * Math.sin(i * 7 + t * 3)) * (1 - v * 0.85) * scenery.mirror;
       c.drawImage(
         pool,
         0,
@@ -575,9 +584,34 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
+    scenery.front?.(c, offsetX, offsetY, mood);
+    // A newly chosen backdrop fades in over the last frame of the previous one.
+    if (paused) ghost = undefined;
+    if (ghost) {
+      ghost.start ??= clock;
+      const left = 1 - (clock - ghost.start) / 0.38;
+      if (left > 0) {
+        c.globalAlpha = left;
+        c.drawImage(ghost.image, 0, 0, w, h);
+        c.globalAlpha = 1;
+      } else ghost = undefined;
+    }
   }
   return {
     render,
+    backdrop(next: typeof painter, fade: boolean) {
+      if (next === painter) return;
+      if (fade && previousFrame && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const image = surface(canvas.width, canvas.height).canvas;
+        image.getContext('2d')!.drawImage(canvas, 0, 0);
+        ghost = { image };
+      }
+      painter = next;
+      scenery = painter(w, h, scale);
+      frozen = undefined;
+      // Painting a scene stalls one frame. Don't count it as a slow device.
+      last = frames = slow = steady = 0;
+    },
     ambient,
     ambientPeriod,
     setRecording(active: boolean, live = false) {

@@ -73,6 +73,19 @@
   line-height: var(--line-height-caption);
   color: hsl(var(--foreground-secondary));
 }
+.photo { display: flex; align-items: center; gap: .25rem; }
+.photo > img { flex: none; width: 2.75rem; height: 2.75rem; object-fit: cover; border-radius: var(--radius-md); }
+.photo > small {
+  flex: 1;
+  min-width: 0;
+  padding-inline: .5rem .25rem;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-secondary));
+}
+.photo > small:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; border-radius: var(--radius-sm); }
+.photo > button { flex: none; min-width: 2.75rem; min-height: 2.75rem; }
+.error { font-size: var(--font-size-caption); line-height: var(--line-height-caption); color: hsl(var(--danger)); }
 .bar { display: flex; flex-shrink: 0; align-items: center; gap: .75rem; padding-top: .25rem; }
 .bar > button { min-width: 2.75rem; min-height: 2.75rem; }
 .bar > [data-pill] { flex: 1; }

@@ -8,6 +8,8 @@ const shared = require('../src/lib/fireworksCard');
 const folder = path.join(__dirname, '../src/app/games/fireworks/card');
 const loaded = new Map();
 function load(name) {
+  // 照片压缩依赖浏览器画布，这里只测取景计算。
+  if (name === '../backdrop/photo') return {};
   if (name.startsWith('@/lib/')) return require('../src/lib/' + name.slice(6));
   const file = path.join(folder, path.basename(name) + '.ts');
   if (!loaded.has(file)) {
@@ -88,4 +90,19 @@ test('shuffling changes every unlocked part and stays inside the chosen range', 
       if (!locked) assert.notEqual(catalog.catalog[part].options[value].era, 'classic');
     }
   }
+});
+
+test('a reply keeps the look, swaps the names and leaves the words, day and photo behind', () => {
+  const received = { look: suiteLook('buddy'), to: '小婷', from: '小初', title: '最佳搭子', body: '正文', date: '2020-01-01', time: '20:30', dateStyle: 'lunar', calendar: '2020-01-02', photo: { x: 0, y: 1 } };
+  assert.deepEqual(model.replyTo(received), { look: received.look, edits: { to: '小初', from: '小婷', dateStyle: 'lunar' } });
+});
+
+test('dragging the window photo follows the finger and stops at the edges', () => {
+  const { moveFocus } = load('./photo');
+  const box = { width: 200, height: 200 };
+  // 竖幅照片铺满后高 400，只能上下移动 200。
+  const tall = { width: 300, height: 600 };
+  assert.deepEqual(moveFocus({ x: 0.5, y: 0.5 }, 40, 50, tall, box), { x: 0.5, y: 0.25 });
+  assert.deepEqual(moveFocus({ x: 0.5, y: 0.1 }, 0, 999, tall, box), { x: 0.5, y: 0 });
+  assert.deepEqual(moveFocus({ x: 0.5, y: 0.5 }, 9, 9, { width: 50, height: 50 }, box), { x: 0.5, y: 0.5 });
 });

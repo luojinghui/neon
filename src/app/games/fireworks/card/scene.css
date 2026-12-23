@@ -69,6 +69,14 @@ canvas:is([data-gift='card'], [data-gift='leaving'], [data-gift='closing']) { z-
 canvas[data-gift='card'] { animation: gift-reveal .9s; }
 canvas:is([data-gift='leaving'], [data-gift='closing']) { transition: clip-path 1.5s cubic-bezier(.72, 0, .16, 1), transform 1.5s cubic-bezier(.72, 0, .16, 1); }
 @keyframes gift-reveal { from { opacity: 0; } }
+/* 画窗照片：读卡时夜空隐去并让出手势，开场时从照片上浮现，收回到窗里再隐去。 */
+canvas[data-pictured]:is([data-gift='card'], [data-gift='closing']) { opacity: 0; pointer-events: none; }
+canvas[data-pictured][data-gift='card'] { animation: none; }
+canvas[data-pictured][data-gift='leaving'] { transition: clip-path 1.5s cubic-bezier(.72, 0, .16, 1), transform 1.5s cubic-bezier(.72, 0, .16, 1), opacity .7s; }
+canvas[data-pictured][data-gift='closing'] { transition: clip-path 1.5s cubic-bezier(.72, 0, .16, 1), transform 1.5s cubic-bezier(.72, 0, .16, 1), opacity .5s 1s; }
+.gift-scene .win img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.gift-scene .win[data-aim] { cursor: grab; touch-action: none; }
+.gift-scene .win[data-aim]:active { cursor: grabbing; }
 .gift-scene .front { z-index: 4; }
 .gift-scene .world[data-phase='gone'] { visibility: hidden; }
 .gift-scene .world:not([data-phase='sealed']) .hint, .gift-scene .world:not([data-phase='sealed'], [data-phase='opening']) .gift { display: none; }

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { characters } from '@/lib/fireworksText';
 import { limits } from '@/lib/fireworksCard';
 import type { Show } from '../show';
-import { recommended, suiteLook, suites, wording, type Card, type Look, type Occasion } from './model';
+import { recommended, replyTo, suiteLook, suites, wording, type Card, type Look, type Occasion } from './model';
+import { newFocus, preparePicture, type Picture } from './photo';
 
 /** Keep pasted text within the shared limits without splitting an emoji. */
 export function clip(value: string, limit: number) {
@@ -10,11 +11,14 @@ export function clip(value: string, limit: number) {
 }
 
 /** 发送者的卡片草稿：没动过的部分跟着烟花主题和场合走，改过的一直保留。 */
-export function useCard(theme: Show['theme']) {
+export function useCard(theme: Show['theme'], received?: Card) {
+  const [reply] = useState(() => received && replyTo(received));
   const [enabled, setEnabled] = useState(true);
-  const [picked, setPicked] = useState<Look>();
-  const [occasion, setOccasion] = useState<Occasion>();
-  const [edits, setEdits] = useState<Partial<Omit<Card, 'look'>>>({});
+  const [picked, setPicked] = useState<Look | undefined>(reply?.look);
+  const [occasion, setOccasion] = useState<Occasion | undefined>(reply && 'reply');
+  const [edits, setEdits] = useState<Partial<Omit<Card, 'look'>>>(reply?.edits ?? {});
+  const [picture, setPicture] = useState<Picture>();
+  useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
   const [past, setPast] = useState<{ look: Look; occasion: Occasion }[]>([]);
   const suggestion = recommended[theme ?? 'birthday'];
   const topic = occasion ?? suites[suggestion][2];
@@ -33,6 +37,15 @@ export function useCard(theme: Show['theme']) {
     setPast(past.slice(0, -1));
     setPicked(last.look);
     setOccasion(last.occasion);
+  }
+  const edit = (value: Partial<Omit<Card, 'look'>>) => setEdits((old) => ({ ...old, ...value }));
+  async function addPhoto(file: File) {
+    setPicture(await preparePicture(file));
+    edit({ photo: newFocus });
+  }
+  function removePhoto() {
+    setPicture(undefined);
+    edit({ photo: undefined });
   }
   function snapshot(): Card | undefined {
     if (!enabled) return undefined;
@@ -53,7 +66,12 @@ export function useCard(theme: Show['theme']) {
     card,
     occasion: topic,
     setOccasion,
-    edit: (value: Partial<Omit<Card, 'look'>>) => setEdits((old) => ({ ...old, ...value })),
+    edit,
+    picture,
+    // 收件人打开链接时，照片取回后也放在这里。
+    setPicture,
+    addPhoto,
+    removePhoto,
     choose,
     undo: past.length ? undo : undefined,
     snapshot

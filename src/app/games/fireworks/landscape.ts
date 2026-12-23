@@ -22,20 +22,32 @@ export function glow(c: CanvasRenderingContext2D, x: number, y: number, r: numbe
 
 export const shore = 0.735;
 
-export function night(c: CanvasRenderingContext2D, horizon: number) {
+export type LakeTone = { sky: string[]; glow: string; glowAlpha: number; mist: string; hills: string[]; water: string[] };
+const dusk: LakeTone = {
+  sky: ['#050619', '#0d1433', '#1f254e', '#4e416b', '#bb7387'],
+  glow: '255,142,88',
+  glowAlpha: 0.68,
+  mist: '255,178,186',
+  hills: ['#57415d', '#352e50', '#1d203e', '#10152d', '#080e20'],
+  water: ['#302640', '#151832', '#050819']
+};
+
+export function night(c: CanvasRenderingContext2D, horizon: number, tone = dusk) {
   const sky = c.createLinearGradient(0, 0, 0, horizon);
-  ['#050619', '#0d1433', '#1f254e', '#4e416b', '#bb7387'].forEach((color, i) =>
+  tone.sky.forEach((color, i) =>
     sky.addColorStop([0, 0.34, 0.68, 0.89, 1][i], color)
   );
   return sky;
 }
 
+export type Layer = { canvas: HTMLCanvasElement; depth: number; top: number; height: number };
+
 // Pad each depth plane so that panning never exposes an unpainted edge.
-export function landscape(width: number, height: number, scale: number) {
+export function terrain(width: number, height: number, scale: number, tone = dusk): Layer[] {
   const w = width * 1.24,
     h = height * 1.24;
   // Crop transparent bands from the mountain and waterfront textures.
-  const layers: { canvas: HTMLCanvasElement; depth: number; top: number; height: number }[] = [];
+  const layers: Layer[] = [];
   function plane(depth: number, top = 0, bottom = h) {
     const layer = surface(w * scale, (bottom - top) * scale);
     layer.scale(scale, scale);
@@ -47,12 +59,12 @@ export function landscape(width: number, height: number, scale: number) {
   const rand = random(0.1987);
   const horizon = h * shore;
   const unit = Math.min(w, h);
-  c.fillStyle = night(c, horizon);
+  c.fillStyle = night(c, horizon, tone);
   c.fillRect(0, 0, w, h);
   c.save();
   c.translate(w * 0.39, horizon);
   c.scale(3, 0.55);
-  glow(c, 0, 0, h * 0.4, '255,142,88', 0.68);
+  glow(c, 0, 0, h * 0.4, tone.glow, tone.glowAlpha);
   c.restore();
   // Wisps of stardust and a field of faint stars.
   for (let i = 0; i < 260; i++) {
@@ -96,12 +108,12 @@ export function landscape(width: number, height: number, scale: number) {
     c.save();
     c.translate(x, y);
     c.scale(1, 0.055 + rand() * 0.07);
-    glow(c, 0, 0, w * (0.02 + rand() * 0.15), '255,178,186', rand() * 0.085);
+    glow(c, 0, 0, w * (0.02 + rand() * 0.15), tone.mist, rand() * 0.085);
     c.restore();
   }
   c = plane(0.68, Math.max(0, horizon - h * 0.28 - 16), horizon + 1);
   // Fractal mountain silhouettes. Flatten the central valley to frame the show.
-  ['#57415d', '#352e50', '#1d203e', '#10152d', '#080e20'].forEach((color, layer) => {
+  tone.hills.forEach((color, layer) => {
     c.fillStyle = color;
     c.beginPath();
     c.moveTo(0, horizon);
@@ -154,9 +166,9 @@ export function landscape(width: number, height: number, scale: number) {
   }
   for (let i = 0; i < w * 0.47; i++) lamp(rand() * w, horizon - rand() * 5, rand() * 1.9 + 0.35);
   const water = c.createLinearGradient(0, horizon, 0, h);
-  water.addColorStop(0, '#302640');
-  water.addColorStop(0.32, '#151832');
-  water.addColorStop(1, '#050819');
+  water.addColorStop(0, tone.water[0]);
+  water.addColorStop(0.32, tone.water[1]);
+  water.addColorStop(1, tone.water[2]);
   c.fillStyle = water;
   c.fillRect(0, horizon, w, h);
   for (let i = 0; i < w * 10; i++) {
@@ -174,6 +186,13 @@ export function landscape(width: number, height: number, scale: number) {
       c.fillRect(x + rand() * (j * 0.3 + 1) - j * 0.15, horizon + j, rand() * (2 + j * 0.07), 0.8);
     }
   }
+  return layers;
+}
+
+export function landscape(width: number, height: number, scale: number, tone?: LakeTone) {
+  const layers = terrain(width, height, scale, tone);
+  const w = width * 1.24,
+    h = height * 1.24;
   return (ctx: CanvasRenderingContext2D, x: number, y: number) => {
     for (const layer of layers) {
       // The stars move more slowly. Keep the mountains and shoreline joined.

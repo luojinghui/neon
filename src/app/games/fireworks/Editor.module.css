@@ -220,6 +220,14 @@
   color: hsl(var(--foreground-secondary));
   font-weight: var(--font-weight-regular);
 }
+.backdropThumb {
+  flex: none;
+  width: 1.625rem;
+  height: 2rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.backdropThumb canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .order {
   position: relative;
   isolation: isolate;

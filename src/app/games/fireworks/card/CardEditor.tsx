@@ -21,7 +21,7 @@ import styles from './CardEditor.module.css';
 const tabs = [
   { key: 'suites', label: '成套' },
   { key: 'parts', label: '搭配' },
-  { key: 'words', label: '文字与日期' }
+  { key: 'words', label: '照片与文字' }
 ];
 const poolOptions = Object.entries(pools).map(([value, label]) => ({ value: value as keyof typeof pools, label }));
 const dateOptions: { value: Card['dateStyle']; label: string }[] = [
@@ -128,10 +128,101 @@ function DayField({ label, value, change }: { label: string; value: string; chan
   );
 }
 
-export default function CardEditor({ draft, show, done }: { draft: Draft; show: (phase: Phase) => void; done: () => void }) {
+/** 画窗照片：没有时只有一个按钮，选好后直接在上方的窗里拖动取景。 */
+function PhotoField({ draft, show }: { draft: Draft; show: (phase: Phase) => void }) {
+  const { picture, card, edit, addPhoto, removePhoto } = draft;
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const pick = () => input.current?.click();
+  async function load(file?: File) {
+    if (!file || loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      await addPhoto(file);
+      show('card');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const { photo } = card;
+  return (
+    <div className={styles.field}>
+      {picture && photo ? (
+        <div className={styles.photo}>
+          {/* 本机照片的临时地址，不经过图片优化。 */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={picture.url} alt="" />
+          <small
+            tabIndex={0}
+            role="group"
+            aria-label="照片取景，用方向键移动"
+            onKeyDown={(e) => {
+              const step = { ArrowLeft: [0.05, 0], ArrowRight: [-0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
+              if (!step) return;
+              e.preventDefault();
+              const within = (value: number) => Math.max(0, Math.min(1, value));
+              edit({ photo: { x: within(photo.x + step[0]), y: within(photo.y + step[1]) } });
+            }}
+          >
+            在卡片上拖动取景。照片会随链接上传，持有链接的人可以看到。
+          </small>
+          <Button variant="ghost" aria-label="更换照片" title="更换照片" icon={<Icon name="refresh" />} loading={loading} onClick={pick} />
+          <Button
+            variant="ghost"
+            aria-label="移除照片"
+            title="移除照片"
+            icon={<Icon name="delete" />}
+            disabled={loading}
+            onClick={() => {
+              setError('');
+              removePhoto();
+            }}
+          />
+        </div>
+      ) : (
+        <Button block icon={<Icon name="picture" />} loading={loading} onClick={pick}>
+          添加照片
+        </Button>
+      )}
+      <input
+        hidden
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        aria-label="选择卡片照片"
+        onChange={(e) => {
+          void load(e.currentTarget.files?.[0]);
+          e.currentTarget.value = '';
+        }}
+      />
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 回赠时先写字，写完直接去分享。 */
+export default function CardEditor({
+  draft,
+  reply,
+  show,
+  done
+}: {
+  draft: Draft;
+  reply?: boolean;
+  show: (phase: Phase) => void;
+  done: () => void;
+}) {
   const { card, enabled, choose, undo, edit } = draft;
   const { look } = card;
-  const [tab, setTab] = useState('suites');
+  const [tab, setTab] = useState(reply ? 'words' : 'suites');
   const [mood, setMood] = useState('');
   const [part, setPart] = useState<keyof Look>('gift');
   const [locks, setLocks] = useState<ReadonlySet<keyof Look>>(new Set());
@@ -162,7 +253,7 @@ export default function CardEditor({ draft, show, done }: { draft: Draft; show: 
 
   const finish = (
     <Button variant="primary" data-pill="" size="lg" onClick={done}>
-      完成
+      {reply ? '下一步' : '完成'}
     </Button>
   );
   if (!enabled) return <div className={styles.bar}>{finish}</div>;
@@ -278,6 +369,7 @@ export default function CardEditor({ draft, show, done }: { draft: Draft; show: 
         )}
         {tab === 'words' && (
           <div className={styles.words}>
+            <PhotoField draft={draft} show={show} />
             <Chips
               label="场合"
               options={Object.entries(occasions).map(([key, { name }]) => [key, name])}

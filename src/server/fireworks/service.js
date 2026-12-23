@@ -1,4 +1,5 @@
 const express = require('express');
+const { photoLimits } = require('../../lib/fireworksBackdrop');
 const { createStore, owns, shot } = require('./store');
 
 function mountFireworks(app, io, store = createStore()) {
@@ -20,14 +21,37 @@ function mountFireworks(app, io, store = createStore()) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  function crowded(ip) {
+    const current = Date.now();
+    const limit = limits.get(ip);
+    if (!limit || limit.reset <= current) limits.set(ip, { reset: current + 60000, count: 0 });
+    return ++limits.get(ip).count > 30;
+  }
   // Six full packed portraits occupy 576 KiB, plus messages, signature and beats.
   api.post('/', express.json({ limit: '640kb' }), async (req, res, next) => {
     try {
-      const current = Date.now();
-      const limit = limits.get(req.ip);
-      if (!limit || limit.reset <= current) limits.set(req.ip, { reset: current + 60000, count: 0 });
-      if (++limits.get(req.ip).count > 30) return res.sendStatus(429);
+      if (crowded(req.ip)) return res.sendStatus(429);
       res.status(201).json(await store.create(req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+  // Backdrop and card photos have their own limit. They stay unreadable until a link claims them.
+  api.post('/photo', express.raw({ type: ['image/webp', 'image/jpeg'], limit: photoLimits.bytes }), async (req, res, next) => {
+    try {
+      if (crowded(req.ip)) return res.sendStatus(429);
+      res.status(201).json({ photo: await store.savePhoto(req.body) });
+    } catch (error) {
+      next(error);
+    }
+  });
+  api.get(['/:id/photo', '/:id/:slot/photo'], async (req, res, next) => {
+    try {
+      const { id, slot } = req.params;
+      if (slot && slot !== 'card') return res.sendStatus(404);
+      const photo = await store.readPhoto(id, slot);
+      if (!photo) return res.sendStatus(404);
+      res.set({ 'Content-Type': photo.type, 'X-Content-Type-Options': 'nosniff' }).send(photo.data);
     } catch (error) {
       next(error);
     }

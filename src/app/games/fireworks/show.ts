@@ -1,4 +1,5 @@
 import { characters } from '../../../lib/fireworksText';
+import type { Backdrop } from './backdrop/choice';
 
 export type Point = [number, number];
 // Legacy point lists and packed particle portraits can coexist in shared shows.
@@ -30,6 +31,8 @@ export type Show = {
   ending?: Ending;
   sign?: string;
   emoji?: string;
+  // Missing on works made before backdrops: the lake at dusk.
+  backdrop?: Backdrop;
 };
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
 export type Shell = Shot & {
@@ -75,6 +78,11 @@ export const initial: Show = {
   emoji: '💖',
   sign: '与你 · 岁岁年年'
 };
+/** 回赠的烟花：沿用收到的主题、配色和场景。对方的文字、人像和照片不带走。 */
+export function replyShow({ theme = initial.theme, color, backdrop }: Show): Show {
+  const sequence = ['收到你的烟花', '也想让你看看', '这片夜空 ✨'];
+  return { ...initial, theme, color, text: sequence[0], sequence, ...(backdrop && backdrop.scene !== 'photo' && { backdrop }) };
+}
 const melody = Array.from({ length: Math.ceil((120 - 1) / 0.6) }, (_, i) => 1 + i * 0.6);
 
 export function rhythm(show: Show) {

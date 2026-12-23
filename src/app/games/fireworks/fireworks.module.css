@@ -198,7 +198,7 @@
 }
 
 .composerRoot :global(.ui-modal-mask) { background: none; }
-/* 编辑卡片时可以直接在上方的预览里拖动拆封。 */
+/* 编辑卡片、挑选背景时可以直接在上方的画面里拖动。 */
 .seeThrough, .seeThrough :global(.ui-modal-wrap) { pointer-events: none; }
 .seeThrough .editor { pointer-events: auto; }
 .composerRoot :global(.ui-modal-wrap) {
