@@ -47,6 +47,8 @@ export interface ModalProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'
   focusTriggerAfterClose?: boolean;
   /** Dragging the heading is enabled for desktop pointers by default. */
   draggable?: boolean;
+  /** On mobile sheets, dragging the heading down closes like the close button. */
+  swipeToClose?: boolean;
   /** Mobile dialogs, including confirmations, default to a sliding bottom sheet. */
   mobilePresentation?: 'sheet' | 'dialog';
   /** Imperative/global confirmations can supply their opener's local theme. */
@@ -59,7 +61,7 @@ export function Modal({ open = false, title, children, onCancel, onOk, footer, o
   mask = true, maskClosable, centered = false, width = 520, zIndex = 1000, className, rootClassName,
   styles: slotStyles = {}, classNames = {}, style, destroyOnHidden, destroyOnClose, forceRender,
   afterClose, afterOpenChange, modalRender, getContainer, focusable, focusTriggerAfterClose,
-  draggable = true, mobilePresentation = 'sheet', themeSource, role = 'dialog', ...attributes }: ModalProps) {
+  draggable = true, swipeToClose = false, mobilePresentation = 'sheet', themeSource, role = 'dialog', ...attributes }: ModalProps) {
   const titleId = useId();
   const origin = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -207,6 +209,29 @@ export function Modal({ open = false, title, children, onCancel, onOk, footer, o
     win.visualViewport?.addEventListener('scroll', syncViewport);
     return () => { win.removeEventListener('resize', reclamp); win.visualViewport?.removeEventListener('resize', reclamp); win.visualViewport?.removeEventListener('scroll', syncViewport); };
   }, [open, panel, draggable]);
+  const swipe = useRef<{ pointer: number; from: number; moved: number } | null>(null);
+  const startSwipe = (event: PointerEvent<HTMLElement>) => {
+    if (!swipeToClose || mobilePresentation !== 'sheet' || !event.isPrimary || event.button !== 0 || !panel
+      || !panel.ownerDocument.defaultView?.matchMedia('(max-width: 640px)').matches
+      || (event.target as Element).closest('button,a,input,label,[data-no-drag]')) return;
+    swipe.current = { pointer: event.pointerId, from: event.clientY, moved: 0 };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panel.dataset.dragging = 'true';
+  };
+  const moveSwipe = (event: PointerEvent<HTMLElement>) => {
+    const current = swipe.current;
+    if (!panel || current?.pointer !== event.pointerId) return;
+    current.moved = Math.max(0, event.clientY - current.from);
+    panel.style.translate = `0 ${current.moved}px`;
+  };
+  const endSwipe = (event: PointerEvent<HTMLElement>) => {
+    const current = swipe.current;
+    if (!panel || current?.pointer !== event.pointerId) return;
+    swipe.current = null;
+    delete panel.dataset.dragging;
+    panel.style.translate = '';
+    if (event.type === 'pointerup' && current.moved > 70) cancel(event);
+  };
   const startDrag = (event: PointerEvent<HTMLElement>) => {
     if (!draggable || event.button !== 0 || event.pointerType === 'touch' || !panel
       || panel.ownerDocument.defaultView?.matchMedia('(max-width: 640px)').matches
@@ -250,7 +275,9 @@ export function Modal({ open = false, title, children, onCancel, onOk, footer, o
       ...style, ...slotStyles.container, '--dialog-drag-x': `${offset.x}px`, '--dialog-drag-y': `${offset.y}px` } as CSSProperties}
     onTransitionEnd={presence.onTransitionEnd}>
     {(hasTitle || closable) && <header className={[styles.title, 'ui-modal-header', classNames.header].filter(Boolean).join(' ')} style={slotStyles.header}
-      data-draggable={draggable || undefined} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
+      data-draggable={draggable || undefined} data-swipe={(swipeToClose && mobilePresentation === 'sheet') || undefined}
+      onPointerDown={event => { startSwipe(event); startDrag(event); }} onPointerMove={event => { moveSwipe(event); moveDrag(event); }}
+      onPointerUp={event => { endSwipe(event); endDrag(); }} onPointerCancel={event => { endSwipe(event); endDrag(); }} onLostPointerCapture={endDrag}>
       <div className={[styles.titleText, 'ui-modal-title', classNames.title].filter(Boolean).join(' ')} style={slotStyles.title} id={titleId}>{title}</div>
       {closable && <Button className="ui-modal-close" variant="ghost" size="sm" iconOnly aria-label="关闭弹窗" title="关闭" disabled={!!closeDisabled}
         icon={closeIcon ?? (typeof closable === 'object' ? closable.closeIcon : undefined) ?? <Icon name="close" />} onClick={cancel} />}

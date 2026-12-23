@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>烟花礼品卡 · 设计预览</title>
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<main class="bench" data-view="phone">
+  <div class="device">
+    <div class="stage"><div class="world"></div></div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="steps" role="group" aria-label="查看阶段">
+      <button data-step="sealed">礼物</button><button data-step="card">卡片</button><button data-step="show">烟花</button>
+    </div>
+    <div class="seg" id="views" role="group" aria-label="预览尺寸">
+      <button data-view="phone" aria-pressed="true">手机</button><button data-view="desktop" aria-pressed="false">桌面</button>
+    </div>
+    <div class="seg"><button id="mute" aria-pressed="false">静音</button></div>
+  </div>
+</main>
+<button class="sheet-toggle" aria-expanded="false">配置</button>
+<aside class="panel" aria-label="卡片配置">
+  <button type="button" class="handle" aria-label="收起配置"></button>
+  <div class="line"><h1>礼品卡</h1><input class="switch" id="enabled" type="checkbox" role="switch" aria-label="礼品卡" checked></div>
+  <fieldset id="options">
+    <div class="tabs" role="tablist" aria-label="配置分类">
+      <button type="button" role="tab" data-tab="suites">成套</button><button type="button" role="tab" data-tab="parts">搭配</button><button type="button" role="tab" data-tab="words">文字与日期</button>
+    </div>
+    <div role="tabpanel" id="suites" aria-label="成套"><div class="tiles chips" id="moods" role="group" aria-label="风格"></div><div class="tiles wide" data-part="suite"></div></div>
+    <div role="tabpanel" id="parts" aria-label="搭配"></div>
+    <div role="tabpanel" id="words" aria-label="文字与日期">
+      <div class="group"><header><h2>场合</h2></header><div class="tiles chips" data-part="occasion"></div></div>
+      <div class="pair">
+        <label class="field"><span class="label">收件人</span><input name="to" maxlength="12"></label>
+        <label class="field"><span class="label">落款</span><input name="from" maxlength="12"></label>
+      </div>
+      <label class="field"><span class="label">标题</span><input name="title" maxlength="6"></label>
+      <label class="field"><span class="label">正文<span class="count"></span></span><textarea name="body" maxlength="70"></textarea></label>
+      <div class="pair">
+        <label class="field"><span class="label">卡片日期</span><input type="date" name="date" min="1970-01-01" max="2096-12-31"></label>
+        <label class="field"><span class="label">时间（可不填）</span><input type="time" name="time"></label>
+      </div>
+      <label class="field"><span class="label">日期写法</span><select name="dateStyle"><option value="solar">公历</option><option value="lunar">农历</option><option value="both">公历与农历</option><option value="none">不显示</option></select></label>
+      <label class="field" id="calendar-field"><span class="label">日历撕开后的日期</span><input type="date" name="calendar" min="1970-01-01" max="2096-12-31"></label>
+      <div class="line"><span>画窗照片</span><span><button class="btn" id="clear-photo" type="button" hidden>移除</button> <button class="btn" id="pick" type="button">选择</button></span></div>
+      <input type="file" id="photo" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div class="dice"><select id="pool" aria-label="随机范围"><option value="fresh">年轻款</option><option value="classic">经典款</option><option value="all">全部混搭</option></select><button type="button" class="btn main" id="shuffle">随机搭配</button><button type="button" class="btn" id="undo">上一套</button></div>
+  </fieldset>
+</aside>
+<script>/*__SCRIPT__*/</script>
+</body>
+</html>

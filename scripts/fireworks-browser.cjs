@@ -76,8 +76,272 @@ function pulseTrack() {
     data.writeInt16LE(Math.round(12000 * Math.sin(i * 0.24) * Math.exp(-(i % 4000) * 0.003)), 46 + i * 4);
   return { name: 'pulse.wav', mimeType: 'audio/wav', buffer: data };
 }
+const world = (p) => p.locator('.gift-scene .world');
+const phase = (p, name, timeout = 9000) => p.locator(`.gift-scene .world[data-phase="${name}"]`).waitFor({ state: name === 'gone' ? 'attached' : 'visible', timeout });
+const toggle = (p, name) => p.getByRole('switch', { name, exact: true }).locator('..').click();
+// Real touch input goes through the browser's own scroll and gesture handling.
+async function swipe(p, dx, dy, end = 'touchEnd') {
+  const box = await world(p).boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const cdp = await p.context().newCDPSession(p);
+  const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  await send('touchStart', [{ x, y }]);
+  for (let i = 1; i <= 6; i++) await send('touchMove', [{ x: x + (dx * i) / 6, y: y + (dy * i) / 6 }]);
+  await send(end, []);
+  await cdp.detach();
+}
+// The clipped sky must sit exactly in the card's window.
+async function aligned(p) {
+  await p.waitForTimeout(80);
+  const gap = await p.evaluate(() => {
+    const canvas = document.querySelector('main > canvas');
+    const box = document.querySelector('.gift-scene .world .win').getBoundingClientRect();
+    const all = canvas.getBoundingClientRect();
+    const scale = all.width / canvas.offsetWidth;
+    // Browsers drop repeated sides when serialising inset().
+    const [top, right, bottom, left = right] = canvas.style.clipPath.slice(6).split(' round')[0].split(' ').map((v) => parseFloat(v) * scale);
+    return Math.max(
+      Math.abs(all.top + top - box.top),
+      Math.abs(all.left + left - box.left),
+      Math.abs(all.right - right - box.right),
+      Math.abs(all.bottom - bottom - box.bottom)
+    );
+  });
+  assert.ok(gap < 1.5, 'The sky is ' + gap + 'px away from the card window');
+}
+async function contained(p) {
+  const problem = await p.evaluate(() => {
+    const over = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
+    const copy = document.querySelector('.gift-scene .world .copy');
+    const button = document.querySelector('.gift-scene .bar button')?.getBoundingClientRect();
+    if (over(copy) || over(copy.querySelector('p'))) return 'text';
+    if (document.documentElement.scrollWidth > innerWidth) return 'page';
+    if (button && (button.bottom > innerHeight || button.height < 44)) return 'button';
+    return '';
+  });
+  assert.equal(problem, '', await world(p).getAttribute('class'));
+}
+
+async function checkCards(browser) {
+  const phones = [[390, 844], [375, 667], [844, 390]];
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const p = await context.newPage();
+  await load(p, origin);
+  await click(p, '创作');
+  const row = btn(p, '卡片');
+  assert.match(await row.innerText(), /单曲循环/);
+  await click(p, '主题与配色');
+  await tab(p, '生日').click();
+  await click(p, '完成');
+  assert.match(await row.innerText(), /好运扭蛋/);
+  await row.click();
+  await phase(p, 'sealed');
+  await p.waitForTimeout(600);
+  await shot(p, 'card-suites');
+  await swipe(p, 0, 90);
+  await phase(p, 'card');
+  await aligned(p);
+  await click(p, '试拆');
+  await phase(p, 'sealed');
+  await p.waitForTimeout(400);
+  await shot(p, 'card-trial');
+  await swipe(p, 70, 20);
+  await phase(p, 'card');
+  await click(p, '看烟花');
+  await phase(p, 'gone');
+  await timeline(p).waitFor();
+  await click(p, '返回编辑');
+  await phase(p, 'sealed');
+  await tab(p, '搭配').click();
+  for (const part of ['布景', '画窗', '信纸', '排版', '飘落', '配色', '字体', '礼物']) {
+    await click(p, part);
+    await p.waitForTimeout(120);
+    await shot(p, 'card-part-' + part);
+  }
+  await click(p, '日历');
+  assert.match(await world(p).getAttribute('class'), /g-calendar/);
+  await click(p, '锁定礼物');
+  await click(p, '随机搭配');
+  assert.match(await world(p).getAttribute('class'), /g-calendar/);
+  const random = await world(p).getAttribute('class');
+  await click(p, '上一套');
+  assert.notEqual(await world(p).getAttribute('class'), random);
+  await tab(p, '文字与日期').click();
+  await phase(p, 'card');
+  assert.equal(await p.getByLabel('收件人', { exact: true }).inputValue(), '小婷');
+  assert.equal(await p.getByLabel('落款', { exact: true }).inputValue(), '小初');
+  await p.getByLabel('收件人', { exact: true }).fill('👨‍👩‍👧‍👦'.repeat(13));
+  assert.equal(await p.getByLabel('收件人', { exact: true }).inputValue(), '👨‍👩‍👧‍👦'.repeat(12));
+  await p.getByLabel('收件人', { exact: true }).fill('<b>小婷</b>');
+  await p.getByLabel('正文', { exact: true }).fill('改过的正文');
+  await p.getByLabel('日期', { exact: true }).fill('2027-02-06');
+  await p.getByLabel('时间', { exact: true }).fill('20:30');
+  await p.getByRole('combobox', { name: '日期写法' }).click();
+  await p.getByRole('option', { name: '公历与农历' }).click();
+  await click(p, '考试');
+  assert.equal(await p.getByLabel('标题', { exact: true }).inputValue(), '逢考必过');
+  assert.equal(await p.getByLabel('正文', { exact: true }).inputValue(), '改过的正文');
+  assert.equal(await p.getByLabel('日期', { exact: true }).inputValue(), '2027-02-06');
+  assert.match(await world(p).innerText(), /2027年2月6日 20:30\s+丁未年正月初一/);
+  assert.equal(await world(p).locator('.copy b').count(), 0);
+  assert.ok(await p.evaluate(() => [...document.querySelectorAll('.ui-modal-body input, .ui-modal-body textarea')].every((e) => parseFloat(getComputedStyle(e).fontSize) >= 16)));
+  await shot(p, 'card-words');
+  // Android 键盘弹出相当于可视区变矮，正在填写的一项要留在可见范围。
+  await p.getByLabel('正文', { exact: true }).focus();
+  await p.setViewportSize({ width: 390, height: 460 });
+  await p.waitForTimeout(500);
+  const field = await p.getByLabel('正文', { exact: true }).boundingBox();
+  assert.ok(field.y >= 0 && field.y + field.height <= 460, 'The focused field stays visible above the keyboard');
+  await shot(p, 'card-keyboard');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click(p, '完成');
+  assert.match(await row.innerText(), /自由搭配/);
+  await click(p, '主题与配色');
+  await tab(p, '跨年').click();
+  await click(p, '完成');
+  assert.match(await row.innerText(), /自由搭配/, 'A picked look is not replaced by a theme');
+  await click(p, '分享');
+  assert.equal(await p.getByRole('switch', { name: '先看卡片' }).isChecked(), true);
+  await click(p, '生成链接');
+  const url = await p.getByLabel('邀请链接').inputValue();
+  const api = base + '/api/fireworks/';
+  const { card, show } = await (await p.request.get(api + new URL(url).searchParams.get('invite'))).json();
+  assert.equal(card.to, '<b>小婷</b>');
+  assert.equal(card.look.gift, 'calendar');
+  assert.equal(show.sign, '与你 · 岁岁年年');
+  console.log('card editor, trial and share OK');
+
+  const invite = async (body) => {
+    const response = await p.request.post(api, { data: { kind: 'show', show, ...body } });
+    assert.equal(response.status(), 201);
+    return origin + '?invite=' + (await response.json()).id;
+  };
+  const longest = { ...card, to: '小'.repeat(12), title: '生日快乐呀呀', body: '愿'.repeat(70), from: '初'.repeat(12), time: '20:30' };
+  const looks = [
+    { gift: 'gacha', set: 'checker', frame: 'heart', paper: 'dots', layout: 'center', air: 'star', palette: 'dopamine', type: 'pop' },
+    { gift: 'envelope', set: 'stickers', frame: 'bubble', paper: 'lines', layout: 'left', air: 'heart', palette: 'peach', type: 'hand' },
+    { gift: 'pouch', set: 'moon', frame: 'moongate', paper: 'night', layout: 'vertical', air: 'foil', palette: 'indigo', type: 'classic' }
+  ];
+  const links = await Promise.all(looks.map((look) => invite({ card: { ...longest, look } })));
+  for (const [width, height] of [...phones, [1440, 900]]) {
+    const touch = width !== 1440;
+    const device = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    const q = await device.newPage();
+    // iPhone 和多数 App 内浏览器没有这个接口。
+    if (width === 375) await q.addInitScript(() => delete Element.prototype.requestFullscreen);
+    for (const [i, link] of links.entries()) {
+      const name = ['card', width, height, i].join('-');
+      await load(q, link);
+      await phase(q, 'sealed');
+      await q.waitForTimeout(700);
+      await shot(q, name + '-gift');
+      if (touch && !i) {
+        await swipe(q, 0, 160, 'touchCancel');
+        await q.waitForTimeout(450);
+        assert.equal(await world(q).getAttribute('data-phase'), 'sealed');
+        assert.equal(await world(q).evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--pull'))), 0);
+      }
+      if (touch) await swipe(q, [70, 40, -30][i], [10, -60, 70][i]);
+      else if (i) {
+        await q.locator('.gift-scene .slot').focus();
+        await q.keyboard.press('Enter');
+      } else {
+        await q.mouse.move(720, 450);
+        await q.mouse.down();
+        await q.mouse.move(800, 460, { steps: 6 });
+        await q.mouse.up();
+      }
+      await phase(q, 'card');
+      await q.waitForLoadState('networkidle');
+      await q.waitForTimeout(900);
+      await aligned(q);
+      await contained(q);
+      await shot(q, name + '-read');
+      await click(q, '看烟花');
+      await phase(q, 'gone');
+      await waitForTime(q, 3);
+      const [skyBox, view] = [await sky(q).boundingBox(), q.viewportSize()];
+      assert.deepEqual([skyBox.x, skyBox.y, skyBox.width, skyBox.height], [0, 0, view.width, view.height]);
+      if (!i) await shot(q, name + '-sky');
+      await sky(q).click({ position: { x: 60, y: height / 2 } });
+      if (!(await btn(q, '看卡片').isVisible())) await clickAction(q, '看卡片').catch(async () => {
+        await sky(q).click({ position: { x: 60, y: height / 2 } });
+        await clickAction(q, '看卡片');
+      });
+      else await click(q, '看卡片');
+      await phase(q, 'card');
+      await aligned(q);
+      await click(q, '看烟花');
+      await phase(q, 'gone');
+      assert.ok(Number(await timeline(q).inputValue()) >= 3, 'The show resumes where it was left');
+    }
+    if (touch) {
+      await load(q, links[0]);
+      await swipe(q, 0, 0);
+      await phase(q, 'card');
+      await q.setViewportSize({ width: height, height: width });
+      await q.waitForTimeout(250);
+      await aligned(q);
+      await contained(q);
+    }
+    await device.close();
+    console.log('gift, card and fireworks OK at ' + width + 'x' + height);
+  }
+
+  const calm = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  const q = await calm.newPage();
+  await load(q, links[0]);
+  await swipe(q, 0, 0);
+  await phase(q, 'card', 900);
+  await click(q, '看烟花');
+  await phase(q, 'gone', 900);
+  const plain = await invite({});
+  await load(q, plain);
+  await q.getByRole('heading', { name: '为你，放一场烟花', exact: true }).waitFor();
+  assert.equal(await world(q).count(), 0);
+  await load(q, await invite({ show: { color: '#ff2175', text: '旧链接', beats: [1], outline: [[0, 1]] } }));
+  await click(q, '开始观看');
+  await timeline(q).waitFor();
+  console.log('reduced motion, disabled card and old links OK');
+
+  await load(p, origin);
+  await click(p, '创作');
+  await click(p, '分享');
+  await toggle(p, '双人同步观看');
+  await click(p, '生成链接');
+  const room = await p.getByLabel('邀请链接').inputValue();
+  await click(p, '等待对方');
+  await btn(p, '开始').waitFor();
+  assert.equal(await world(p).count(), 0, 'The host enters without unwrapping');
+  await load(q, room);
+  await phase(q, 'sealed');
+  assert.equal(await btn(p, '开始').isDisabled(), true);
+  await swipe(q, 0, 0);
+  await phase(q, 'card');
+  await click(q, '一起看');
+  await q.getByText('等待对方开场').waitFor();
+  await click(q, '看卡片');
+  await phase(q, 'card');
+  await click(p, '开始');
+  await phase(q, 'gone');
+  await waitForTime(q, 1);
+  assert.equal(await btn(q, '看卡片').count(), 0, 'A running paired show is not interrupted');
+  console.log('paired card OK');
+  await context.close();
+  await calm.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  if (process.env.FIREWORKS_QA_ONLY === 'card') {
+    await checkCards(browser).catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+    assert.deepEqual(errors, []);
+    return browser.close();
+  }
   const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const q = await browser.newPage({ viewport: { width: 1200, height: 760 } });
   try {
@@ -364,11 +628,13 @@ function pulseTrack() {
     await click(p, '分享');
     await p.getByRole('img', { name: '分享轮廓 6' }).waitFor();
     assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 6);
+    await toggle(p, '先看卡片');
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     const snapshot = await (
       await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
     ).json();
+    assert.equal('card' in snapshot, false);
     assert.equal(snapshot.show.outlines.length, 6);
     for (const points of snapshot.show.outlines) {
       assert.match(points, /^p1:[A-Za-z0-9+/]+$/);
@@ -485,6 +751,7 @@ function pulseTrack() {
     await setDuration(p, 30);
     await click(p, '分享');
     await p.getByRole('switch', { name: /双人/ }).locator('..').click();
+    await toggle(p, '先看卡片');
     await click(p, '生成链接');
     const room = await p.getByLabel('邀请链接').inputValue();
     await click(p, '等待对方');
@@ -542,8 +809,9 @@ function pulseTrack() {
     await topBar(q).getByRole('link', { name: '返回星游' }).click();
     await q.waitForURL((url) => url.pathname === '/games');
     await q.locator('#game-fireworks').getByRole('heading', { name: '烟花', exact: true }).waitFor();
-    assert.deepEqual(errors, []);
     console.log('reduced motion and landscape OK');
+    await checkCards(browser);
+    assert.deepEqual(errors, []);
   } catch (e) {
     console.error(e);
     console.log(await p.locator('body').innerText(), await q.locator('body').innerText());

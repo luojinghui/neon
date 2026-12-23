@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -34,10 +34,12 @@ type Props = {
   active: boolean;
   page: Page;
   changePage: (next: Page) => void;
-  still: (model: Show, time: number) => void;
+  still: (model: Show, time: number | null) => void;
   fit: (height: number) => void;
   thumbnails: (urls: string[]) => void;
   share: () => void;
+  cardName: string;
+  cardEditor: ReactNode;
   settings: {
     fx: boolean;
     music: boolean;
@@ -524,6 +526,7 @@ export const pages = {
   sound: '声音',
   text: '文字',
   ending: '收尾',
+  card: '礼品卡',
   look: '主题与配色',
   sort: '移到第几位',
   clear: '清空图文？'
@@ -546,7 +549,9 @@ export function Editor({
   changePage,
   still,
   fit,
-  thumbnails
+  thumbnails,
+  cardName,
+  cardEditor
 }: Props) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [index, select] = useState(0);
@@ -684,7 +689,8 @@ export function Editor({
     const idx = page === 'ending' ? 'end' : page === 'text' ? position : selected;
     const last = plan.finale;
     const at = idx === 'end' && last ? last.at + 0.43 * (last.end - last.at) : plan.slots[Number(idx)]?.still;
-    still(proposal, at ?? 1.45);
+    // 编辑卡片时画窗里是远景烟花，不停在某一帧。
+    still(proposal, page === 'card' ? null : (at ?? 1.45));
   }, [active, page, position, selected, proposal, plan, still]);
   async function loadSong(file?: File) {
     if (!file || loading) return;
@@ -813,6 +819,14 @@ export function Editor({
               <Icon name="right" size="sm" />
             </Button>
           </div>
+          <div className={styles.lastRow}>
+            <Icon name="gift" size="lg" tone="primary" />
+            <Button variant="ghost" block align="start" data-ui-surface="" aria-label="卡片" onClick={() => changePage('card')}>
+              卡片
+              <span className={styles.outroLabel}>{cardName}</span>
+              <Icon name="right" size="sm" />
+            </Button>
+          </div>
           <div className={styles.actions}>
             <Button
               variant="primary"
@@ -828,6 +842,7 @@ export function Editor({
           </div>
         </>
       )}
+      {page === 'card' && cardEditor}
       {page === 'clear' && (
         <div className={styles.actions}>
           <Button variant="ghost" onClick={done}>

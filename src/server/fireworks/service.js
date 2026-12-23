@@ -36,8 +36,8 @@ function mountFireworks(app, io, store = createStore()) {
     try {
       const entry = await store.read(req.params.id);
       if (!entry) return res.sendStatus(404);
-      const { show, expires, kind } = entry;
-      res.json({ show, expires, kind });
+      const { show, card, expires, kind } = entry;
+      res.json({ show, card, expires, kind });
     } catch (error) {
       next(error);
     }

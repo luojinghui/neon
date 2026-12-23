@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
@@ -19,8 +20,15 @@ import { characters, validGreeting } from '@/lib/fireworksText';
 import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
+import type { Phase } from './card/GiftCard';
+import { suiteName, type Card } from './card/model';
+import { useCard } from './card/useCard';
 import { initial, clipRange, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
 import styles from './fireworks.module.css';
+
+const loadGift = () => import('./card/GiftCard');
+const GiftCard = dynamic(loadGift, { ssr: false });
+const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
 type State = { members: string[]; host: string; start: number; now: number };
@@ -145,8 +153,9 @@ function Stage({ id }: { id: string }) {
   const [soft, setSoft] = useState(true);
   const [fx, setFx] = useState(true),
     [music, setMusic] = useState(true);
+  const [gift, setGift] = useState<Phase>();
   const [silenced, setMuted] = useState<boolean>();
-  const muted = silenced ?? (!id && time === null);
+  const muted = silenced ?? (!id && time === null && !gift);
   const recording = useRecording(canvas, engine, audio, time, duration);
   const hasVoice = !!show.voice && !!show.text.trim();
   const soundOn = !muted && (fx || music || hasVoice);
@@ -163,6 +172,10 @@ function Stage({ id }: { id: string }) {
   const [room, setRoom] = useState<State>();
   const [offline, setOffline] = useState(false);
   const [asShared, setAsShared] = useState(false);
+  const draft = useCard(show.theme);
+  const [received, setReceived] = useState<Card>();
+  const resume = useRef(0);
+  const card = received ?? draft.card;
   const socket = useRef<Socket | null>(null);
   const last = useRef(0);
   const host = !!room?.host && room.host === socket.current?.id;
@@ -171,6 +184,9 @@ function Stage({ id }: { id: string }) {
   const finished = time === duration;
   const editable = !id;
   const paired = !offline && !!room?.host && room.members.length === 2;
+  const editing = panel === 'edit';
+  // 礼物和卡片盖住夜空的阶段；编辑面板里的小预览不算。
+  const wrapped = !!gift && gift !== 'gone' && !editing;
   const viewing = !cover && (editable ? time !== null : kind === 'show' || (together && playing));
   const home = editable && time === null;
   const playbackSong = asShared || !editable ? undefined : song;
@@ -185,6 +201,7 @@ function Stage({ id }: { id: string }) {
   function open(next: Panel) {
     setError('');
     if (next === 'history') setRecords(historyItems());
+    if (next === 'edit') placeGift(page);
     setPanel(next);
   }
   useEffect(() => {
@@ -198,10 +215,17 @@ function Stage({ id }: { id: string }) {
     let cancelled = false;
     if (id)
       read(id)
-        .then((entry) => {
-          if (cancelled) return;
+        .then(async (entry) => {
           // The host already chose to enter from the creation or history panel.
-          if (entry.kind === 'room' && localRecords.some((item) => item.id === id)) setCover(false);
+          const host = entry.kind === 'room' && localRecords.some((item) => item.id === id);
+          // 卡片代码加载失败时退回原有封面，烟花仍可观看。
+          const ready = !host && entry.card && (await loadGift().catch(() => null));
+          if (cancelled) return;
+          if (host) setCover(false);
+          if (ready) {
+            setReceived(entry.card);
+            setGift('sealed');
+          }
           setKind(entry.kind);
           setShow(entry.show);
         })
@@ -214,9 +238,8 @@ function Stage({ id }: { id: string }) {
     };
   }, [id, audio, reveal]);
 
-  const editing = panel === 'edit';
   const still = useCallback(
-    (model: Show, offset: number) => {
+    (model: Show, offset: number | null) => {
       engine.current?.set(model, soft);
       engine.current?.still(offset);
     },
@@ -225,6 +248,9 @@ function Stage({ id }: { id: string }) {
   const fit = useCallback((height: number) => {
     canvas.current?.style.setProperty('--sheet-height', height + 'px');
   }, []);
+  // 拆开之后画窗里要有远景烟花，封面和未拆的礼物后面不必渲染。
+  const gifted = !!gift;
+  const asleep = gift ? gift === 'sealed' : cover;
   useEffect(() => {
     if (editing) {
       engine.current?.center();
@@ -232,14 +258,14 @@ function Stage({ id }: { id: string }) {
       return;
     }
     engine.current?.still(null);
-    engine.current?.set(cover ? initial : show, soft, cover);
-  }, [show, cover, soft, editing]);
+    engine.current?.set(asleep && !gifted ? initial : show, soft, asleep);
+  }, [show, asleep, gifted, soft, editing]);
   useEffect(() => {
     if (finished) reveal();
   }, [finished, reveal]);
   useEffect(() => {
-    engine.current?.ambience(home && !panel && !muted && fx);
-  }, [home, panel, muted, fx]);
+    engine.current?.ambience(home && !panel && !gifted && !muted && fx);
+  }, [home, panel, gifted, muted, fx]);
   useEffect(() => {
     audio.settings(!muted && fx, !muted && music);
   }, [audio, muted, fx, music]);
@@ -260,6 +286,8 @@ function Stage({ id }: { id: string }) {
         if (elapsed < duration) engine.current?.play(elapsed);
         else setTime(duration);
         setPanel(null);
+        // 正在重看卡片时开场，直接回到夜空。
+        setGift((now) => now && (now === 'gone' ? now : 'leaving'));
       }
     });
     client.on('shot', (s: Shot) => engine.current?.fire(s, Math.max(0, (Date.now() - offset - s.at) / 1000)));
@@ -286,7 +314,8 @@ function Stage({ id }: { id: string }) {
     const range = segment === undefined ? undefined : clipRange(model, segment);
     if (kind === 'show') {
       setFocusWithin(false);
-      viewer.enter();
+      // 带卡片的链接在拆封时已请求过，推近途中再改变尺寸会跳位。
+      if (!gift) viewer.enter();
       canvas.current?.focus({ preventScroll: true });
     }
     audio.unlock();
@@ -307,8 +336,38 @@ function Stage({ id }: { id: string }) {
       }
     );
   }
+  function unwrap() {
+    if (kind === 'show') viewer.enter();
+    const context = audio.unlock();
+    return muted || !fx ? undefined : context;
+  }
+  function watch() {
+    setGift('leaving');
+    if (kind === 'room') audio.unlock();
+    else {
+      preview(true);
+      if (resume.current) engine.current?.seek(resume.current);
+    }
+    setCover(false);
+  }
+  function seeCard() {
+    resume.current = playing ? Math.max(0, time) : 0;
+    engine.current?.stop();
+    engine.current?.center();
+    setShifted(false);
+    setPaused(false);
+    setGift('closing');
+  }
+  // 编辑面板停在卡片页时，上方摆着一份可以拆开的礼物。
+  function placeGift(page: Page) {
+    setGift(page === 'card' && draft.enabled ? 'sealed' : undefined);
+  }
+  function turn(next: Page) {
+    changePage(next);
+    placeGift(next);
+  }
   function fire(x: number, y: number) {
-    if (!engine.current || cover || paused || offline || panel || Date.now() - last.current < 175) return;
+    if (!engine.current || cover || wrapped || paused || offline || panel || Date.now() - last.current < 175) return;
     audio.unlock();
     last.current = Date.now();
     const [wx, wy] = engine.current.toWorld(x, y);
@@ -319,7 +378,7 @@ function Stage({ id }: { id: string }) {
   async function create(type: 'show' | 'room') {
     setBusy(true);
     try {
-      const item = await publish(type, show);
+      const item = await publish(type, show, draft.snapshot());
       setRecords(historyItems());
       setRecord(item);
       open('copy');
@@ -345,6 +404,7 @@ function Stage({ id }: { id: string }) {
   function reset() {
     engine.current?.stop();
     setPaused(false);
+    setGift(undefined);
     reveal();
   }
   const mute = (
@@ -382,6 +442,18 @@ function Stage({ id }: { id: string }) {
         setShifted(false);
       }}
     />
+  );
+  const back = (
+    <TopBarBack
+      label="编辑"
+      onBack={() => {
+        reset();
+        open('edit');
+      }}
+    />
+  );
+  const seeAgain = gift === 'gone' && (
+    <Button key="card" title="看卡片" aria-label="看卡片" icon={<Icon name="gift" />} onClick={seeCard} />
   );
   const pause = (
     <Button
@@ -479,12 +551,12 @@ function Stage({ id }: { id: string }) {
         ref={canvas}
         className={styles.sky}
         data-editing={editing || undefined}
-        tabIndex={cover || recording.capturing ? -1 : 0}
+        tabIndex={cover || wrapped || recording.capturing ? -1 : 0}
         aria-label={
           viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
         }
         onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0 || cover || panel || recording.capturing) return;
+          if (!e.isPrimary || e.button !== 0 || cover || wrapped || panel || recording.capturing) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
           setCursor(undefined);
@@ -543,12 +615,28 @@ function Stage({ id }: { id: string }) {
           ]);
         }}
       />
+      {gift && !failure && (
+        <GiftCard
+          card={card}
+          phase={gift}
+          change={setGift}
+          sky={canvas}
+          open={unwrap}
+          action={wrapped ? { label: kind === 'room' ? '一起看' : '看烟花', run: watch } : undefined}
+        />
+      )}
+      {wrapped && !failure && (
+        <div className={styles.corners}>
+          {editable && back}
+          {mute}
+        </div>
+      )}
       {cursor && (
         <span className={styles.target} style={{ left: cursor[0] * 100 + '%', top: cursor[1] * 100 + '%' }}>
           <Icon name="aim" size="lg" />
         </span>
       )}
-      {!cover && !editing && controls && !recording.capturing && !recording.result && (home || viewing) && (
+      {!cover && !wrapped && !editing && controls && !recording.capturing && !recording.result && (home || viewing) && (
         <div
           onPointerDown={reveal}
           onFocus={(e) => setFocusWithin(e.target.matches(':focus-visible'))}
@@ -560,12 +648,12 @@ function Stage({ id }: { id: string }) {
             middle="烟花"
             backHref="/games?from=fireworks"
             backLabel="星游"
-            leading={home ? undefined : editable ? (
-              <TopBarBack label="编辑" onBack={() => { reset(); open('edit'); }} />
-            ) : fullscreen}
+            leading={home ? undefined : editable ? back : fullscreen}
             primaryAction={mute}
             inlineIcons
             right={[
+              // 双人播放由房主控制进度，中途离开会丢掉这一场，等候时再看。
+              !together && seeAgain,
               !finished && clear,
               home ? settings : center,
               editable && !home && (
@@ -588,7 +676,7 @@ function Stage({ id }: { id: string }) {
           {recording.error}
         </div>
       )}
-      {cover ? (
+      {wrapped && !failure ? null : cover ? (
         <div className={styles.invitation}>
           {failure ? (
             <div className={styles.card}>
@@ -678,6 +766,7 @@ function Stage({ id }: { id: string }) {
                       </Button>
                     </>
                   )}
+                  {seeAgain}
                   {mute}
                   {viewer.fullscreen && (
                     <Button variant="ghost" aria-label="退出全屏" icon={<Icon name="fullscreen-exit" />} onClick={viewer.exit} />
@@ -728,7 +817,8 @@ function Stage({ id }: { id: string }) {
           header: { touchAction: 'none' },
           body: { overflowX: 'hidden', overscrollBehavior: 'none' }
         }}
-        rootClassName={styles.composerRoot}
+        swipeToClose
+        rootClassName={styles.composerRoot + (page === 'card' ? ' ' + styles.seeThrough : '')}
         className={styles.editor}
         open={editing}
         aria-label={pages[page]}
@@ -753,16 +843,43 @@ function Stage({ id }: { id: string }) {
                 />
               </span>
             )}
+            {page === 'card' && (
+              <span className={styles.actions}>
+                {draft.enabled && (
+                  <Button
+                    variant="ghost"
+                    icon={<Icon name="gift" />}
+                    onClick={() => {
+                      open(null);
+                      setGift('sealed');
+                      resume.current = 0;
+                    }}
+                  >
+                    试拆
+                  </Button>
+                )}
+                <Switch
+                  aria-label="礼品卡"
+                  checked={draft.enabled}
+                  onChange={(on) => {
+                    draft.setEnabled(on);
+                    setGift(on ? 'sealed' : undefined);
+                  }}
+                />
+              </span>
+            )}
           </span>
         }
         width={416}
         footer={null}
-        onCancel={() => (page === 'main' ? open(null) : changePage('main'))}
+        onCancel={() => (page === 'main' ? open(null) : turn('main'))}
       >
         <Editor
           show={show}
           page={page}
-          changePage={changePage}
+          changePage={turn}
+          cardName={draft.enabled ? suiteName(card.look) : '已关闭'}
+          cardEditor={<CardEditor draft={draft} show={setGift} done={() => turn('main')} />}
           active={editing}
           thumbnails={setThumbs}
           still={still}
@@ -859,6 +976,10 @@ function Stage({ id }: { id: string }) {
               <div className={styles.between}>
                 双人同步观看
                 <Switch aria-label="双人同步观看" checked={sync} disabled={busy} onChange={setSync} />
+              </div>
+              <div className={styles.between}>
+                先看卡片
+                <Switch aria-label="先看卡片" checked={draft.enabled} disabled={busy} onChange={draft.setEnabled} />
               </div>
               <small>
                 {sync && '限两人，由你开场。'}链接 30 天内有效。

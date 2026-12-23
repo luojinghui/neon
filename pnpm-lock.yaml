@@ -25,6 +25,12 @@ importers:
       '@ant-design/icons':
         specifier: ^6.1.0
         version: 6.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@chinese-fonts/hcqyt':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@chinese-fonts/xiaolai':
+        specifier: 3.0.0
+        version: 3.0.0
       '@mediapipe/tasks-vision':
         specifier: 0.10.35
         version: 0.10.35
@@ -252,6 +258,12 @@ packages:
 
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
+
+  '@chinese-fonts/hcqyt@2.0.0':
+    resolution: {integrity: sha512-U3bvACjT0Pw5Ak5/YkUzTiCJzjeypc08mTPm1c4BddHKqdVVynD4HIDVrWDmQidpkfho/jg4u0yF5+OevmDDyg==}
+
+  '@chinese-fonts/xiaolai@3.0.0':
+    resolution: {integrity: sha512-22d5xFPzxPQZuvx8doHn6sHrzvrdG/0QuQWBXQoX9TlKVVAyTvEADWHQv9FBGHIYTINaCZTCnQ6O4rfic/bWdg==}
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -3346,6 +3358,10 @@ snapshots:
     dependencies:
       hashery: 1.5.1
       keyv: 5.6.0
+
+  '@chinese-fonts/hcqyt@2.0.0': {}
+
+  '@chinese-fonts/xiaolai@3.0.0': {}
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 

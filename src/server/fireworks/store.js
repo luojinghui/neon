@@ -1,4 +1,5 @@
 const { validGreeting, validSign, validEmoji } = require('../../lib/fireworksText');
+const { parts, dateStyles, limits, validCardText, validDay, validTime } = require('../../lib/fireworksCard');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
@@ -59,7 +60,20 @@ const story = z
       beats.every((v) => v < duration)
     );
   });
-const creation = z.strictObject({ kind: z.enum(['show', 'room']), show: z.union([story, legacy]) });
+const line = (limit) => z.string().refine((value) => validCardText(value, limit));
+const day = z.string().refine(validDay);
+const card = z.strictObject({
+  look: z.strictObject(Object.fromEntries(Object.entries(parts).map(([part, keys]) => [part, z.enum(keys)]))),
+  to: line(limits.to),
+  title: line(limits.title),
+  body: line(limits.body),
+  from: line(limits.from),
+  date: day,
+  time: z.string().refine(validTime).optional(),
+  dateStyle: z.enum(dateStyles),
+  calendar: day.optional()
+});
+const creation = z.strictObject({ kind: z.enum(['show', 'room']), show: z.union([story, legacy]), card: card.optional() });
 
 function digest(key) {
   return createHash('sha256').update(key).digest('hex');
@@ -88,11 +102,11 @@ function createStore(
     return null;
   }
   async function create(input) {
-    const { kind, show } = creation.parse(input);
+    const { kind, show, card } = creation.parse(input);
     const id = randomBytes(16).toString('hex');
     const key = randomBytes(24).toString('hex');
     const expires = now() + lifetime;
-    await writeFileAtomic(file(id), JSON.stringify({ kind, show, expires, hash: digest(key) }));
+    await writeFileAtomic(file(id), JSON.stringify({ kind, show, card, expires, hash: digest(key) }));
     return { id, key, expires, kind };
   }
   async function revoke(id, key) {

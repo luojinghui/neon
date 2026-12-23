@@ -259,7 +259,7 @@ export default function UIKitShowcase({ catalog }: { catalog: Pick<ThemeCatalog,
         <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} placement={drawerPlacement} size={360} title="抽屉标题">
           {drawerPlacement === 'bottom' ? <ol className={styles.stack}>{Array.from({ length: 20 }, (_, i) => <li key={i}>可滚动的正文 · 第 {i + 1} 项</li>)}</ol> : <p className={styles.note}>右侧、左侧、底部三种方向，共用 Modal 的层级、滚动锁定与 Esc 关闭。</p>}
         </Drawer>
-        <Modal title="编辑内容" open={modalOpen} confirmLoading={saving} onCancel={() => setModalOpen(false)} onOk={save} okText="保存" cancelText="取消">
+        <Modal title="编辑内容" swipeToClose open={modalOpen} confirmLoading={saving} onCancel={() => setModalOpen(false)} onOk={save} okText="保存" cancelText="取消">
           <div className={styles.stack}><label className={styles.field}><span>名称</span><Input placeholder="输入名称" allowClear focusDecoration={<PlanetIllustration size="sm" />} /></label><Popover trigger="click" content="浮层跟随当前组件的主题。"><Button variant="ghost">查看嵌套浮层</Button></Popover></div>
         </Modal>
         <AlertDialog title="确认继续？" open={alertOpen} onCancel={() => setAlertOpen(false)} onOk={() => { setAlertOpen(false); setStatus('已确认提醒'); }} okText="继续" cancelText="取消"><p>确认后将完成本次示例操作。</p></AlertDialog>

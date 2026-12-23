@@ -1,3 +1,4 @@
+import type { Card } from './card/model';
 import { type LinkRecord, type Show, type Point } from './show';
 
 const storage = 'neon:fireworks:records';
@@ -14,11 +15,11 @@ export function historyItems(): LinkRecord[] {
 export function link(id: string) {
   return location.origin + '/games/fireworks?invite=' + id;
 }
-export async function publish(kind: LinkRecord['kind'], show: Show) {
+export async function publish(kind: LinkRecord['kind'], show: Show, card?: Card) {
   const res = await fetch(api, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind, show })
+    body: JSON.stringify({ kind, show, card })
   });
   if (!res.ok) throw Error(res.status === 429 ? '操作频繁，请稍后再试' : '生成失败，草稿已保留，请重试');
   const item = (await res.json()) as LinkRecord;
@@ -39,7 +40,7 @@ export async function read(id: string) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw Error('链接无效');
   const res = await fetch(api + id, { cache: 'no-store' });
   if (!res.ok) throw Error(res.status === 404 ? '链接已过期或被撤销' : '加载失败，请重试');
-  const entry: { show: Show & { outline?: Point[] }; expires: number; kind: LinkRecord['kind'] } = await res.json();
+  const entry: { show: Show & { outline?: Point[] }; card?: Card; expires: number; kind: LinkRecord['kind'] } = await res.json();
   // Keep pre-gallery invitations playable until their normal expiry.
   const legacy = entry.show.outline;
   entry.show.outlines ??= legacy?.length ? [legacy] : [];
