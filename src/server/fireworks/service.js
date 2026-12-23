@@ -55,6 +55,15 @@ function mountFireworks(app, io, store = createStore()) {
     res.sendStatus(err.name === 'ZodError' || err.status === 400 ? 400 : err.status === 413 ? 413 : 500);
   });
   app.use('/api/fireworks', api);
+  // The admin console lists and removes links without the creator's key.
+  app.locals.fireworks = {
+    list: async () => (await store.list()).map((item) => ({ ...item, online: rooms.get(item.id)?.members.size ?? 0 })),
+    remove: async (id) => {
+      if (!(await store.discard(id))) return false;
+      close(id, '邀请已被管理员移除');
+      return true;
+    }
+  };
 
   channel.on('connection', async (socket) => {
     const { id, key } = socket.handshake.auth;

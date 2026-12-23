@@ -82,12 +82,36 @@ function owns(entry, key) {
   return typeof key === 'string' && key.length === 48 && digest(key) === entry.hash;
 }
 
+function summarize(id, entry) {
+  if (!entry) return null;
+  const { kind, show, card, expires } = entry;
+  const messages = show.sequence ? show.sequence.filter((item) => typeof item === 'string') : [show.text];
+  return {
+    id,
+    kind,
+    created: expires - lifetime,
+    expires,
+    messages: messages.filter((item) => item.trim()),
+    portraits: show.outlines?.length ?? (show.outline?.length ? 1 : 0),
+    theme: show.theme,
+    // Links made before the editor had these fields play for a minute without a chosen ending.
+    duration: show.duration ?? 60,
+    ending: show.ending,
+    emoji: show.emoji,
+    sign: show.sign,
+    voice: !!show.voice,
+    card
+  };
+}
+
 // Keep each snapshot separate, alongside Neon's persistent share data across releases.
 function createStore(
   directory = path.join(path.dirname(process.env.DOODLE_SHARE_DATA_FILE || '.data/shares.json'), 'fireworks'),
   now = Date.now
 ) {
   const file = (id) => path.join(directory, id + '.json');
+  // Snapshots never change once written, so each one is only parsed for the admin list once.
+  let summaries = new Map();
   async function read(id) {
     if (typeof id !== 'string' || !idPattern.test(id)) return null;
     let record;
@@ -117,6 +141,32 @@ function createStore(
     await fs.rm(file(id), { force: true });
     return true;
   }
+  /** Every link that still works, newest first. The creator's key hash and particle data stay out. */
+  async function list() {
+    const files = await fs.readdir(directory).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const found = new Map();
+    for (const name of files) {
+      const id = name.endsWith('.json') ? name.slice(0, -5) : '';
+      if (!idPattern.test(id)) continue;
+      try {
+        const summary = summaries.get(id) ?? summarize(id, await read(id));
+        if (summary && summary.expires > now()) found.set(id, summary);
+      } catch (error) {
+        // One damaged file must not hide the other links.
+        console.error('Fireworks link could not be read:', id, error.message);
+      }
+    }
+    summaries = found;
+    return [...found.values()].sort((a, b) => b.created - a.created);
+  }
+  async function discard(id) {
+    if (!(await read(id))) return false;
+    await fs.rm(file(id), { force: true });
+    return true;
+  }
   async function cleanup() {
     const files = await fs.readdir(directory).catch((error) => {
       if (error.code === 'ENOENT') return [];
@@ -128,7 +178,7 @@ function createStore(
       if (stat && stat.mtimeMs + lifetime <= now()) await read(name.slice(0, -5));
     }
   }
-  return { read, create, revoke, cleanup };
+  return { read, create, revoke, list, discard, cleanup };
 }
 
 module.exports = { createStore, lifetime, owns, shot };

@@ -45,13 +45,14 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { AdminApiError, adminRequest } from './client';
 import { BottleReports, DirectDataTable, DoodleShareTable, MomentDataTable } from './ContentTables';
+import { FireworksTable, GameDataTable } from './GameTables';
 import { IslandManagement } from './IslandManagement';
 import { PushManagement } from './PushManagement';
 import { Icon } from '@/components/ui/icon';
 import type { AdminCloudItem, AdminDoodleItem, AdminIdentity, AdminProfileItem, AdminRoomAccessItem, AdminRoomItem } from './types';
 
 type Notice = { type: 'error' | 'success'; text: string } | null;
-type AdminTab = 'cloud' | 'rooms' | 'islands' | 'access' | 'users' | 'doodles' | 'bottles' | 'directs' | 'moments' | 'shares' | 'push';
+type AdminTab = 'cloud' | 'rooms' | 'islands' | 'access' | 'users' | 'doodles' | 'bottles' | 'directs' | 'moments' | 'shares' | 'games' | 'fireworks' | 'push';
 
 function formatDate(value?: string | null): string {
   if (!value) return '—';
@@ -797,7 +798,9 @@ function Dashboard({ admin, onLogout, onUnauthorized }: { admin: AdminIdentity; 
     { key: 'users', label: '人员数据', icon: <TeamOutlined /> },
     { key: 'push', label: '消息推送', icon: <BellOutlined /> },
     { key: 'doodles', label: '画镜作品', icon: <PictureOutlined /> },
-    { key: 'shares', label: '画镜分享链接', icon: <PictureOutlined /> }
+    { key: 'shares', label: '画镜分享链接', icon: <PictureOutlined /> },
+    { key: 'games', label: '游戏数据', icon: <Icon name="trophy" size="sm" /> },
+    { key: 'fireworks', label: '烟花分享链接', icon: <Icon name="gift" size="sm" /> }
   ];
 
   useEffect(() => {
@@ -858,6 +861,8 @@ function Dashboard({ admin, onLogout, onUnauthorized }: { admin: AdminIdentity; 
           {tab === 'directs' && <DirectDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'moments' && <MomentDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'shares' && <DoodleShareTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
+          {tab === 'games' && <GameDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
+          {tab === 'fireworks' && <FireworksTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} />}
           {tab === 'rooms' && <RoomDataTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} setNotice={setNotice} />}
           {tab === 'islands' && <IslandManagement refreshToken={refreshToken} onUnauthorized={onUnauthorized} setNotice={setNotice} />}
           {tab === 'access' && <RoomAccessTable refreshToken={refreshToken} onUnauthorized={onUnauthorized} setNotice={setNotice} />}

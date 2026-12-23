@@ -1,3 +1,7 @@
+import type { GameId } from '../games/catalog';
+import type { Card } from '../games/fireworks/card/model';
+import type { Ending, Show } from '../games/fireworks/show';
+
 export type AdminIdentity = {
   id: string;
   username: string;
@@ -127,3 +131,38 @@ export type AdminDoodleItem = {
 };
 
 export type { AdminIslandDetail, AdminIslandSummary } from '../island/core/types';
+
+export type AdminGamePlayer = {
+  key: string;
+  /** Null when the player has a save but no result on the board. */
+  rank: number | null;
+  removed: boolean;
+  userId: string;
+  name: string;
+  avatarUrl: string;
+  score?: number;
+  level?: number;
+  seconds?: number;
+  updatedAt: number | null;
+  /** Fields differ per game, see summarizeProgress on the server. */
+  progress: Record<string, number> | null;
+};
+
+export type AdminGame = { id: GameId; items: AdminGamePlayer[] };
+
+export type AdminFireworksItem = {
+  id: string;
+  kind: 'show' | 'room';
+  created: number;
+  expires: number;
+  messages: string[];
+  portraits: number;
+  theme?: Show['theme'];
+  duration: number;
+  ending?: Ending;
+  emoji?: string;
+  sign?: string;
+  voice: boolean;
+  card?: Card;
+  online: number;
+};

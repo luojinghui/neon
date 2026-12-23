@@ -930,9 +930,11 @@ module.exports = {
   mountGameRoutes: (app, io) => {
     const { GameScoreRepository } = require('../games/scoreRepository');
     const { createGameRouter } = require('../games/routes');
+    const scoreRepository = new GameScoreRepository({ resolveProfile });
+    app.locals.gameScores = scoreRepository;
     app.use('/api/games', createGameRouter({
       repository,
-      scoreRepository: new GameScoreRepository({ resolveProfile }),
+      scoreRepository,
       io,
       notifyDirectChanged,
       broadcastRoomsChanged,

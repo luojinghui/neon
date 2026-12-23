@@ -22,7 +22,7 @@ import { AdminApiError, adminRequest } from './client';
 type Props = { refreshToken: number; onUnauthorized: () => void };
 const date = (value: string | number) => new Date(value).toLocaleString('zh-CN', { hour12: false });
 
-function useAdminData<T>(path: string, refreshToken: number, onUnauthorized: () => void) {
+export function useAdminData<T>(path: string, refreshToken: number, onUnauthorized: () => void) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -44,7 +44,7 @@ function useAdminData<T>(path: string, refreshToken: number, onUnauthorized: () 
   return { data, loading, error, load, report };
 }
 
-function LoadError({ error, retry }: { error: string; retry: () => void }) {
+export function LoadError({ error, retry }: { error: string; retry: () => void }) {
   return error ? <Alert className="mb-4" type="error" showIcon message={error} action={<Button variant="ghost" type="button" size="sm" onClick={retry}>重试</Button>} /> : null;
 }
 

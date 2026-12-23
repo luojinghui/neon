@@ -115,8 +115,8 @@ export function IslandManagement({ refreshToken, onUnauthorized, setNotice }: Is
     setLoading(true);
     setLoadError('');
     try {
-      const result = await adminRequest<{ items: AdminIslandSummary[] }>('/islands');
-      setItems(result.items || []);
+      const result = await adminRequest<{ islands: AdminIslandSummary[] }>('/islands');
+      setItems(result.islands);
     } catch (error) {
       handleAuth(error);
       const text = getErrorMessage(error);
