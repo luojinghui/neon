@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ImagePreview } from '@/components/image-viewer/ImagePreview';
 import { Button, buttonClassName } from '@/components/ui/button';
 import { Tag } from '@/components/ui/display';
 import { Icon } from '@/components/ui/icon';
@@ -13,6 +14,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { copyShareCode } from '@/app/cloud/clipboard';
 import { GAMES_CATALOG, getGameMeta } from '@/app/games/catalog';
+import { baseNames, describe } from '@/app/games/fireworks/backdrop/choice';
 import { suiteName } from '@/app/games/fireworks/card/model';
 import { endings, presets } from '@/app/games/fireworks/show';
 import { ContactAvatar } from '@/app/social/ContactAvatar';
@@ -187,7 +189,11 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function FireworksDetail({ item }: { item: AdminFireworksItem }) {
-  const { card } = item;
+  const { card, backdrop } = item;
+  const photos = [
+    ...(backdrop?.scene === 'photo' ? [{ id: 'backdrop', url: `/api/fireworks/${item.id}/photo`, name: '背景照片' }] : []),
+    ...(card?.photo ? [{ id: 'card', url: `/api/fireworks/${item.id}/card/photo`, name: '贺卡照片' }] : [])
+  ];
   return (
     <div className="grid gap-5">
       <dl className="grid grid-cols-2 gap-4 rounded-lg bg-surface-inset p-4 sm:grid-cols-4">
@@ -195,6 +201,7 @@ function FireworksDetail({ item }: { item: AdminFireworksItem }) {
         <Fact label="主题">{themeName(item)}</Fact>
         <Fact label="时长">{item.duration} 秒</Fact>
         <Fact label="结尾">{item.ending ? endings[item.ending] + (item.ending === 'emoji' ? ` ${item.emoji}` : '') : '—'}</Fact>
+        <Fact label="背景">{describe(backdrop) + (backdrop?.scene === 'photo' ? ` · ${baseNames[backdrop.photo.base]}` : '')}</Fact>
         <Fact label="人像">{item.portraits} 张</Fact>
         <Fact label="语音祝福">{item.voice ? '有' : '无'}</Fact>
         <Fact label="落款">{item.sign || '—'}</Fact>
@@ -217,6 +224,19 @@ function FireworksDetail({ item }: { item: AdminFireworksItem }) {
             {card.title && <p className="font-medium">{card.title}</p>}
             {card.body && <p className="whitespace-pre-wrap break-words">{card.body}</p>}
             <p className="text-foreground-muted">{[card.from, card.dateStyle !== 'none' && card.date, card.time].filter(Boolean).join(' · ')}</p>
+          </div>
+        </div>
+      )}
+      {photos.length > 0 && (
+        <div>
+          <h3 className="mb-2 font-medium">照片</h3>
+          <div className="flex flex-wrap gap-3">
+            {photos.map((photo) => (
+              <ImagePreview key={photo.id} images={photos} imageId={photo.id} title="烟花照片">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photo.url} alt={photo.name} className="h-32 max-w-full rounded-lg object-cover" />
+              </ImagePreview>
+            ))}
           </div>
         </div>
       )}
@@ -275,8 +295,8 @@ export function FireworksTable(props: Props) {
       width: 200,
       render: (_, item) => (
         <div>
-          主题 {themeName(item)} · {item.duration} 秒
-          <p className="text-caption text-foreground-muted">人像 {item.portraits} 张</p>
+          {describe(item.backdrop)} · {item.duration} 秒
+          <p className="text-caption text-foreground-muted">主题 {themeName(item)} · 人像 {item.portraits} 张</p>
         </div>
       )
     },
@@ -298,7 +318,7 @@ export function FireworksTable(props: Props) {
             <a href={linkOf(item.id)} target="_blank" rel="noreferrer" aria-label="打开链接" className={buttonClassName({ variant: 'ghost', size: 'sm', iconOnly: true })}><Icon name="link" size="sm" /></a>
           </Tooltip>
           <Tooltip title="复制链接"><Button variant="ghost" size="sm" iconOnly aria-label="复制链接" icon={<Icon name="copy" size="sm" />} onClick={() => void copy(item)} /></Tooltip>
-          <Popconfirm title="删除这个分享链接？" description="链接立即失效，正在观看的双人场次会结束。无法恢复。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove(item)}>
+          <Popconfirm title="删除这个分享链接？" description="链接立即失效，照片一并删除，正在观看的双人场次会结束。无法恢复。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove(item)}>
             <Tooltip title="删除链接"><Button variant="ghost" size="sm" iconOnly aria-label="删除链接" loading={removing === item.id} icon={<Icon name="trash" size="sm" />} /></Tooltip>
           </Popconfirm>
         </div>

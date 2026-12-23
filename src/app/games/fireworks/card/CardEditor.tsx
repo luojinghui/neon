@@ -168,7 +168,7 @@ function PhotoField({ draft, show }: { draft: Draft; show: (phase: Phase) => voi
               edit({ photo: { x: within(photo.x + step[0]), y: within(photo.y + step[1]) } });
             }}
           >
-            在卡片上拖动取景。照片会随链接上传，持有链接的人可以看到。
+            在卡片上拖动取景。照片会随链接上传，持有链接的人和管理员可以看到。
           </small>
           <Button variant="ghost" aria-label="更换照片" title="更换照片" icon={<Icon name="refresh" />} loading={loading} onClick={pick} />
           <Button

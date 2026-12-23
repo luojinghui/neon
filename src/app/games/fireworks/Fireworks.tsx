@@ -1071,7 +1071,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                 {sync && '限两人，由你开场。'}链接 30 天内有效。
                 {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
-                {(show.backdrop?.scene === 'photo' || (draft.enabled && draft.picture)) && '照片会随链接上传，持有链接的人可以看到。'}
+                {(show.backdrop?.scene === 'photo' || (draft.enabled && draft.picture)) && '照片会随链接上传，持有链接的人和管理员可以看到。'}
               </small>
               <div className={styles.row}>
                 <Button

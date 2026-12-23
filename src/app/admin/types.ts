@@ -1,4 +1,5 @@
 import type { GameId } from '../games/catalog';
+import type { Backdrop } from '../games/fireworks/backdrop/choice';
 import type { Card } from '../games/fireworks/card/model';
 import type { Ending, Show } from '../games/fireworks/show';
 
@@ -163,6 +164,7 @@ export type AdminFireworksItem = {
   emoji?: string;
   sign?: string;
   voice: boolean;
+  backdrop?: Backdrop;
   card?: Card;
   online: number;
 };

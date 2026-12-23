@@ -156,7 +156,7 @@ export function BackdropPicker({
                 draft.drag(step[0], step[1]);
               }}
             >
-              拖动画面取景。照片会随链接上传，持有链接的人可以看到。
+              拖动画面取景。照片会随链接上传，持有链接的人和管理员可以看到。
             </small>
             <div>
               <Slider label="亮度" value={Math.round(framing.light * 100)} change={(v) => draft.adjust({ light: v / 100 })} />
