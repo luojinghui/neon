@@ -14,8 +14,12 @@ import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { StepHeader, type SheetSize } from './StepHeader';
 import { Sound } from './sound';
-import { player } from './player';
-import { Editor, OutlinePreview, pages, isStep, type Page } from './Editor';
+import { player, type Wishing } from './player';
+import { castShow } from './stage/match';
+import { pairedTime } from './stage/score';
+import { ShareCode } from './ShareCode';
+import { shore } from './landscape';
+import { Editor, OutlinePreview, pages, isStep, type Page, type Photo } from './Editor';
 import { historyItems, link, publish, read, readPhoto, revoke } from './links';
 import { openPhoto } from './backdrop/photo';
 import { useBackdrop } from './backdrop/useBackdrop';
@@ -23,10 +27,12 @@ import { characters, validGreeting } from '@/lib/fireworksText';
 import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
-import type { Phase } from './card/GiftCard';
+import type { Aim, Phase } from './card/GiftCard';
 import type { Card } from './card/model';
 import { openPicture } from './card/photo';
 import { useCard } from './card/useCard';
+import { readDraft, useAutosave, type Parts, type Saved, type Track } from './draft';
+import { decodeSong } from './media';
 import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
 import styles from './fireworks.module.css';
 
@@ -35,16 +41,24 @@ const GiftCard = dynamic(loadGift, { ssr: false });
 const CardFields = dynamic(() => import('./card/CardEditor').then((mod) => mod.CardFields), { ssr: false });
 const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
-type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
+type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | 'code' | null;
 type Received = { show: Show; card: Card };
-type State = { members: string[]; host: string; start: number; now: number };
+type State = { members: string[]; host: string; start: number; wished?: number; now: number };
+const prompts: Record<Exclude<Wishing, null>, string> = {
+  ask: '长按，许个愿',
+  hold: '闭上眼睛，想一件事',
+  full: '松开手',
+  short: '再多按一会儿',
+  auto: '风替你许好了'
+};
 const titles = {
   edit: '创作',
   show: '分享',
   invite: '邀请对方',
   options: '观赏设置',
   history: '分享记录',
-  copy: '链接已生成'
+  copy: '链接已生成',
+  code: '二维码'
 };
 const seconds = (value: number) => Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2, '0');
 
@@ -67,7 +81,7 @@ function SoundIcon({ on }: { on: boolean }) {
   );
 }
 
-function Invitation({ id }: { id: string }) {
+function Invitation({ id, code }: { id: string; code?: () => void }) {
   const [copied, setCopied] = useState('');
   return (
     <div className={styles.field}>
@@ -86,6 +100,7 @@ function Invitation({ id }: { id: string }) {
             }
           }}
         />
+        {code && <Button aria-label="二维码" title="二维码" icon={<Icon name="qrcode" />} onClick={code} />}
       </div>
       <small role="status">{copied}</small>
     </div>
@@ -95,7 +110,9 @@ function Invitation({ id }: { id: string }) {
 function Chapters({ show, time, jump, thumbs }: { thumbs: string[]; show: Show; time: number; jump: (at: number) => void }) {
   const plan = useMemo(() => sequenceFor(show), [show]);
   const bar = useRef<HTMLDivElement>(null);
+  const { stage } = plan;
   const active =
+    stage && time >= stage.wish - 0.1 && time < (plan.finale?.start ?? plan.duration) ? 'wish' :
     plan.finale && time >= plan.finale.start ? 'end' : plan.slots.findLast((s) => time >= s.start && time < s.end)?.index;
   useEffect(() => {
     const host = bar.current;
@@ -124,6 +141,11 @@ function Chapters({ show, time, jump, thumbs }: { thumbs: string[]; show: Show; 
           </Button>
         );
       })}
+      {stage && (
+        <Button size="sm" variant="ghost" aria-pressed={active === 'wish'} aria-label="跳至许愿" onClick={() => jump(stage.wish - 0.5)}>
+          许愿
+        </Button>
+      )}
       {plan.finale && (
         <Button
           size="sm"
@@ -144,43 +166,83 @@ export default function Fireworks() {
   const router = useRouter();
   // 回赠的底稿只在本页传递，不写进地址；返回上一页仍是收到的那张。
   const [source, setSource] = useState<Received>();
+  const reply = (received: Received) => {
+    setSource(received);
+    router.push('/games/fireworks');
+  };
+  if (id || source) return <Stage key={id} id={id} source={id ? undefined : source} reply={reply} />;
+  return <Composer reply={reply} />;
+}
+/** 自己的创作：先取回上次的草稿再打开，清空后从初始内容重新开始。 */
+function Composer({ reply }: { reply: (received: Received) => void }) {
+  const [saved, setSaved] = useState<Saved | null>();
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    readDraft()
+      .catch(() => undefined)
+      .then((draft) => live && setSaved(draft ?? null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (saved === undefined) return <main className={'dark ' + styles.stage} />;
   return (
     <Stage
-      key={id}
-      id={id}
-      source={id ? undefined : source}
-      reply={(received) => {
-        setSource(received);
-        router.push('/games/fireworks');
+      key={round}
+      id=""
+      saved={saved ?? undefined}
+      editNow={round > 0}
+      reply={reply}
+      restart={() => {
+        setSaved(null);
+        setRound(round + 1);
       }}
     />
   );
 }
-function Stage({ id, source, reply }: { id: string; source?: Received; reply: (received: Received) => void }) {
+type StageProps = {
+  id: string;
+  source?: Received;
+  reply: (received: Received) => void;
+  saved?: Saved;
+  /** 打开后直接进入编辑。 */
+  editNow?: boolean;
+  /** 只有自己的创作会存进本机，也只有它能清空。 */
+  restart?: () => void;
+};
+function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof player> | null>(null);
   const [audio] = useState(() => new Sound());
   const [song, setSong] = useState<AudioBuffer>();
-  const [show, setShow] = useState<Show>(() => (source ? replyShow(source.show) : initial));
+  const [track, setTrack] = useState<Track | undefined>(saved?.song);
+  const [photos, setPhotos] = useState<Photo[]>(saved?.photos ?? []);
+  const [show, setShow] = useState<Show>(() => (source ? replyShow(source.show) : (saved?.show ?? initial)));
   const duration = showDuration(show);
   const [page, changePage] = useState<Page>('card');
   const [sheet, setSheet] = useState<SheetSize>('normal');
   const primary = isStep(page);
-  const [thumbs, setThumbs] = useState<string[]>([]);
-  const [sync, setSync] = useState(false);
+  const cardSettings = page === 'design' || page === 'details';
+  const thumbs = useMemo(() => photos.filter((p) => p.points).map((p) => p.preview), [photos]);
   const [panel, setPanel] = useState<Panel>(null);
   const [time, setTime] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
-  const [soft, setSoft] = useState(true);
-  const [fx, setFx] = useState(true),
-    [music, setMusic] = useState(true);
+  const [picked, setSoft] = useState(saved?.settings.soft);
+  const [reduced, setReduced] = useState(false);
+  // 新编排按作品保存的亮度播放，观看者可以自己调低；系统要求减少动态时始终柔和。
+  const soft = show.version === 2 ? reduced || (picked ?? show.light === 'soft') : (picked ?? true);
+  const [wish, setWish] = useState<Wishing>(null);
+  const [kept, setKept] = useState(false);
+  const spark = useRef<HTMLSpanElement>(null);
+  const [fx, setFx] = useState(saved?.settings.fx ?? true),
+    [music, setMusic] = useState(saved?.settings.music ?? true);
   const [gift, setGift] = useState<Phase>();
   const [silenced, setMuted] = useState<boolean>();
   const muted = silenced ?? (!id && time === null && !gift);
   const recording = useRecording(canvas, engine, audio, time, duration);
   const hasVoice = !!show.voice && !!show.text.trim();
   const soundOn = !muted && (fx || music || hasVoice);
-  const caption = useDedication(show, time, audio, !muted && !paused && !recording.capturing && !recording.result);
   const [cursor, setCursor] = useState<[number, number]>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -188,23 +250,69 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
   const [records, setRecords] = useState<LinkRecord[]>([]);
   const [record, setRecord] = useState<LinkRecord>();
   const [cover, setCover] = useState(!!id);
-  const [kind, setKind] = useState<LinkRecord['kind']>();
+  const [linkKind, setKind] = useState<LinkRecord['kind']>();
+  // 对方不在也能自己看：同一条链接按单人播放，不再连接房间。
+  const [solo, setSolo] = useState(false);
+  const [canSolo, setCanSolo] = useState(false);
+  const kind = solo ? 'show' : linkKind;
   const [failure, setFailure] = useState('');
   const [room, setRoom] = useState<State>();
   const [offline, setOffline] = useState(false);
   const [asShared, setAsShared] = useState(false);
-  const draft = useCard(show.theme, source?.card);
+  const draft = useCard(show.theme, source?.card, saved && { ...saved.card, picture: saved.picture });
   const { setPicture } = draft;
   const [received, setReceived] = useState<Card>();
   const resume = useRef(0);
   const trialShared = useRef(true);
   const card = received ?? draft.card;
-  const backdrop = useBackdrop(engine, canvas, show.backdrop, setShow);
+  // 烟花按卡片换上主角花型、名字和配色。双人的房主不看卡片，但两边的时间线必须一致。
+  const [sealed, setSealed] = useState<Card>();
+  const cast = id ? sealed : card;
+  const staging = useCallback((model: Show) => castShow(model, cast), [cast]);
+  const staged = useMemo(() => staging(show), [staging, show]);
+  const wishAt = useMemo(() => sequenceFor(staged).stage?.wish, [staged]);
+  const alive = show.version === 2;
+  const caption = useDedication(staged, time, audio, !muted && !paused && !recording.capturing && !recording.result);
+  const backdrop = useBackdrop(engine, canvas, show.backdrop, setShow, alive, saved && { ...saved.backdrop, photo: saved.scenery });
   const { apply: paintBackdrop, setPhoto: setBackdropPhoto } = backdrop;
+  const parts = useMemo<Parts>(
+    () => ({
+      state: {
+        show,
+        card: draft.memory,
+        backdrop: { picked: backdrop.picked, tones: backdrop.tones, framing: backdrop.framing },
+        settings: { fx, music, soft: picked }
+      },
+      photos,
+      song: track,
+      picture: draft.picture?.blob,
+      scenery: backdrop.photo?.blob
+    }),
+    [show, draft.memory, backdrop.picked, backdrop.tones, backdrop.framing, fx, music, picked, photos, track, draft.picture, backdrop.photo]
+  );
+  const autosave = useAutosave(parts, !!restart && !draft.restoring);
+  const recorded = saved?.song?.file;
+  useEffect(() => {
+    if (!recorded) return;
+    let live = true;
+    // 离线上下文不需要用户手势就能解码。
+    decodeSong(new OfflineAudioContext(1, 1, 44100), recorded).then(
+      (buffer) => live && setSong((now) => now ?? buffer),
+      () => {
+        if (!live) return;
+        setTrack(undefined);
+        setShow((now) => ({ ...now, beats: [] }));
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [recorded]);
   const socket = useRef<Socket | null>(null);
   const last = useRef(0);
   const host = !!room?.host && room.host === socket.current?.id;
   const together = kind === 'room' && !cover;
+  const relay = useRef(false);
   const playing = time !== null && time < duration;
   const finished = time === duration;
   const editable = !id;
@@ -242,6 +350,13 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     const instance = player(canvas.current!, audio, (value) => {
       setTime(value);
       if (value === null) reveal();
+    }, {
+      wish: setWish,
+      send: () => {
+        if (!relay.current || !socket.current?.connected) return false;
+        socket.current.emit('wish');
+        return true;
+      }
     });
     engine.current = instance;
     const localRecords = historyItems();
@@ -257,7 +372,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           const scenery = async () => {
             const photo =
               entry.show.backdrop?.scene === 'photo' ? await readPhoto(id).then(openPhoto).catch(() => undefined) : undefined;
-            if (!cancelled) await paintBackdrop(entry.show.backdrop, photo);
+            if (!cancelled) await paintBackdrop(entry.show.backdrop, photo, entry.show.version === 2);
             return photo;
           };
           // 画窗照片取不到时，窗里仍是远处的夜空。
@@ -277,6 +392,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
             setPicture(framed);
             setGift('sealed');
           }
+          setSealed(entry.card);
           setKind(entry.kind);
           setBackdropPhoto(photo);
           setShow(entry.show);
@@ -284,8 +400,8 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
         .catch((e) => {
           if (!cancelled) setFailure(e.message);
         });
-    else if (source) {
-      // 回赠直接从写卡片开始。
+    else if (source || editNow) {
+      // 回赠和清空之后直接从写卡片开始。
       setPanel('edit');
       setGift('card');
     }
@@ -293,14 +409,14 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
       cancelled = true;
       instance.dispose();
     };
-  }, [id, source, audio, reveal, paintBackdrop, setBackdropPhoto, setPicture]);
+  }, [id, source, editNow, audio, reveal, paintBackdrop, setBackdropPhoto, setPicture]);
 
   const still = useCallback(
     (model: Show, offset: number | null) => {
-      engine.current?.set(model, soft);
+      engine.current?.set(staging(model), soft);
       engine.current?.still(offset);
     },
-    [soft]
+    [soft, staging]
   );
   const fit = useCallback((height: number) => {
     canvas.current?.style.setProperty('--sheet-height', height + 'px');
@@ -315,11 +431,34 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
       return;
     }
     engine.current?.still(null);
-    engine.current?.set(asleep && !gifted ? initial : show, soft, asleep);
-  }, [show, asleep, gifted, soft, editing]);
+    engine.current?.set(asleep && !gifted ? initial : staged, soft, asleep);
+  }, [staged, asleep, gifted, soft, editing]);
+  useEffect(() => {
+    const query = matchMedia('(prefers-reduced-motion: reduce)');
+    const change = () => setReduced(query.matches);
+    change();
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
   useEffect(() => {
     if (finished) reveal();
   }, [finished, reveal]);
+  // 放完之后窗收回卡片：还是同一张卡，窗里的画面停在看完的样子。
+  const putAway = alive && finished && gift === 'gone' && !recording.capturing && !recording.result && !panel && !failure;
+  useEffect(() => {
+    if (!putAway) return;
+    engine.current?.center();
+    setShifted(false);
+    setKept(true);
+    setGift('closing');
+  }, [putAway]);
+  const aimAt = useCallback<Aim>(() => {
+    const focus = engine.current?.focus();
+    return focus && (kept ? focus : { ...focus, ...focus.before });
+  }, [kept]);
+  useEffect(() => {
+    relay.current = together;
+  }, [together]);
   useEffect(() => {
     engine.current?.ambience(home && !panel && !gifted && !muted && fx);
   }, [home, panel, gifted, muted, fx]);
@@ -332,19 +471,26 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     const client = io('/fireworks', { path: '/im', auth: { id, key: invite?.key }, forceNew: true });
     socket.current = client;
     let offset = 0,
-      started = 0;
+      started = 0,
+      wished = 0;
     client.on('state', (state: State) => {
       offset = Date.now() - state.now;
       setOffline(false);
       setRoom(state);
       if (state.start && state.start !== started) {
         started = state.start;
-        const elapsed = (state.now - started) / 1000;
+        wished = state.wished ?? 0;
+        const elapsed = pairedTime(state.now, started, wishAt, wished);
+        setKept(false);
         if (elapsed < duration) engine.current?.play(elapsed);
         else setTime(duration);
         setPanel(null);
         // 正在重看卡片时开场，直接回到夜空。
         setGift((now) => now && (now === 'gone' ? now : 'leaving'));
+      } else if (state.start && state.wished && state.wished !== wished) {
+        // 两个人谁先松手都算，服务端只认第一次。
+        wished = state.wished;
+        engine.current?.grant(pairedTime(state.now, started, wishAt, wished));
       }
     });
     client.on('shot', (s: Shot) => engine.current?.fire(s, Math.max(0, (Date.now() - offset - s.at) / 1000)));
@@ -354,9 +500,10 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
       engine.current?.stop();
     });
     client.on('connect_error', () => setOffline(true));
-    client.on('ended', (reason: string) => {
+    client.on('ended', (reason: string, alone?: boolean) => {
       engine.current?.stop();
       setFailure(reason);
+      setCanSolo(!!alone);
       setPanel(null);
       setCover(true);
     });
@@ -365,9 +512,10 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
       client.disconnect();
       socket.current = null;
     };
-  }, [id, together, invite?.key, duration]);
+  }, [id, together, invite?.key, duration, wishAt]);
 
-  function preview(shared = false, segment?: Segment, model = show) {
+  function preview(shared = false, segment?: Segment, draftShow = show, lead = 0) {
+    const model = staging(draftShow);
     const range = segment === undefined ? undefined : clipRange(model, segment);
     if (kind === 'show') {
       setFocusWithin(false);
@@ -381,8 +529,9 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     open(null);
     setPaused(false);
     engine.current?.set(model, soft);
+    setKept(false);
     engine.current?.play(
-      range?.start ?? 0,
+      range?.start ?? -lead,
       shared ? undefined : song,
       range && {
         end: range.end,
@@ -398,16 +547,61 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     const context = audio.unlock();
     return muted || !fx ? undefined : context;
   }
-  function watch() {
+  // 火星从按钮飞到地平线，第一朵烟花的升空轨迹接着它往上走，炸开时窗正好推到全屏。
+  function kindle(button?: HTMLElement) {
+    const dot = spark.current, sky = canvas.current;
+    if (!button || !dot || !sky || reduced) return;
+    const from = button.getBoundingClientRect(), all = sky.parentElement!.getBoundingClientRect();
+    const at = (x: number, y: number, size: number) => `translate(${x - all.left}px, ${y - all.top}px) scale(${size})`;
+    const x = from.x + from.width / 2, y = from.y + from.height / 2, end = [all.left + sky.offsetWidth / 2, all.top + sky.offsetHeight * shore] as const;
+    dot.animate(
+      [
+        { opacity: 1, transform: at(x, y, 0.5) },
+        { opacity: 1, transform: at(x, y, 2.2), offset: 0.35, easing: 'cubic-bezier(.6, 0, .9, .6)' },
+        { opacity: 1, transform: at(...end, 0.8), offset: 0.96 },
+        { opacity: 0, transform: at(...end, 0.5) }
+      ],
+      { duration: 750 }
+    );
+  }
+  function watch(button?: HTMLElement) {
     setGift('leaving');
     if (kind === 'room') audio.unlock();
     else {
-      preview(editable ? trialShared.current : true);
-      if (resume.current) engine.current?.seek(resume.current);
+      const from = kept ? 0 : resume.current;
+      preview(editable ? trialShared.current : true, undefined, show, alive && !from ? 0.75 : 0);
+      if (from) engine.current?.seek(from);
+      else if (alive) kindle(button);
     }
     setCover(false);
   }
+  function watchAlone() {
+    setSolo(true);
+    setFailure('');
+    setCover(false);
+    setGift((now) => now && 'gone');
+    viewer.enter();
+    preview(true);
+  }
+  function clearAll() {
+    confirm({
+      title: '全部清空？',
+      content: '卡片、文字、照片、音乐和设置都会恢复成最初的样子，无法找回。已生成的链接不受影响。',
+      okText: '确认清空',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        await autosave.clear();
+        restart!();
+      }
+    });
+  }
+  function sendBack() {
+    if (viewer.fullscreen) viewer.exit();
+    reply({ show, card: received! });
+  }
   function seeCard() {
+    setKept(false);
     resume.current = playing ? Math.max(0, time) : 0;
     engine.current?.stop();
     engine.current?.center();
@@ -416,13 +610,15 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     setGift('closing');
   }
   function placeGift(next: Page) {
+    setKept(false);
     const face = next === 'card' || next === 'details';
-    setGift(!draft.enabled ? undefined : face ? 'card' : next === 'design' ? 'sealed' : undefined);
+    setGift(face ? 'card' : next === 'design' ? 'sealed' : undefined);
   }
   function trial(shared: boolean) {
     trialShared.current = shared;
     resume.current = 0;
     open(null);
+    setKept(false);
     setGift('sealed');
   }
   function turn(next: Page) {
@@ -435,7 +631,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     if (primary) {
       setSheet('normal');
       open(null);
-    } else turn(page === 'design' || page === 'details' ? 'card' : 'main');
+    } else turn(cardSettings ? 'card' : 'main');
   }
   function fire(x: number, y: number) {
     if (!engine.current || cover || wrapped || paused || offline || panel || Date.now() - last.current < 175) return;
@@ -446,16 +642,16 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     if (together) socket.current?.volatile.emit('shot', point);
     else engine.current?.fire({ ...point, at: 0, seed: Math.random() });
   }
-  async function create(type: 'show' | 'room') {
+  async function create() {
     setBusy(true);
     try {
       const item = await publish(
-        type,
+        'room',
         show,
         draft.snapshot(),
         {
           backdrop: show.backdrop?.scene === 'photo' ? backdrop.photo?.blob : undefined,
-          card: draft.enabled ? draft.picture?.blob : undefined
+          card: draft.picture?.blob
         }
       );
       setRecords(historyItems());
@@ -466,6 +662,12 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     } finally {
       setBusy(false);
     }
+  }
+  const [codeFrom, setCodeFrom] = useState<Panel>(null);
+  function showCode(item: LinkRecord, from: Panel) {
+    setRecord(item);
+    setCodeFrom(from);
+    open('code');
   }
   function remove(item: LinkRecord) {
     confirm({
@@ -483,9 +685,18 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
   function reset() {
     engine.current?.stop();
     setPaused(false);
+    setKept(false);
     setGift(undefined);
     reveal();
   }
+  function shareNow() {
+    reset();
+    open('show');
+  }
+  const again = { label: kind === 'room' ? '一起看' : kept ? '再看一次' : '看烟花', run: watch };
+  // 收到的卡片看完以后先请对方回赠，自己完整预览过的作品接着去分享。
+  const onward = !kept || invite ? undefined : received ? { label: '回赠一张', run: sendBack } : editable ? { label: '去分享', run: shareNow } : undefined;
+  const cardActions = onward ? { action: onward, second: again } : { action: again };
   const mute = (
     <Button
       aria-label={soundOn ? '静音' : '开启声音'}
@@ -616,10 +827,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           variant="ghost"
           aria-label="分享"
           icon={<Icon name="share" size="lg" />}
-          onClick={() => {
-            reset();
-            open('show');
-          }}
+          onClick={shareNow}
         />
       )}
     </div>
@@ -632,11 +840,17 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
         data-editing={editing || undefined}
         tabIndex={cover || wrapped || recording.capturing ? -1 : 0}
         aria-label={
-          viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
+          wish ? '烟花夜空，按住空格或长按屏幕许愿，松开后继续' : viewing || !controls ? '烟花夜空，轻点或按回车显示控制栏，拖动环视' : '烟花夜空，方向键移动，回车燃放，拖动环视'
         }
+        data-wishing={wish ? '' : undefined}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0 || cover || wrapped || (panel && !framing) || recording.capturing) return;
           e.currentTarget.setPointerCapture(e.pointerId);
+          if (wish) {
+            audio.unlock();
+            engine.current?.press();
+            return;
+          }
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
           setCursor(undefined);
         }}
@@ -654,7 +868,12 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           engine.current?.pan(dx / e.currentTarget.clientWidth, dy / e.currentTarget.clientHeight);
         }}
         onLostPointerCapture={(e) => {
+          engine.current?.release();
           if (drag.current?.id === e.pointerId) drag.current = null;
+        }}
+        onContextMenu={(e) => wish && e.preventDefault()}
+        onKeyUp={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') engine.current?.release();
         }}
         onPointerUp={(e) => {
           const d = drag.current;
@@ -668,9 +887,17 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           const r = e.currentTarget.getBoundingClientRect();
           fire((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
         }}
-        onBlur={() => setCursor(undefined)}
+        onBlur={() => {
+          setCursor(undefined);
+          engine.current?.release();
+        }}
         onKeyDown={(e) => {
           if (recording.capturing) return;
+          if (wish && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            if (!e.repeat) engine.current?.press();
+            return;
+          }
           if (e.key === 'Escape' && !controls) {
             reveal();
             return;
@@ -704,7 +931,9 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           change={setGift}
           sky={canvas}
           open={unwrap}
-          action={wrapped ? { label: kind === 'room' ? '一起看' : '看烟花', run: watch } : undefined}
+          aimAt={alive ? aimAt : undefined}
+          kept={kept}
+          {...(wrapped && cardActions)}
         />
       )}
       {wrapped && !failure && (
@@ -712,6 +941,12 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           {editable && back}
           {mute}
         </div>
+      )}
+      <span ref={spark} className={styles.spark} aria-hidden />
+      {wish && !wrapped && !panel && (
+        <p className={styles.wish} role="status">
+          {prompts[wish]}
+        </p>
       )}
       {cursor && (
         <span className={styles.target} style={{ left: cursor[0] * 100 + '%', top: cursor[1] * 100 + '%' }}>
@@ -763,7 +998,14 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           {failure ? (
             <div className={styles.card}>
               <p role="alert">{failure}</p>
-              <Button onClick={() => location.reload()}>重试</Button>
+              <div className={styles.row}>
+                <Button onClick={() => location.reload()}>重试</Button>
+                {canSolo && (
+                  <Button variant="primary" onClick={watchAlone}>
+                    先自己看
+                  </Button>
+                )}
+              </div>
             </div>
           ) : !kind ? (
             <p role="status">准备中…</p>
@@ -791,7 +1033,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
         </div>
       ) : (
         <>
-          {time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
+          {together && time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
           <div className={styles.bottom} hidden={recording.capturing || !!recording.result}>
             {caption && <p className={styles.hint}>{caption}</p>}
             {received && !invite && finished && gift === 'gone' && (
@@ -801,10 +1043,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                   size="lg"
                   variant="primary"
                   icon={<Icon name="gift" />}
-                  onClick={() => {
-                    if (viewer.fullscreen) viewer.exit();
-                    reply({ show, card: received });
-                  }}
+                  onClick={sendBack}
                 >
                   回赠一张
                 </Button>
@@ -819,9 +1058,9 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
             )}
             {viewing && (
               <div className={styles.timeline} hidden={!controls}>
-                {editable && show.sequence && (show.sequence.length > 0 || show.ending !== 'none') && (
+                {editable && show.sequence && (alive || show.sequence.length > 0 || show.ending !== 'none') && (
                   <Chapters
-                    show={show}
+                    show={staged}
                     thumbs={thumbs}
                     time={time ?? 0}
                     jump={(at) => {
@@ -863,6 +1102,11 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                         {finished ? '重播' : '开始'}
                       </Button>
                     </>
+                  )}
+                  {!invite && !finished && (
+                    <Button variant="primary" onClick={watchAlone}>
+                      先自己看
+                    </Button>
                   )}
                   {seeAgain}
                   {mute}
@@ -919,6 +1163,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
         rootClassName={styles.composerRoot + (gift || framing ? ' ' + styles.seeThrough : '')}
         className={styles.editor}
         data-sheet={primary ? sheet : undefined}
+        data-card-settings={cardSettings ? sheet : undefined}
         open={editing}
         aria-label={pages[page]}
         title={
@@ -927,7 +1172,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           ) : (
             <span className={styles.editorTitle}>
               {pages[page]}
-              {(page === 'design' || page === 'details') && (
+              {cardSettings && (
                 <Button variant="ghost" icon={<Icon name="gift" />} onClick={() => trial(true)}>
                   试拆
                 </Button>
@@ -944,29 +1189,36 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           page={page}
           changePage={turn}
           reply={!!source}
-          withCard={draft.enabled}
           trial={trial}
           cardEditor={
             page === 'card' ? (
-              <CardFields draft={draft} show={setGift} open={turn} />
+              <CardFields draft={draft} open={turn} clear={restart && clearAll} />
             ) : (
               <CardEditor draft={draft} words={page === 'details'} show={setGift} done={() => turn('card')} />
             )
           }
           backdrop={backdrop}
           active={editing}
-          thumbnails={setThumbs}
+          photos={photos}
+          setPhotos={setPhotos}
+          unsaved={autosave.failed}
           still={still}
+          staging={staging}
           fit={fit}
           update={setShow}
           audio={audio}
           song={song}
-          setSong={setSong}
+          track={track}
+          setSong={(buffer, next) => {
+            setSong(buffer);
+            setTrack(next);
+          }}
           settings={{
             fx,
             music,
             soft,
             setSoft,
+            follow: () => setSoft(undefined),
             setFx: (v) => {
               audio.unlock();
               setMuted(false);
@@ -988,7 +1240,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
         width={430}
         footer={null}
         onCancel={() => {
-          if (!busy) open(null);
+          if (!busy) open(panel === 'code' ? codeFrom : null);
         }}
       >
         <div className={styles.stack}>
@@ -1020,7 +1272,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
               </div>
               <div className={styles.between}>
                 减少闪烁
-                <Switch aria-label="减少闪烁" checked={soft} onChange={setSoft} />
+                <Switch aria-label="减少闪烁" checked={soft} disabled={alive && reduced} onChange={setSoft} />
               </div>
               {shifted && <div className={styles.between}>视角回正{center}</div>}
               <div className={styles.between}>
@@ -1047,19 +1299,11 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                   )}
                 </div>
               )}
-              <div className={styles.between}>
-                双人同步观看
-                <Switch aria-label="双人同步观看" checked={sync} disabled={busy} onChange={setSync} />
-              </div>
-              <div className={styles.between}>
-                先看卡片
-                <Switch aria-label="先看卡片" checked={draft.enabled} disabled={busy} onChange={draft.setEnabled} />
-              </div>
               <small>
-                {sync && '限两人，由你开场。'}链接 30 天内有效。
+                对方先拆卡片，再等你一起看，也可以先自己看。链接 30 天内有效。
                 {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
-                {(show.backdrop?.scene === 'photo' || (draft.enabled && draft.picture)) && '照片会随链接上传，持有链接的人和管理员可以看到。'}
+                {(show.backdrop?.scene === 'photo' || draft.picture) && '照片会随链接上传，持有链接的人可以看到。'}
               </small>
               <div className={styles.row}>
                 <Button
@@ -1074,7 +1318,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                   className="flex-1"
                   loading={busy}
                   disabled={!validGreeting(show.text)}
-                  onClick={() => create(sync ? 'room' : 'show')}
+                  onClick={() => create()}
                 >
                   生成链接
                 </Button>
@@ -1087,6 +1331,9 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                 {record.kind === 'room' ? '双人邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()} 到期
               </p>
               <Invitation id={record.id} />
+              <Button variant={record.kind === 'room' ? undefined : 'primary'} icon={<Icon name="qrcode" />} onClick={() => showCode(record, 'copy')}>
+                二维码
+              </Button>
               {record.kind === 'room' && (
                 <Button variant="primary" onClick={() => location.assign(link(record.id))}>
                   等待对方
@@ -1112,12 +1359,13 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
                       onClick={() => remove(item)}
                     />
                   </div>
-                  <Invitation id={item.id} />
+                  <Invitation id={item.id} code={() => showCode(item, 'history')} />
                 </div>
               ))}
             </>
           )}
-          {panel === 'invite' && <Invitation id={id} />}
+          {panel === 'invite' && <Invitation id={id} code={invite && (() => showCode(invite, 'invite'))} />}
+          {panel === 'code' && record && <ShareCode record={record} />}
           {error && <p role="alert">{error}</p>}
         </div>
       </Modal>

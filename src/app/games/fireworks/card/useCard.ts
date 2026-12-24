@@ -3,22 +3,47 @@ import { characters } from '@/lib/fireworksText';
 import { limits } from '@/lib/fireworksCard';
 import type { Show } from '../show';
 import { recommended, replyTo, suiteLook, suites, wording, type Card, type Look, type Occasion } from './model';
-import { newFocus, preparePicture, type Picture } from './photo';
+import { newFocus, openPicture, preparePicture, type Picture } from './photo';
 
 /** Keep pasted text within the shared limits without splitting an emoji. */
 export function clip(value: string, limit: number) {
   return characters(value.slice(0, limit * 32).replace(/\p{Cc}/gu, ' ')).slice(0, limit).join('');
 }
 
+/** 存进本机草稿的部分；没动过的项留空，下次仍跟着主题走。 */
+export type CardMemory = { picked?: Look; occasion?: Occasion; edits: Partial<Omit<Card, 'look'>> };
+
 /** 发送者的卡片草稿：没动过的部分跟着烟花主题和场合走，改过的一直保留。 */
-export function useCard(theme: Show['theme'], received?: Card) {
+export function useCard(theme: Show['theme'], received?: Card, saved?: CardMemory & { picture?: Blob }) {
   const [reply] = useState(() => received && replyTo(received));
-  const [enabled, setEnabled] = useState(true);
-  const [picked, setPicked] = useState<Look | undefined>(reply?.look);
-  const [occasion, setOccasion] = useState<Occasion | undefined>(reply && 'reply');
-  const [edits, setEdits] = useState<Partial<Omit<Card, 'look'>>>(reply?.edits ?? {});
+  const [picked, setPicked] = useState<Look | undefined>(reply?.look ?? saved?.picked);
+  const [occasion, setOccasion] = useState<Occasion | undefined>(reply ? 'reply' : saved?.occasion);
+  const [edits, setEdits] = useState<Partial<Omit<Card, 'look'>>>(reply?.edits ?? saved?.edits ?? {});
   const [picture, setPicture] = useState<Picture>();
   useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
+  // 临时地址会随组件卸载失效，所以存下的照片在挂载后再打开。
+  const pending = saved?.picture;
+  const [restoring, setRestoring] = useState(!!pending);
+  useEffect(() => {
+    if (!pending) return;
+    let live = true;
+    openPicture(pending).then(
+      (next) => {
+        if (!live) return URL.revokeObjectURL(next.url);
+        setPicture(next);
+        setRestoring(false);
+      },
+      () => {
+        if (!live) return;
+        setEdits((now) => ({ ...now, photo: undefined }));
+        setRestoring(false);
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [pending]);
+  const memory = useMemo<CardMemory>(() => ({ picked, occasion, edits }), [picked, occasion, edits]);
   const [past, setPast] = useState<{ look: Look; occasion: Occasion }[]>([]);
   const suggestion = recommended[theme ?? 'birthday'];
   const topic = occasion ?? suites[suggestion][2];
@@ -47,8 +72,7 @@ export function useCard(theme: Show['theme'], received?: Card) {
     setPicture(undefined);
     edit({ photo: undefined });
   }
-  function snapshot(): Card | undefined {
-    if (!enabled) return undefined;
+  function snapshot(): Card {
     const { to, title, body, from, time, calendar, ...rest } = card;
     return {
       ...rest,
@@ -61,8 +85,8 @@ export function useCard(theme: Show['theme'], received?: Card) {
     };
   }
   return {
-    enabled,
-    setEnabled,
+    memory,
+    restoring,
     card,
     occasion: topic,
     setOccasion,

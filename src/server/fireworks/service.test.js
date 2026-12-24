@@ -524,10 +524,18 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   };
   const guest = connect(id);
   await once(guest, 'state');
-  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
+  {
+    const [reason, alone] = await once(connect(id), 'ended');
+    assert.match(reason, /已有一位观众/);
+    assert.equal(alone, true, 'A latecomer can still watch alone');
+  }
   const host = connect(id, key);
   assert.equal((await once(host, 'state'))[0].host, host.id);
-  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
+  {
+    const [reason, alone] = await once(connect(id), 'ended');
+    assert.match(reason, /已有一位观众/);
+    assert.equal(alone, true, 'A latecomer can still watch alone');
+  }
   const other = connect((await store.create({ kind: 'room', show })).id);
   await once(other, 'state');
   let leaked = false;
@@ -551,12 +559,74 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   await kicked;
   assert.equal(leaked, false);
   assert.equal((await once(connect(id), 'state'))[0].members.length, 2);
-  assert.match((await once(connect(id), 'ended'))[0], /已有一位观众/);
+  {
+    const [reason, alone] = await once(connect(id), 'ended');
+    assert.match(reason, /已有一位观众/);
+    assert.equal(alone, true, 'A latecomer can still watch alone');
+  }
   const closed = once(host, 'ended');
   assert.equal((await remove(key)).status, 204);
   assert.equal((await remove(key)).status, 204, 'retrying a completed deletion succeeds');
   await closed;
   assert.equal((await fetch(root + id)).status, 404);
+});
+
+test('versioned works keep their light and colour choices, older works stay untouched', async (t) => {
+  const { store } = await fixture(t);
+  const create = (extra) => store.create({ kind: 'show', show: { ...story, ...extra } });
+  for (const extra of [{}, { version: 2 }, { version: 2, light: 'soft', match: false }, { version: 2, light: 'bright', match: true }]) {
+    const { id } = await create(extra);
+    assert.deepEqual((await store.read(id)).show, { ...story, ...extra });
+  }
+  // Fields of the second score never appear on works that play the first one.
+  for (const extra of [{ version: 1 }, { version: '2' }, { version: 3 }, { light: 'soft' }, { match: true }, { version: 2, light: 'dim' }, { version: 2, match: 1 }, { version: 2, cast: { motif: 'cat', name: '小婷', set: [] } }])
+    await assert.rejects(create(extra), JSON.stringify(extra));
+});
+
+test('a wish is granted once for both viewers, only while a versioned show is running', { timeout: 15000 }, async (t) => {
+  const { origin, store, clients } = await startService(t);
+  async function pair(work) {
+    const { id, key } = await store.create({ kind: 'room', show: work });
+    const connect = (secret) => {
+      const client = io(origin + '/fireworks', { path: '/im', forceNew: true, auth: { id, key: secret } });
+      const states = [];
+      client.on('state', (state) => states.push(state));
+      clients.push(client);
+      return { client, states };
+    };
+    const host = connect(key);
+    await once(host.client, 'state');
+    const guest = connect();
+    await once(guest.client, 'state');
+    return [host, guest];
+  }
+  const settle = (ms = 150) => new Promise((done) => setTimeout(done, ms));
+  const wishes = ({ states }) => new Set(states.map((s) => s.wished).filter(Boolean));
+  const [host, guest] = await pair({ ...story, version: 2 });
+  const [first, second] = await pair(story);
+  guest.client.emit('wish');
+  await settle();
+  assert.equal(wishes(host).size, 0, 'nothing to wish for before the show');
+  host.client.emit('start');
+  first.client.emit('start');
+  await settle();
+  guest.client.emit('wish');
+  await settle();
+  assert.equal(wishes(host).size, 0, 'nor during the countdown');
+  await settle(3000);
+  const seen = host.states.length;
+  guest.client.emit('wish');
+  host.client.emit('wish');
+  guest.client.emit('wish');
+  second.client.emit('wish');
+  await settle(250);
+  assert.equal(host.states.length, seen + 1, 'one broadcast');
+  assert.equal(wishes(host).size, 1);
+  assert.deepEqual([...wishes(host)], [...wishes(guest)]);
+  assert.equal(wishes(first).size, 0, 'older works have no wish');
+  host.client.emit('start');
+  await settle();
+  assert.equal(host.states.at(-1).wished, 0, 'a replay waits again');
 });
 
 test('the admin list shows what was shared, without keys or particles, and drops expired or damaged links', async (t) => {
@@ -605,6 +675,6 @@ test('removing a link as an admin ends the room for everyone watching', async (t
   assert.equal((await app.locals.fireworks.list())[0].online, 1);
   const ended = once(client, 'ended');
   assert.equal(await app.locals.fireworks.remove(id), true);
-  assert.deepEqual(await ended, ['邀请已被管理员移除']);
+  assert.deepEqual(await ended, ['邀请已失效', false]);
   assert.equal(await app.locals.fireworks.remove(id), false);
 });

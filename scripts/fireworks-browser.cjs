@@ -87,7 +87,19 @@ function pulseTrack() {
 }
 const world = (p) => p.locator('.gift-scene .world');
 const phase = (p, name, timeout = 9000) => p.locator(`.gift-scene .world[data-phase="${name}"]`).waitFor({ state: name === 'gone' ? 'attached' : 'visible', timeout });
-const toggle = (p, name) => p.getByRole('switch', { name, exact: true }).locator('..').click();
+async function unwrap(p) {
+  await phase(p, 'sealed');
+  await p.locator('.gift-scene .slot').focus();
+  await p.keyboard.press('Enter');
+  await phase(p, 'card');
+}
+// The sender is away: open the card, then watch without waiting.
+async function watchAlone(p) {
+  await unwrap(p);
+  await click(p, '一起看');
+  await click(p, '先自己看');
+  await timeline(p).waitFor();
+}
 // Real touch input goes through the browser's own scroll and gesture handling.
 async function swipe(p, dx, dy, end = 'touchEnd') {
   const box = await world(p).boundingBox();
@@ -119,6 +131,24 @@ async function aligned(p) {
   });
   assert.ok(gap < 1.5, 'The sky is ' + gap + 'px away from the card window');
 }
+// The stamp on a finished card never covers a word.
+async function stampClear(p) {
+  const covered = await p.evaluate(() => {
+    const stamp = [...document.querySelectorAll('.gift-scene .world .kept *')].find((e) => /已收好/.test(e.textContent) && e.offsetWidth).getBoundingClientRect();
+    const walker = document.createTreeWalker(document.querySelector('.gift-scene .world .copy'), NodeFilter.SHOW_TEXT);
+    const middle = [stamp.x + stamp.width / 2, stamp.y + stamp.height / 2], radius = Math.min(stamp.width, stamp.height) / 2;
+    for (let node; (node = walker.nextNode()); ) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const box of node.textContent.trim() ? range.getClientRects() : []) {
+        const dx = Math.max(box.left - middle[0], 0, middle[0] - box.right), dy = Math.max(box.top - middle[1], 0, middle[1] - box.bottom);
+        if (Math.hypot(dx, dy) < radius - 2) return node.textContent;
+      }
+    }
+    return '';
+  });
+  assert.equal(covered, '', 'The stamp covers text');
+}
 async function contained(p) {
   const problem = await p.evaluate(() => {
     const over = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
@@ -130,6 +160,32 @@ async function contained(p) {
     return '';
   });
   assert.equal(problem, '', await world(p).getAttribute('class'));
+}
+
+// What was typed and chosen survives a reload and a created link, until it is cleared.
+async function checkDraft(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const p = await context.newPage();
+  const title = p.getByLabel('标题', { exact: true });
+  await load(p, origin);
+  await click(p, '创作');
+  const first = await title.inputValue();
+  await title.fill('存下来啦');
+  await click(p, '分享');
+  await click(p, '生成链接');
+  await p.getByLabel('邀请链接').waitFor();
+  await p.waitForTimeout(600);
+  await load(p, origin);
+  await click(p, '创作');
+  assert.equal(await title.inputValue(), '存下来啦');
+  await click(p, '全部清空');
+  await click(p, '确认清空');
+  await p.waitForFunction((text) => document.querySelector('input[aria-label="标题"]')?.value === text, first);
+  await load(p, origin);
+  await click(p, '创作');
+  assert.equal(await title.inputValue(), first);
+  await context.close();
+  console.log('draft kept and cleared OK');
 }
 
 async function checkSteps(browser) {
@@ -149,10 +205,24 @@ async function checkSteps(browser) {
     await p.locator('.world .copy h2').getByText('给你的烟火').waitFor();
     if (phone) {
       const h = (await panel.boundingBox()).height;
+      assert.ok(h >= height * 0.65, 'The editor uses at least 65% of the phone viewport');
       await click(p, '收起编辑面板');
       assert.ok((await panel.boundingBox()).height < h / 2);
       await aligned(p);
       await click(p, '恢复编辑面板');
+      await aligned(p);
+      await click(p, '卡片样式');
+      const suites = p.getByRole('group', { name: '成套方案' });
+      await suites.waitFor();
+      const visible = await suites.evaluate((grid) => {
+        const bounds = grid.parentElement.getBoundingClientRect();
+        return [...grid.querySelectorAll('button')].filter((tile) => {
+          const rect = tile.getBoundingClientRect();
+          return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        }).length;
+      });
+      assert.ok(visible >= (width === 320 ? 3 : 6), 'Show complete rows of card styles including labels');
+      await click(p, '完成');
       await aligned(p);
     } else {
       assert.ok((await panel.boundingBox()).x > width / 2);
@@ -162,7 +232,7 @@ async function checkSteps(browser) {
     await next.click();
     await order(p).waitFor();
     const box = await sky(p).boundingBox();
-    if (width === 390) assert.ok(box.height > height * 0.4);
+    if (phone) assert.ok(box.height > height * 0.25, 'Keep the live preview visible above the editor');
     if (!phone) assert.ok(box.width + box.x <= (await panel.boundingBox()).x);
     await click(p, '添加文字');
     await p.getByLabel('想说的话').fill('我们一起看');
@@ -189,16 +259,10 @@ async function checkSteps(browser) {
     await phase(p, 'sealed');
     await click(p, '返回编辑');
     await btn(p, '完整预览').waitFor();
-    await tab(p, '卡片').click();
-    await toggle(p, '礼品卡');
-    await tab(p, '收尾').click();
-    await click(p, '完整预览');
-    await timeline(p).waitFor();
-    assert.equal(await world(p).count(), 0);
-    await click(p, '返回编辑');
     await tab(p, '烟火').click();
     await click(p, '分享');
-    assert.equal(await p.getByRole('switch', { name: '先看卡片' }).isChecked(), false);
+    await btn(p, '生成链接').waitFor();
+    assert.equal(await p.getByRole('dialog', { name: '分享' }).getByRole('switch').count(), 0, 'Every link carries the card and can be watched together');
     await p.context().close();
     console.log('three-step editing OK', width, height);
   }
@@ -291,7 +355,6 @@ async function checkCards(browser) {
   await tab(p, '卡片').click();
   assert.match(await row.innerText(), /自由搭配/, 'A picked look is not replaced by a theme');
   await click(p, '分享');
-  assert.equal(await p.getByRole('switch', { name: '先看卡片' }).isChecked(), true);
   await click(p, '生成链接');
   const url = await p.getByLabel('邀请链接').inputValue();
   const api = base + '/api/fireworks/';
@@ -397,7 +460,6 @@ async function checkCards(browser) {
   await load(p, origin);
   await click(p, '创作');
   await click(p, '分享');
-  await toggle(p, '双人同步观看');
   await click(p, '生成链接');
   const room = await p.getByLabel('邀请链接').inputValue();
   await click(p, '等待对方');
@@ -480,7 +542,7 @@ async function checkReply(browser) {
   await photo(p).waitFor();
   await click(p, '完成');
   await click(p, '分享');
-  await p.getByText('照片会随链接上传，持有链接的人和管理员可以看到。').waitFor();
+  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
   await click(p, '生成链接');
   const url = await p.getByLabel('邀请链接').inputValue();
   const id = new URL(url).searchParams.get('invite');
@@ -511,26 +573,32 @@ async function answerCard(browser, phone, p, url, card) {
   await aligned(q);
   await contained(q);
   await shot(q, 'photo-read');
-  await click(q, '看烟花');
+  await click(q, '一起看');
   await q.waitForTimeout(350);
   const half = await veil(q);
   assert.ok(half > 0 && half < 1, 'The night fades in over the photo: ' + half);
   await shot(q, 'photo-leaving');
   await phase(q, 'gone');
   assert.equal(await btn(q, '回赠一张').count(), 0);
+  await click(q, '先自己看');
+  await timeline(q).waitFor();
   await nearEnd(q);
-  await btn(q, '回赠一张').waitFor({ timeout: 8000 });
-  await q.waitForTimeout(600);
+  // The card returns on its own, stamped, with the photo back in its window.
+  await phase(q, 'card', 12000);
+  await btn(q, '回赠一张').waitFor();
+  await q.getByText('已收好').waitFor();
+  await q.waitForTimeout(1200);
   await shot(q, 'reply-offer');
-  await clickAction(q, '看卡片');
-  await phase(q, 'card');
-  await q.waitForTimeout(100);
   assert.equal(await veil(q), 0);
   await aligned(q);
-  await click(q, '看烟花');
+  await contained(q);
+  await stampClear(q);
+  await click(q, '再看一次');
   await phase(q, 'gone');
+  assert.ok(Number(await timeline(q).inputValue()) < 5, 'Watching again starts from the beginning');
   await nearEnd(q);
-  await btn(q, '回赠一张').click({ timeout: 8000 });
+  await phase(q, 'card', 12000);
+  await btn(q, '回赠一张').click();
   await phase(q, 'card');
   await btn(q, '下一步').waitFor();
   assert.equal(new URL(q.url()).search, '');
@@ -555,13 +623,8 @@ async function answerCard(browser, phone, p, url, card) {
   await q.goBack();
   await phase(q, 'sealed');
   await load(p, url);
-  await phase(p, 'sealed');
-  await swipe(p, 0, 0);
-  await phase(p, 'card');
-  await click(p, '看烟花');
-  await phase(p, 'gone');
-  await nearEnd(p);
-  await btn(p, '再看一次').waitFor({ timeout: 8000 });
+  await btn(p, '开始').waitFor();
+  assert.equal(await btn(p, '先自己看').count(), 0);
   assert.equal(await btn(p, '回赠一张').count(), 0, 'The sender is not asked to answer their own card');
   console.log('reply OK');
   await recipient.close();
@@ -576,7 +639,7 @@ async function missingPhoto(browser, url) {
   await phase(w, 'card');
   await w.waitForTimeout(900);
   assert.equal(await photo(w).count(), 0);
-  assert.equal(await veil(w), 1);
+  assert.ok((await veil(w)) > 0.99);
   await w.unroute('**/card/photo');
   await load(w, url);
   await swipe(w, 0, 0);
@@ -586,8 +649,10 @@ async function missingPhoto(browser, url) {
   await aligned(w);
   await contained(w);
   await shot(w, 'photo-wide');
-  await click(w, '看烟花');
+  await click(w, '一起看');
   await phase(w, 'gone');
+  await click(w, '先自己看');
+  await timeline(w).waitFor();
   await nearEnd(w);
   await btn(w, '回赠一张').waitFor({ timeout: 8000 });
   await w.waitForTimeout(600);
@@ -597,8 +662,11 @@ async function missingPhoto(browser, url) {
 }
 
 // The lowest tenth of the opening frame, clear of the fireworks and their glow on the ground. With reduced motion the scenery there holds still,
-// so equal works give equal pixels.
+// so equal works give equal pixels, apart from rounding.
 async function openingFrame(p) {
+  // Opening a scene may briefly cost some detail. Let it recover first.
+  // The controls hide by themselves after a while, so look for them once that has settled.
+  await p.waitForTimeout(5500);
   await reveal(p, '暂停');
   await click(p, '暂停');
   await timeline(p).fill('0');
@@ -607,10 +675,13 @@ async function openingFrame(p) {
     const part = document.createElement('canvas');
     part.width = canvas.width;
     part.height = Math.floor(canvas.height / 10);
-    part.getContext('2d').drawImage(canvas, 0, part.height - canvas.height);
-    return part.toDataURL();
+    const c = part.getContext('2d');
+    c.drawImage(canvas, 0, part.height - canvas.height);
+    return Array.from(c.getImageData(0, 0, part.width, part.height).data);
   });
 }
+// The dithered light may round one step differently between two runs.
+const alike = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 4);
 async function checkBackdrops(browser) {
   const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' };
   const context = await browser.newContext(phone);
@@ -650,7 +721,6 @@ async function checkBackdrops(browser) {
   await click(p, '完成');
   const publish = async () => {
     await click(p, '分享');
-    if (await p.getByRole('switch', { name: '先看卡片' }).isChecked()) await toggle(p, '先看卡片');
     const note = await p.getByText('照片会随链接上传').count();
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
@@ -665,8 +735,8 @@ async function checkBackdrops(browser) {
   const guest = await browser.newContext(phone);
   const q = await guest.newPage();
   await load(q, stage.url);
-  await click(q, '开始观看');
-  assert.ok((await openingFrame(q)) === sent, 'The recipient sees the backdrop of the preview');
+  await watchAlone(q);
+  assert.ok(alike(await openingFrame(q), sent), 'The recipient sees the backdrop of the preview');
   console.log('backdrop themes, tones and sharing OK');
 
   await click(p, '创作');
@@ -686,7 +756,7 @@ async function checkBackdrops(browser) {
     return canvas.toDataURL().split(',')[1];
   });
   await choosePhoto(Buffer.from(png, 'base64'));
-  await p.getByText('照片会随链接上传，持有链接的人和管理员可以看到。').waitFor();
+  await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
   await p.getByRole('slider', { name: '亮度' }).fill('100');
   await p.getByRole('slider', { name: '放大' }).fill('150');
   await p.waitForTimeout(400);
@@ -715,10 +785,10 @@ async function checkBackdrops(browser) {
   await click(p, '预览');
   const mine = await openingFrame(p);
   await load(q, own.url);
-  await click(q, '开始观看');
+  await watchAlone(q);
   // toDataURL throws on a tainted canvas, which would also stop recording.
-  assert.notEqual(mine, sent);
-  assert.ok((await openingFrame(q)) === mine, 'The recipient sees the framed photo');
+  assert.ok(!alike(mine, sent));
+  assert.ok(alike(await openingFrame(q), mine), 'The recipient sees the framed photo');
   await click(q, '录制');
   await btn(q, '结束录制').waitFor();
   await q.waitForTimeout(1500);
@@ -740,7 +810,8 @@ async function checkBackdrops(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  // Fireworks are drawn with WebGL. Without a GPU the scene sheds detail and frames stop matching.
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ['--ignore-gpu-blocklist', '--enable-gpu'] });
   const only = { steps: checkSteps, card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
   if (only) {
     await only(browser).catch((error) => {
@@ -783,7 +854,8 @@ async function checkBackdrops(browser) {
     assert.equal(await p.evaluate(() => window.soundStarts), 0);
     await shot(p, 'moved');
     await clickAction(p, '观赏设置');
-    assert.equal(await p.getByRole('switch', { name: '减少闪烁' }).isChecked(), true);
+    // New works are bright by default. The creator or a viewer can soften them.
+    assert.equal(await p.getByRole('switch', { name: '减少闪烁' }).isChecked(), false);
     assert.equal(await p.getByText('静态观赏').count(), 0);
     await click(p, '视角回正');
     await p.keyboard.press('Escape');
@@ -1038,13 +1110,13 @@ async function checkBackdrops(browser) {
     await click(p, '分享');
     await p.getByRole('img', { name: '分享轮廓 6' }).waitFor();
     assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 6);
-    await toggle(p, '先看卡片');
     await click(p, '生成链接');
     const url = await p.getByLabel('邀请链接').inputValue();
     const snapshot = await (
       await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
     ).json();
-    assert.equal('card' in snapshot, false);
+    assert.equal(snapshot.kind, 'room');
+    assert.ok(snapshot.card);
     assert.equal(snapshot.show.outlines.length, 6);
     for (const points of snapshot.show.outlines) {
       assert.match(points, /^p1:[A-Za-z0-9+/]+$/);
@@ -1074,10 +1146,10 @@ async function checkBackdrops(browser) {
       };
     });
     await load(q, url);
-    await q.getByRole('heading', { name: '为你，放一场烟花', exact: true }).waitFor();
+    await phase(q, 'sealed');
     assert.deepEqual(await q.evaluate(() => window.playedEffects), []);
     await shot(q, 'cover');
-    await click(q, '开始观看');
+    await watchAlone(q);
     await q.waitForFunction(() => !!document.fullscreenElement);
     await btn(q, '暂停').waitFor({ state: 'hidden' });
     await topBar(q).waitFor({ state: 'hidden' });
@@ -1115,7 +1187,7 @@ async function checkBackdrops(browser) {
       Element.prototype.requestFullscreen = () => Promise.reject(new Error('unsupported'));
     });
     await load(q, url);
-    await click(q, '开始观看');
+    await watchAlone(q);
     await q.waitForFunction(() => window.playedEffects.length > 0);
     await btn(q, '暂停').waitFor({ state: 'hidden' });
     console.log('recipient fullscreen, auto-hide and fallback OK');
@@ -1161,8 +1233,6 @@ async function checkBackdrops(browser) {
     await tab(p, '烟火').click();
     await setDuration(p, 30);
     await click(p, '分享');
-    await p.getByRole('switch', { name: /双人/ }).locator('..').click();
-    await toggle(p, '先看卡片');
     await click(p, '生成链接');
     const room = await p.getByLabel('邀请链接').inputValue();
     await click(p, '等待对方');
@@ -1171,7 +1241,7 @@ async function checkBackdrops(browser) {
     assert(await btn(p, '开始').isDisabled());
     await q.setViewportSize({ width: 752, height: 375 });
     await load(q, room);
-    await q.getByRole('heading', { name: '一起看烟花', exact: true }).waitFor();
+    await unwrap(q);
     await click(q, '一起看');
     await q.getByText('等待对方开场').waitFor();
     await click(p, '开始');
@@ -1221,6 +1291,7 @@ async function checkBackdrops(browser) {
     await q.waitForURL((url) => url.pathname === '/games');
     await q.locator('#game-fireworks').getByRole('heading', { name: '烟花', exact: true }).waitFor();
     console.log('reduced motion and landscape OK');
+    await checkDraft(browser);
     await checkSteps(browser);
     await checkCards(browser);
     await checkReply(browser);

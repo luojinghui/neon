@@ -1,4 +1,5 @@
 import { glow, random } from '../../landscape';
+import { actor, lerp, shadow, sparks, stageOf } from '../cast';
 import { figure, girl, snowman, sparkler } from '../figures';
 import { disc, dot, line, mix, rgba, ridge, shape, sky, TAU, type Dot, type Scene } from '../kit';
 
@@ -158,14 +159,27 @@ const paint: Scene = (s) => {
   for (const [x, y, tall] of trees) pine(c, x, y, tall);
   const lit = { rim: '#ffe2c4', shade: '#1c1c58', dim: 0.1 };
   const gx = left + k * 0.215, gy = near + k * 0.075, mx = right - k * 0.215, my = near + k * 0.085;
-  disc(c, gx, gy, k * 0.055, rgba('#1c2468', 0.4), k * 0.009);
+  if (!s.alive) disc(c, gx, gy, k * 0.055, rgba('#1c2468', 0.4), k * 0.009);
   disc(c, mx, my, k * 0.1, rgba('#1c2468', 0.4), k * 0.014);
-  figure(c, gx, gy, k * 0.335, (g) => {
+  const her = (g: Pen) => {
     girl(g, { winter: true, hue: '#5a3648', skirt: '#3c4a94', arms: [[[-8.4, -79], [-13, -69], [-11, -59]], [[8.4, -79], [13.4, -71], [19.4, -76]]] });
     line(g, [[19.4, -76], [23.6, -86]], '#c9b7c9', 0.6);
-  }, lit);
+  };
+  if (!s.alive) figure(c, gx, gy, k * 0.335, her, lit);
   figure(c, mx, my, k * 0.27, snowman, { ...lit, flip: -1, light: [-1, -0.7], edge: 1.3, dim: 0.04 });
-  sparkler(s, gx + k * 0.335 * 0.238, gy - k * 0.335 * 0.87, k * 0.03, 1.3);
+  if (s.alive) {
+    // 女生穿过雪路走到雪人身边，齐放时靠上去。
+    const size = k * 0.335, walker = actor(s, size, lit, her), from = Math.max(gx, mx - k * 0.72);
+    s.live(1.3, (g, t, mood) => {
+      const { near, hold, joy } = stageOf(mood);
+      const x = lerp(lerp(from, mx - k * 0.27, near), mx - k * 0.19, hold), moving = near > 0.01 && near < 0.99;
+      const hop = size * 0.02 * Math.abs(Math.sin(t * (moving ? 7 : 5.2))) * (moving ? 0.9 : joy), lean = 0.045 * hold;
+      shadow(g, x, gy, size * 0.15);
+      walker(g, mood, { x, y: gy - hop, lean });
+      sparks(g, t, x + size * 0.238 + size * 0.86 * Math.sin(lean), gy - hop - size * 0.87, k * 0.03 * (1 + 0.35 * joy));
+    }, { over: true });
+    s.frame = { x: mx - k * 0.13, y: my + k * 0.05, tall: k * 0.56, wide: k * 0.5, before: { x: (from + mx) / 2, tall: k * 0.56, wide: mx - from + k * 0.3 } };
+  } else sparkler(s, gx + k * 0.335 * 0.238, gy - k * 0.335 * 0.87, k * 0.03, 1.3);
   s.live(1.3, (g, t) => {
     const hues = ['#ffcf70', '#ff7f9f', '#8fd8ff'];
     for (const [x, y, tall] of trees) for (let i = 0; i < 20; i++) {

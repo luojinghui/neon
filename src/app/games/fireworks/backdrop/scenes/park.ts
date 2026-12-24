@@ -1,4 +1,5 @@
 import { glow, random } from '../../landscape';
+import { stageOf } from '../cast';
 import { clouds, disc, dot, line, mix, rgba, ridge, shape, sky, TAU, type Dot, type Scene } from '../kit';
 
 // 游乐园
@@ -74,6 +75,27 @@ const paint: Scene = (s) => {
       g.fillRect(x - k * 0.008, y - k * 0.005, k * 0.016, k * 0.007);
     }
   });
+  if (s.alive) {
+    // 摩天轮中央的灯：先一颗一颗亮起，齐放后连成一颗跳动的爱心。
+    const heart = Array.from({ length: 44 }, (_, i): Dot => {
+      const a = (i / 44) * TAU;
+      return [16 * Math.sin(a) ** 3, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))];
+    });
+    s.live(0.9, (g, t, mood) => {
+      const { near, hold, set } = stageOf(mood), on = near * 0.45 + hold * 0.55;
+      if (on < 0.01) return;
+      const z = (R / 25) * (1 + 0.05 * hold * Math.sin(t * 5.2));
+      g.globalCompositeOperation = 'lighter';
+      dot(g, ox, oy, R * 0.95, set[0], 0.42 * hold);
+      heart.forEach(([x, y], i) => {
+        const lit = Math.max(0, Math.min(1, on * 52 - i));
+        dot(g, ox + x * z, oy + y * z, k * 0.017, set[0], lit);
+        dot(g, ox + x * z, oy + y * z, k * 0.008, '#ffffff', lit * 0.9);
+      });
+    });
+    s.frame = { x: ox, y: H + k * 0.1, tall: k * 0.58, wide: k * 0.46 };
+  }
+  s.petals = true;
   // 岸边摊位、旗串与人群剪影。
   c = s.plane(1.1, { top: H - k * 0.2 });
   const bank = H + k * 0.012;

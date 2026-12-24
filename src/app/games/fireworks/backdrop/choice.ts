@@ -18,6 +18,7 @@ export const sceneNames: Record<SceneKey, string> = {
   snow: '雪镇',
   moon: '月球',
   pixel: '像素城',
+  christmas: '圣诞集市',
   photo: '我的照片'
 };
 export const toneNames: Record<ToneKey, string> = { dusk: '余晖', night: '深夜', aurora: '极光', candy: '粉紫' };
@@ -30,7 +31,8 @@ export const defaultTones: Record<PlaceKey, ToneKey> = {
   stage: 'night',
   snow: 'night',
   moon: 'night',
-  pixel: 'candy'
+  pixel: 'candy',
+  christmas: 'night'
 };
 export const newFraming: Framing = { x: 0.5, y: 0.5, zoom: 1, light: 0.45, base: 'lake' };
 const themed = { birthday: 'park', anniversary: 'lake', newyear: 'snow' } as const;

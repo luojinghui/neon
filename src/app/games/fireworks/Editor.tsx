@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,8 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { characters, validGreeting, validSign, validEmoji } from '@/lib/fireworksText';
 import { surface } from './landscape';
-import { analyse, thumbnail } from './media';
+import type { Track } from './draft';
+import { analyse, decodeSong, thumbnail } from './media';
 import { analysePhoto, createPortraitDetector } from './portrait';
 import { paintOutline } from './renderer';
 import { palette, presets, sequenceFor, showDuration, showLengths, type Show, type Outline, type Segment } from './show';
@@ -18,6 +19,7 @@ import { BackdropArt, BackdropPicker } from './backdrop/BackdropPicker';
 import { describe } from './backdrop/choice';
 import type { BackdropDraft } from './backdrop/useBackdrop';
 import type { Sound } from './sound';
+import { mainColor } from './stage/match';
 import styles from './Editor.module.css';
 
 const colorNames = ['香槟金', '玫瑰粉', '藤紫', '湖蓝', '薄荷', '月白'];
@@ -34,17 +36,22 @@ type Props = {
   update: (next: Show) => void;
   audio: Sound;
   song?: AudioBuffer;
-  setSong: (track?: AudioBuffer) => void;
+  track?: Track;
+  setSong: (song?: AudioBuffer, track?: Track) => void;
+  photos: Photo[];
+  setPhotos: Dispatch<SetStateAction<Photo[]>>;
+  /** 草稿没能写进本机。 */
+  unsaved: boolean;
   preview: (asShared: boolean, segment?: Segment, next?: Show) => void;
   active: boolean;
   page: Page;
   changePage: (next: Page) => void;
   still: (model: Show, time: number | null) => void;
+  /** 按卡片换上主角花型、名字和配色，时间线以它为准。 */
+  staging: (model: Show) => Show;
   fit: (height: number) => void;
-  thumbnails: (urls: string[]) => void;
   share: () => void;
   reply: boolean;
-  withCard: boolean;
   trial: (shared: boolean) => void;
   cardEditor: ReactNode;
   backdrop: BackdropDraft;
@@ -55,12 +62,25 @@ type Props = {
     setFx: (value: boolean) => void;
     setMusic: (value: boolean) => void;
     setSoft: (value: boolean) => void;
+    /** 恢复为作品保存的亮度。 */
+    follow: () => void;
   };
 };
 
-export function Colors({ value, change }: { value: string; change: (color: string) => void }) {
+const lights = [
+  { key: 'bright', label: '璀璨' },
+  { key: 'soft', label: '柔和' }
+];
+
+type ColorProps = { value: string; change: (color: string) => void; /** 卡片的配色；选中时烟花跟着卡片走。 */ card?: { set: string[]; active: boolean; follow: () => void } };
+export function Colors({ value, change, card }: ColorProps) {
   return (
     <div className={styles.colors} role="group" aria-label="烟花配色">
+      {card && (
+        <Button className={styles.swatch} data-ui-surface="" variant="ghost" feedback="none" aria-pressed={card.active} aria-label="跟随卡片" title="跟随卡片" onClick={card.follow}>
+          <span style={{ background: `linear-gradient(135deg, ${card.set[0]} 50%, ${card.set[1]} 50%)`, color: card.set[0] }} />
+        </Button>
+      )}
       {palette.map((color, i) => (
         <Button
           key={color}
@@ -68,7 +88,7 @@ export function Colors({ value, change }: { value: string; change: (color: strin
           data-ui-surface=""
           variant="ghost"
           feedback="none"
-          aria-pressed={value === color}
+          aria-pressed={!card?.active && value === color}
           aria-label={colorNames[i]}
           title={colorNames[i]}
           onClick={() => change(color)}
@@ -90,12 +110,13 @@ export function OutlinePreview({ points, color, label }: { points: Outline; colo
 
 type Crop = { zoom: number; x: number; y: number };
 const fullFrame: Crop = { zoom: 100, x: 0.5, y: 0.5 };
-type Photo = {
+export type Photo = {
   source: HTMLCanvasElement;
   crop: Crop;
   preview: string;
   density: number;
-  sample: (density: number) => string;
+  /** 从草稿取回的照片没有它，打开照片页时重新分析。 */
+  sample?: (density: number) => string;
   points: string;
 };
 type Detector = Awaited<ReturnType<typeof createPortraitDetector>>;
@@ -235,6 +256,7 @@ function PhotoSettings({
   index,
   select,
   replacePhotos,
+  revive,
   done,
   color,
   preview,
@@ -246,6 +268,7 @@ function PhotoSettings({
   index: number;
   select: (index: number) => void;
   replacePhotos: (next: Photo[], index: number) => void;
+  revive: (photo: Photo, sample: Photo['sample']) => void;
   done: () => void;
   color: string;
   preview: (number: number) => void;
@@ -262,6 +285,25 @@ function PhotoSettings({
   }, [adding]);
   const photo = photos[index];
   const busy = !!loading;
+  const stale = photo && !photo.sample ? photo : undefined;
+  useEffect(() => {
+    if (!stale) return;
+    let live = true;
+    void (async () => {
+      const detector = createPortraitDetector().catch(() => undefined);
+      try {
+        const { sample } = await processPhoto(stale.source, stale.crop, stale.density, () => detector);
+        if (live) revive(stale, sample);
+      } catch {
+        if (live) setError('照片分析失败，可重新裁剪后再调密度');
+      } finally {
+        (await detector)?.close();
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [stale, revive]);
 
   function choose(next: number) {
     setOriginal(false);
@@ -463,10 +505,10 @@ function PhotoSettings({
         <Slider
           label="密度"
           value={photo.density}
-          disabled={busy}
+          disabled={busy || !photo.sample}
           change={(density) => {
             setOriginal(false);
-            const updated = { ...photo, density, points: photo.sample(density) };
+            const updated = { ...photo, density, points: photo.sample!(density) };
             replacePhotos(
               photos.map((p, i) => (i === index ? updated : p)),
               index
@@ -520,7 +562,11 @@ export function Editor({
   update,
   audio,
   song,
+  track,
   setSong,
+  photos,
+  setPhotos,
+  unsaved,
   preview,
   share,
   settings,
@@ -528,22 +574,19 @@ export function Editor({
   page,
   changePage,
   still,
+  staging,
   fit,
-  thumbnails,
   reply,
-  withCard,
   trial,
   cardEditor,
   backdrop
 }: Props) {
-  const [photos, setPhotos] = useState<Photo[]>([]);
   const [index, select] = useState(0);
   const [adding, setAdding] = useState(false);
   const [shared, setShared] = useState(false);
   const [songError, setSongError] = useState('');
   const [loading, setLoading] = useState(false);
   const music = useRef<HTMLInputElement>(null);
-  const beats = useRef<number[]>([]);
   const latest = useRef(show);
   const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(0);
@@ -587,10 +630,13 @@ export function Editor({
     const cue = seq.indexOf(gallery.indexOf(next[picked]));
     setSelected(Math.max(0, cue));
     setPhotos(next);
-    thumbnails(gallery.map((item) => item.preview));
     select(picked);
     patch({ sequence: seq, outlines: gallery.map((p) => p.points) });
   }
+  const revive = useCallback(
+    (photo: Photo, sample: Photo['sample']) => setPhotos((list) => list.map((item) => (item === photo ? { ...item, sample } : item))),
+    [setPhotos]
+  );
   function choosePhoto(i: number) {
     select(i);
     const at = sequence.indexOf(pictures.indexOf(photos[i]));
@@ -636,7 +682,9 @@ export function Editor({
     }
     return show;
   }, [show, page, textOK, words, position]);
-  const plan = useMemo(() => sequenceFor(proposal), [proposal]);
+  const cast = useMemo(() => staging(proposal), [staging, proposal]);
+  const plan = useMemo(() => sequenceFor(cast), [cast]);
+  const tint = mainColor(cast);
   function save(play: boolean) {
     const next = patch(proposal);
     setSelected(position);
@@ -666,11 +714,23 @@ export function Editor({
     // fixed sky can still cover the entire layout viewport.
     const view = window.visualViewport;
     const resize = () => fit(panel.offsetHeight + Math.max(0, window.innerHeight - (view?.height ?? window.innerHeight)));
-    const observer = new ResizeObserver(resize);
+    let frame = 0;
+    const syncPanel = () => {
+      resize();
+      // 软键盘改变可视区后，等弹窗完成布局再滚动到当前输入框。
+      const focused = document.activeElement;
+      if (focused?.matches('input, textarea') && panel.contains(focused)) focused.scrollIntoView({ block: 'center' });
+    };
+    // 预览画布也在监听尺寸变化，避免在同一轮观察回调里改变它的高度。
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(syncPanel);
+    });
     observer.observe(panel);
     view?.addEventListener('resize', resize);
     resize();
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       view?.removeEventListener('resize', resize);
     };
@@ -693,27 +753,26 @@ export function Editor({
     try {
       const context = audio.unlock();
       if (!context) throw Error();
-      let buffer = await context.decodeAudioData(await file.arrayBuffer());
-      if (buffer.duration > 120) {
-        const { sampleRate, numberOfChannels } = buffer;
-        const clip = context.createBuffer(numberOfChannels, sampleRate * 120, sampleRate);
-        for (let ch = 0; ch < numberOfChannels; ch++) {
-          clip.getChannelData(ch).set(buffer.getChannelData(ch).subarray(0, clip.length));
-        }
-        buffer = clip;
-      }
-      beats.current = analyse(buffer);
-      patch({ beats: beats.current.filter((t) => t < showDuration(latest.current)) });
-      setSong(buffer);
+      const buffer = await decodeSong(context, file);
+      const beats = analyse(buffer);
+      patch({ beats: beats.filter((t) => t < showDuration(latest.current)) });
+      setSong(buffer, { file, beats });
       setShared(false);
       settings.setMusic(true);
-      setSongError(beats.current.length ? '' : '节拍不明显，已使用固定节奏');
+      setSongError(beats.length ? '' : '节拍不明显，已使用固定节奏');
     } catch {
       setSongError('无法读取，请更换音频');
     } finally {
       setLoading(false);
     }
   }
+  const colors = (
+    <Colors
+      value={show.color}
+      change={(color) => patch({ color, match: false })}
+      card={cast.cast && { set: cast.cast.set, active: !!show.match, follow: () => patch({ match: true }) }}
+    />
+  );
   const shareButton = <Button size="lg" disabled={!outroOK} aria-label="分享" title="分享" icon={<Icon name="share" size="lg" />} onClick={share} />;
   const previewButton = (
     <Button variant="ghost" size="lg" aria-label="预览" icon={<Icon name="play-circle" size="lg" />} onClick={() => preview(shared)}>
@@ -722,19 +781,20 @@ export function Editor({
   );
   return (
     <div ref={root} className={isStep(page) ? styles.composer : styles.stack} tabIndex={-1} role="group" aria-label={page === 'main' ? '烟花编排' : pages[page]}>
+      {unsaved && isStep(page) && (
+        <p className={styles.error} role="alert">
+          草稿没能存到本机，关闭页面后会丢失
+        </p>
+      )}
       {page === 'card' && (
         <>
           <div className={styles.scroll} key="card">
             {cardEditor}
           </div>
           <div className={styles.actions}>
-            {withCard ? (
-              <Button size="lg" variant="ghost" icon={<Icon name="gift" />} onClick={() => trial(shared)}>
-                试拆
-              </Button>
-            ) : (
-              previewButton
-            )}
+            <Button size="lg" variant="ghost" icon={<Icon name="gift" />} onClick={() => trial(shared)}>
+              试拆
+            </Button>
             <Button size="lg" variant="primary" data-pill="" onClick={reply ? share : done}>
               {reply ? (
                 '下一步'
@@ -756,11 +816,11 @@ export function Editor({
               className={styles.duration}
               options={lengths}
               value={show.duration ?? 60}
-              onChange={(duration) => patch({ duration, beats: beats.current.filter((t) => t < duration) })}
+              onChange={(duration) => patch({ duration, beats: (track?.beats ?? []).filter((t) => t < duration) })}
             />
             <Button variant="ghost" data-ui-surface="" aria-label="背景" title={describe(show.backdrop)} onClick={() => changePage('scene')}>
               <span className={styles.backdropThumb}>
-                <BackdropArt value={show.backdrop} photo={backdrop.photo} color={show.color} />
+                <BackdropArt value={show.backdrop} photo={backdrop.photo} color={tint} />
               </span>
               <span className={styles.ellipsis}>{describe(show.backdrop)}</span>
             </Button>
@@ -829,7 +889,7 @@ export function Editor({
       )}
       {(page === 'design' || page === 'details') && cardEditor}
       {page === 'scene' && (
-        <BackdropPicker draft={backdrop} color={show.color} preview={() => preview(shared)} done={done} />
+        <BackdropPicker draft={backdrop} color={tint} preview={() => preview(shared)} done={done} />
       )}
       {page === 'clear' && (
         <div className={styles.actions}>
@@ -842,7 +902,6 @@ export function Editor({
             size="lg"
             onClick={() => {
               setPhotos([]);
-              thumbnails([]);
               select(0);
               setSelected(0);
               patch({ sequence: [], outlines: [] });
@@ -954,7 +1013,21 @@ export function Editor({
           />
           <div className={styles.option}>
             配色
-            <Colors value={show.color} change={(color) => patch({ color })} />
+            {colors}
+          </div>
+          <div className={styles.option}>
+            亮度
+            <Tabs
+              className={styles.end}
+              data-mode="dark"
+              aria-label="烟花亮度"
+              items={lights}
+              activeKey={show.light ?? 'bright'}
+              onChange={(light) => {
+                patch({ light: light as Show['light'] });
+                settings.follow();
+              }}
+            />
           </div>
           <div className={styles.actions}>
             <Button variant="primary" data-pill="" size="lg" onClick={done}>
@@ -967,10 +1040,10 @@ export function Editor({
         <>
           <div className={styles.scroll}>
             <div className={styles.stack}>
-              <EndingPicker value={outro} change={changeOutro} color={show.color} />
+              <EndingPicker value={outro} change={changeOutro} color={tint} />
               <div className={styles.option}>
                 烟火颜色
-                <Colors value={show.color} change={(color) => patch({ color })} />
+                {colors}
               </div>
             </div>
           </div>
@@ -980,7 +1053,7 @@ export function Editor({
                 试看
               </Button>
             )}
-            <Button variant="primary" size="lg" data-pill="" disabled={!outroOK} onClick={() => (withCard ? trial(shared) : preview(shared))}>
+            <Button variant="primary" size="lg" data-pill="" disabled={!outroOK} onClick={() => trial(shared)}>
               完整预览
             </Button>
             {shareButton}
@@ -994,8 +1067,9 @@ export function Editor({
           index={index}
           select={choosePhoto}
           replacePhotos={replacePhotos}
+          revive={revive}
           done={done}
-          color={show.color}
+          color={tint}
           preview={(number) => preview(shared, number)}
           valid={valid}
         />
@@ -1037,7 +1111,6 @@ export function Editor({
                     onClick={() => {
                       setSong();
                       setShared(false);
-                      beats.current = [];
                       patch({ beats: [] });
                       setSongError('');
                     }}

@@ -4,7 +4,10 @@ import { lakeside, type View } from './backdrop';
 import { drawStoryEnding, signOff, signShade } from './finales';
 import { createPortraitPainter } from './particles';
 import { decodeParticles } from './particlesCodec';
-import { palette, sequenceFor, waveAge, type Outline, type Show, type Shot, type Shell } from './show';
+import { createLive, direct, drawFigure, dressAmbient, dressShot, flatStyles, noWish, type Direction, type Wish } from './stage/live';
+import { characters } from '../../../lib/fireworksText';
+import { wrapText } from './stage/score';
+import { finaleAge, palette, sequenceFor, waveAge, type Outline, type Show, type Shot, type Shell } from './show';
 
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -301,6 +304,7 @@ function starlight(c: CanvasRenderingContext2D, time: number, w: number, h: numb
 }
 
 export function createScene(canvas: HTMLCanvasElement) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const c = canvas.getContext('2d', { alpha: false })!;
   let w = 0,
     h = 0,
@@ -334,12 +338,16 @@ export function createScene(canvas: HTMLCanvasElement) {
     plan: ReturnType<typeof sequenceFor>,
     lead: Shell[] = [];
   const paths = new WeakMap<Shell, ReturnType<typeof trajectories>>();
+  // The second score draws its sparks with WebGL into a layer of its own.
+  let live: ReturnType<typeof createLive> | undefined,
+    idle: Shell[] = [],
+    drawn: boolean | undefined;
   let last = 0,
     detail = 2,
     frames = 0,
     slow = 0,
     steady = 0;
-  let frozen: { time: number | null; soft: boolean } | undefined;
+  let frozen: { time: number | null; soft: boolean; charge: number } | undefined;
   // Drop decoration after sustained misses, restore it more gradually.
   // Exclude first frame, paused frames, background gaps and resize work.
   function adapt(dt: number) {
@@ -355,7 +363,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     frames = slow = 0;
   }
   const free: Shell[] = [];
-  let previousFrame: { time: number | null; clock: number; soft: boolean; paused: boolean } | undefined;
+  const twins = new WeakMap<Shell, Shell>();
+  let previousFrame: { time: number | null; clock: number; soft: boolean; paused: boolean; wish: Wish } | undefined;
   function resize() {
     if (recording) return;
     const width = Math.max(1, canvas.clientWidth);
@@ -380,14 +389,17 @@ export function createScene(canvas: HTMLCanvasElement) {
     sky.scale(scaleX, scaleY);
     mirror = surface(canvas.width / 2, canvas.height / 2);
     mirror.globalCompositeOperation = 'copy';
-    if (current) patterns = formations(current, w, h, patterns.cache);
+    if (current) patterns = formations(subjects(current), w, h, patterns.cache);
     // Setting either canvas dimension clears it. Repaint before the next
     // browser composite, even if the editor is throttling its still frame.
     if (current && previousFrame) {
-      const { time, clock, soft, paused } = previousFrame;
-      render(current, time, clock, soft, paused);
+      const { time, clock, soft, paused, wish } = previousFrame;
+      render(current, time, clock, soft, paused, wish);
     }
   }
+  // Captions are drawn from their own glyph meshes unless WebGL is missing.
+  const subjects = (show: Show): Show =>
+    show.version === 2 && drawn !== false ? { ...show, text: '', sequence: show.sequence?.map((item) => (typeof item === 'string' ? '' : item)) } : show;
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -411,19 +423,30 @@ export function createScene(canvas: HTMLCanvasElement) {
     style: ([1, 3, 2] as const)[i],
     color: [palette[0], palette[2], palette[5], palette[1]][i % 4]
   }));
-  function render(show: Show, time: number | null, clock: number, soft: boolean, paused = false) {
+  function signed(target: CanvasRenderingContext2D, age: number, sign = '') {
+    // Leave room above the bridge in wide, shallow viewports.
+    const room = w > h ? h * 0.94 : h;
+    signShade(target, w, room, age, sign, scenery.shade);
+    signOff(target, w, room, age, sign);
+  }
+  function render(show: Show, time: number | null, clock: number, soft: boolean, paused = false, wish = noWish) {
     // Reuse the paused or covered frame until the camera or content changes.
-    if (paused && frozen?.time === time && frozen.soft === soft && current === show && viewX === targetX && viewY === targetY)
+    if (paused && frozen?.time === time && frozen.soft === soft && frozen.charge === wish.charge && current === show && viewX === targetX && viewY === targetY)
       return;
-    frozen = paused ? { time, soft } : undefined;
-    previousFrame = { time, clock, soft, paused };
+    frozen = paused ? { time, soft, charge: wish.charge } : undefined;
+    previousFrame = { time, clock, soft, paused, wish };
     if (show !== current) {
       if (show.text !== current?.text || show.sequence !== current?.sequence || show.outlines !== current?.outlines) {
-        patterns = formations(show, w, h, patterns?.cache);
+        patterns = formations(subjects(show), w, h, patterns?.cache);
       }
       current = show;
       plan = sequenceFor(show);
-      lead = show.sequence ? opening(show) : [];
+      if (plan.stage) {
+        live ??= createLive();
+        live.prepare(plan, show.sequence, w > h);
+        idle = dressAmbient(ambient, plan.stage.set);
+      }
+      lead = show.sequence && !plan.stage ? opening(show) : [];
       for (let i = 0; i < ambient.length; i += 4) {
         ambient[i].color = show.color;
         paths.delete(ambient[i]);
@@ -435,14 +458,27 @@ export function createScene(canvas: HTMLCanvasElement) {
     viewY += (targetY - viewY) * ease;
     if (Math.abs(viewX - targetX) * canvas.width < 0.01) viewX = targetX;
     if (Math.abs(viewY - targetY) * canvas.height < 0.01) viewY = targetY;
-    const offsetX = w * viewX,
-      offsetY = h * viewY;
+    const { duration, track, slots, finale, stage } = plan;
+    const resting = time === null || time > duration + 1.95;
+    // A new ambient ascent starts at the waterline only after the finale has faded.
+    const idleTime = time === null ? clock % ambientPeriod : ((time - duration - 1.95) % ambientPeriod) - 0.9;
+    let scene: Direction | undefined;
+    if (stage) {
+      const extra: [Shell, number][] = free.map((s) => [s, clock - s.at]);
+      if (resting && time !== -2)
+        for (const s of idle) {
+          extra.push([s, idleTime - s.at]);
+          if (time === null || time > duration + 1.95 + ambientPeriod) extra.push([s, idleTime - s.at + (idleTime < 4 ? ambientPeriod : -ambientPeriod)]);
+        }
+      scene = direct(plan, time, clock, wish, extra.filter(([s, age]) => age > -0.9 && age < 4.6), soft || calm.matches);
+    }
+    const offsetX = w * (viewX + (scene?.drift[0] ?? 0)) + (scene?.shake[0] ?? 0),
+      offsetY = h * (viewY + (scene?.drift[1] ?? 0)) + (scene?.shake[1] ?? 0);
     last = paused ? 0 : clock;
     sky.clearRect(0, 0, w, h);
     sky.save();
     sky.translate(offsetX, offsetY);
     sky.globalCompositeOperation = 'lighter';
-    const { duration, track, slots, finale } = plan;
     crowded = bursting > 6;
     bursting = 0;
     const draw = (shell: Shell, t: number) => {
@@ -458,12 +494,56 @@ export function createScene(canvas: HTMLCanvasElement) {
       if (age > 0 && age < path.span) bursting++;
       bloom(sky, w, h, shell, age, particle(shell.color), gold, particle(path.pale), crowded, path, detail, soft, viewX * 3.9, viewY * 3.9);
     };
-    const resting = time === null || time > duration + 1.95;
-    // A new ambient ascent starts at the waterline only after the finale has faded.
-    const idleTime = time === null ? clock % ambientPeriod : ((time - duration - 1.95) % ambientPeriod) - 0.9;
+    // Paint the sparks first: losing the context mid-show hands this very
+    // frame to the 2D painter, so the sequence never stops.
+    const sparks = scene && live!.paint(scene, plan, {
+      w, h, scale: scale * [0.55, 0.78, 1][detail], ox: offsetX, oy: offsetY, time, clock, wish, soft,
+      mirror: scenery.mirror * 0.8, pool: scenery.pool, petals: !!scenery.petals
+    });
+    if (scene && drawn !== !!sparks) {
+      const first = drawn === undefined;
+      drawn = !!sparks;
+      if (!first || !drawn) patterns = formations(subjects(show), w, h, patterns.cache);
+    }
+    if (scene && !sparks) {
+      // Only every other accompanying burst: 2D strokes are much dearer.
+      for (const [i, [s, age]] of scene.shells.entries()) {
+        if (s.quiet && i % 2) continue;
+        const style = flatStyles[s.kind!];
+        if (style === undefined) {
+          drawFigure(sky, w, h, s, age, particle);
+          if (age >= 0) continue;
+        }
+        let flat = twins.get(s);
+        if (!flat) twins.set(s, (flat = { ...s, style: style ?? 0, y: s.kind === 'mine' ? 0.62 : s.y, size: s.kind === 'mine' ? 0.34 : s.size * 0.8 }));
+        let path = paths.get(flat);
+        if (!path) paths.set(flat, (path = trajectories(flat)));
+        if (age > 0 && age < path.span) bursting++;
+        bloom(sky, w, h, flat, age, particle(flat.color), gold, particle(path.pale), crowded, path, Math.min(1, detail), soft, viewX * 3.9, viewY * 3.9);
+      }
+      const name = stage!.name, held = name && time !== null ? time - name.at : -1;
+      if (name && held > 0 && held < name.hold + 1) {
+        const rows = wrapText(name.text, w > h).map((row) => row.join('')), widest = Math.max(...rows.map((row) => characters(row).length));
+        const size = Math.min((w * 0.8) / widest, h * 0.2, (h * 0.34) / rows.length);
+        sky.globalAlpha = clamp(held * 3) * clamp(name.hold + 1 - held);
+        sky.font = `700 ${size}px "Yuanti SC","PingFang SC",sans-serif`;
+        sky.textAlign = 'center';
+        sky.textBaseline = 'middle';
+        sky.fillStyle = '#fff3e4';
+        sky.shadowColor = stage!.text[0];
+        sky.shadowBlur = size * 0.35;
+        rows.forEach((row, i) => sky.fillText(row, w / 2, h * 0.3 + (i - (rows.length - 1) / 2) * size * 1.15));
+        sky.shadowBlur = 0;
+        sky.globalAlpha = 1;
+      }
+      if (wish.open) {
+        halo(sky, w / 2, h * 0.57, 34 + 74 * scene.charge, '255,236,224', 0.9);
+        halo(sky, w / 2, h * 0.57, 90 + 200 * scene.charge, rgb(stage!.set[0]), 0.3 + 0.3 * scene.charge);
+      }
+    }
     if (resting) {
       const t = idleTime;
-      ambient.forEach((shell) => {
+      if (!stage) ambient.forEach((shell) => {
         draw(shell, t);
         if (time === null || time > duration + 1.95 + ambientPeriod) draw(shell, t < 4 ? t + ambientPeriod : t - ambientPeriod);
       });
@@ -472,7 +552,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         if (!soft) starlight(sky, time, w, h, pigment('191,217,255'));
         if (time < 4) lead.forEach((s) => draw(s, time));
       }
-      track.forEach((s) => draw(s, time));
+      for (const s of track) if (!s.kind && !(sparks && s.formation === 'text')) draw(s, time);
       for (const s of track) {
         if (s.formation !== 'text' && s.formation !== 'image') continue;
         const slot = s.index === undefined ? undefined : slots[s.index];
@@ -509,23 +589,28 @@ export function createScene(canvas: HTMLCanvasElement) {
         sky.restore();
       }
       if (finale && time >= finale.at && time < finale.end) {
-        const age = ((time - finale.at) * 7.8) / (finale.end - finale.at);
+        const age = finaleAge(show, finale, time);
         sky.save();
-        drawStoryEnding(sky, w, h, age, finale.style, show.color, soft, finale.emoji);
+        drawStoryEnding(sky, w, h, age, finale.style, stage?.set[0] ?? show.color, soft, finale.emoji);
         sky.restore();
-        // Leave room above the bridge in wide, shallow viewports.
-        const room = w > h ? h * 0.94 : h;
-        signShade(sky, w, room, age, finale.sign, scenery.shade);
-        signOff(sky, w, room, age, finale.sign);
+        if (!stage) signed(sky, age, finale.sign);
       }
     }
-    for (const s of free) draw(s, clock);
-    while (free.length && clock - free[0].at > 4.1) free.shift();
+    if (!stage) for (const s of free) draw(s, clock);
+    while (free.length && clock - free[0].at > (stage ? 4.6 : 4.1)) free.shift();
     sky.restore();
-    const mood = { clock, color: show.color, detail };
+    const mood = { clock, color: scene ? (scene.mood.cheer > 0.45 ? stage!.set[0] : scene.hue) : show.color, detail, stage: scene?.mood };
+    if (scene) {
+      // The camera pushes in on the name and the wish, then falls back.
+      c.save();
+      c.translate(w / 2, h * 0.57);
+      c.scale(scene.zoom, scene.zoom);
+      c.translate(-w / 2, -h * 0.57);
+    }
     scenery.back(c, offsetX, offsetY, mood);
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
+    if (scene && scene.dim > 0.004) shadeAll(scene.dim);
     const line = h * shore + offsetY;
     c.save();
     c.beginPath();
@@ -538,7 +623,8 @@ export function createScene(canvas: HTMLCanvasElement) {
 
     const t = clock;
     // Light pools under each burst, broken into horizontal glints by the surface.
-    const pools = resting ? ambient : track;
+    // The WebGL layer reflects and pools its own light.
+    const pools = stage ? (sparks ? [] : (scene!.shells.map(([s]) => s))) : resting ? ambient : track;
     const reflect = (s: Pick<Shell, 'x' | 'size' | 'at' | 'color'>, now: number) => {
       const age = now - s.at;
       if (age < 0 || age > 2.7) return;
@@ -558,9 +644,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       c.globalAlpha = 1;
     };
-    pools.forEach((s) => reflect(s, resting ? idleTime : time));
+    pools.forEach((s) => reflect(s, resting ? idleTime : time!));
     if (time !== null && time >= 0 && time < 3) lead.forEach((s) => reflect(s, time));
-    free.forEach((s) => reflect(s, clock));
+    if (!stage) free.forEach((s) => reflect(s, clock));
     // Dozens of full-width samples of the sky add up. The broken reflection
     // hides that they come from a copy at half the resolution.
     const { canvas: pool } = mirror;
@@ -584,7 +670,31 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
+    if (sparks) {
+      c.globalCompositeOperation = 'screen';
+      c.drawImage(sparks, 0, 0, w, h);
+      c.globalCompositeOperation = 'source-over';
+    }
     scenery.front?.(c, offsetX, offsetY, mood);
+    if (scene) {
+      if (scene.dim > 0.004 && scenery.front) shadeFront(scene.dim);
+      if (scene.light > 0.02 && detail) {
+        // Bursts light the ground and everyone on it: brighten what is there.
+        const x = w * scene.side, y = h * 0.62;
+        const wash = c.createRadialGradient(x, y, 0, x, y, Math.max(w, h * 0.6));
+        const tint = rgb(scene.lit);
+        wash.addColorStop(0, `rgba(${tint},${0.2 * scene.light})`);
+        wash.addColorStop(1, `rgba(${tint},${0.05 * scene.light})`);
+        c.globalCompositeOperation = 'color-dodge';
+        c.fillStyle = wash;
+        c.fillRect(-w * 0.1, line, w * 1.2, h * 1.1 - line);
+        c.globalCompositeOperation = 'source-over';
+      }
+      // Trees and rooftops in front must not cover the closing words.
+      if (finale && !resting && time >= finale.at && time < finale.end) signed(c, finaleAge(show, finale, time), finale.sign);
+      if (wish.open && scene.charge > 0.01) ring(scene.charge);
+      c.restore();
+    }
     // A newly chosen backdrop fades in over the last frame of the previous one.
     if (paused) ghost = undefined;
     if (ghost) {
@@ -597,8 +707,39 @@ export function createScene(canvas: HTMLCanvasElement) {
       } else ghost = undefined;
     }
   }
+  const shadeAll = (dim: number) => {
+    c.globalAlpha = dim;
+    c.fillStyle = '#060214';
+    c.fillRect(-w * 0.1, -h * 0.1, w * 1.2, h * 1.2);
+    c.globalAlpha = 1;
+  };
+  // The front layer is painted after the shade, so darken the ground again,
+  // fading out above the waterline where the sparks are.
+  const shadeFront = (dim: number) => {
+    const top = h * 0.6, fall = c.createLinearGradient(0, top, 0, h * 0.8);
+    fall.addColorStop(0, 'rgba(6,2,20,0)');
+    fall.addColorStop(1, `rgba(6,2,20,${dim * 0.8})`);
+    c.fillStyle = fall;
+    c.fillRect(-w * 0.1, top, w * 1.2, h * 0.5);
+  };
+  const ring = (charge: number) => {
+    const r = Math.min(62, h * 0.1);
+    c.lineCap = 'round';
+    for (const [alpha, width, end] of [[0.18, 3, 1], [0.95, 3.5, charge]]) {
+      c.globalAlpha = alpha;
+      c.strokeStyle = '#fff';
+      c.lineWidth = width;
+      c.beginPath();
+      c.arc(w / 2, h * 0.57, r, -Math.PI / 2, -Math.PI / 2 + end * tau);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  };
   return {
     render,
+    /** Which part of the sky a card window should show, in canvas pixels. */
+    focus: () => scenery.focus,
+    size: () => [w, h] as const,
     backdrop(next: typeof painter, fade: boolean) {
       if (next === painter) return;
       if (fade && previousFrame && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -631,10 +772,11 @@ export function createScene(canvas: HTMLCanvasElement) {
       return [clamp(x - viewX), Math.min(0.7, clamp(y - viewY))];
     },
     fire(s: Shot) {
-      free.push({ ...s, size: 0.9 });
+      free.push(plan?.stage ? dressShot(s, plan.stage.set) : { ...s, size: 0.9 });
       if (free.length > 12) free.shift();
     },
     dispose() {
+      live?.dispose();
       observer.disconnect();
     }
   };

@@ -1,4 +1,5 @@
 import { glow, random } from '../../landscape';
+import { stageOf } from '../cast';
 import { disc, dot, line, mix, rgba, shape, sky, type Dot, type Scene } from '../kit';
 
 // 演唱会：荧光棒跟随烟花配色。
@@ -62,7 +63,8 @@ const paint: Scene = (s) => {
     if (i % 5 === 0) sea.push([x, y, rand() * 9]);
     else disc(c, x, y, 0.5 + rand() * 0.5, rgba(['#ffffff', '#ffd6ea', '#bfe6ff'][i % 3], 0.2 + rand() * 0.5));
   }
-  s.live(0.7, (g, t, { color, detail }) => {
+  s.live(0.7, (g, t, mood) => {
+    const { detail } = mood, { hold, set } = stageOf(mood), color = hold > 0.5 ? set[0] : mood.color;
     g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < sea.length; i += 3 - detail) {
       const [x, y, p] = sea[i];
@@ -97,6 +99,24 @@ const paint: Scene = (s) => {
   c.fillStyle = 'rgba(255,255,255,.94)';
   c.fill(new Path2D('M0 14C-24-3-17-18-8-18-3-18 0-14 0-11 0-14 3-18 8-18 17-18 24-3 0 14Z'));
   c.restore();
+  if (s.alive) {
+    // 齐放时大屏的爱心跟着节拍放大，整片场馆都被它照亮。
+    const heart = new Path2D('M0 14C-24-3-17-18-8-18-3-18 0-14 0-11 0-14 3-18 8-18 17-18 24-3 0 14Z');
+    s.live(0.9, (g, t, mood) => {
+      const { cheer, hold, set } = stageOf(mood), on = Math.max(cheer * 0.7, hold);
+      if (on < 0.02) return;
+      const y = floor - k * 0.127, z = k * 0.0021 * (1 + 0.35 * on * (0.75 + 0.25 * Math.sin(t * 10.4)));
+      g.globalCompositeOperation = 'lighter';
+      dot(g, cx, y, k * 0.2, set[0], 0.55 * on);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = on;
+      g.translate(cx, y);
+      g.scale(z, z);
+      g.fillStyle = '#ffffff';
+      g.fill(heart);
+    });
+    s.frame = { x: cx, y: H + k * 0.27, tall: k * 0.56, wide: k * 0.52 };
+  }
   for (const y of [roof, roof - k * 0.02]) line(c, [[cx - wide * 1.08, y], [cx + wide * 1.08, y]], metal, 2.4);
   for (let i = 0; i <= 26; i++) line(c, [[cx - wide * 1.08 + (wide * 2.16 * i) / 26, roof - (i % 2) * k * 0.02], [cx - wide * 1.08 + (wide * 2.16 * Math.min(26, i + 1)) / 26, roof - ((i + 1) % 2) * k * 0.02]], metal, 1.2);
   for (const side of [-1, 1]) {
@@ -142,13 +162,15 @@ const paint: Scene = (s) => {
       if (rand() > 0.47) sticks.push([x + size * 0.52, yy + size * 0.2, rand()]);
     }
     s.live(1 + r * 0.16, (g, t, mood) => {
+      // 荧光棒原来各有颜色，齐放时换成同一种，并且举得更高。
+      const { cheer, hold, set } = stageOf(mood), high = 1 + 0.4 * cheer;
       for (let i = 0; i < sticks.length; i += 3 - mood.detail) {
         const [x, yy, p] = sticks[i];
-        const a = 0.3 * Math.sin(t * 2.6 + x * 0.006 + p * 0.9) + (p - 0.5) * 0.24;
-        const hand: Dot = [x + Math.sin(a) * size * 0.7, yy - Math.cos(a) * size * 0.7], tip: Dot = [x + Math.sin(a) * size * 1.5, yy - Math.cos(a) * size * 1.32];
+        const a = (0.3 + 0.12 * cheer) * Math.sin(t * 2.6 + x * 0.006 + p * 0.9) + (p - 0.5) * 0.24;
+        const hand: Dot = [x + Math.sin(a) * size * 0.7, yy - Math.cos(a) * size * 0.7 * high], tip: Dot = [x + Math.sin(a) * size * 1.5, yy - Math.cos(a) * size * 1.32 * high];
         g.globalAlpha = 1;
         line(g, [[x, yy + size * 0.3], hand], ink, size * 0.16);
-        const color = p > 0.8 ? '#8fdcff' : p > 0.62 ? '#ffffff' : mood.color;
+        const color = hold * 1.05 > p ? set[0] : p > 0.8 ? '#8fdcff' : p > 0.62 ? '#ffffff' : mood.color;
         g.globalCompositeOperation = 'lighter';
         dot(g, (hand[0] + tip[0]) / 2, (hand[1] + tip[1]) / 2, size * 0.66, color, 0.38);
         g.globalCompositeOperation = 'source-over';

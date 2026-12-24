@@ -1,4 +1,5 @@
 import { random, surface } from '../../landscape';
+import { stageOf } from '../cast';
 import { aurora, dot, mix, rgba, tones, type Dot, type Scene } from '../kit';
 
 // 像素城
@@ -101,13 +102,52 @@ const paint: Scene = (s) => {
     for (let x = 0; x < span; x += 9) px(x, dock + 1, 1, 4, mix(wood, '#000000', 0.35));
     for (let x = 6; x < span; x += 22) px(x, dock + 5, 3, rows, mix(wood, '#000000', 0.4));
     const put = (rowsOf: string[], x: number, y: number) => rowsOf.forEach((row, j) => [...row].forEach((ch, i) => inks[ch] && px(x + i, y + j, 1, 1, inks[ch])));
-    put(art.a, x0, dock - art.a.length);
-    put(art.b, x0 + 10, dock - art.b.length);
+    if (!s.alive) {
+      put(art.a, x0, dock - art.a.length);
+      put(art.b, x0 + 10, dock - art.b.length);
+    }
     put(art.c, x0 + 25, dock - art.c.length);
     const lamp = span - 6;
     px(lamp, dock - 26, 1, 26, mix(tone.hills[4], tone.lit, 0.2));
     px(lamp - 2, dock - 28, 5, 3, '#ffe39a');
   }, { top: H - k * 0.3, over: true });
+  if (s.alive) {
+    // 男生一格一格走过来，牵上手以后头顶冒出一颗像素爱心。
+    const people = (['a', 'b'] as const).map((key) => {
+      const small = surface(8, 14);
+      art[key].forEach((row, j) => [...row].forEach((ch, i) => {
+        if (!inks[ch]) return;
+        small.fillStyle = inks[ch];
+        small.fillRect(i, j, 1, 1);
+      }));
+      return small.canvas;
+    });
+    const heart = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+    s.live(1.35, (g, t, mood) => {
+      const { near, hold, joy, light, lit, set } = stageOf(mood), beat = Math.floor(t * 4) % 2;
+      const gap = Math.round(15 - 4 * near - 3 * hold), up = joy > 0.4 ? beat : 0;
+      g.imageSmoothingEnabled = false;
+      [[x0, up], [x0 + gap, near > 0 && near < 1 ? beat : joy > 0.4 ? 1 - beat : 0]].forEach(([x, y], i) => g.drawImage(people[i], x * P, (dock - 14 - y) * P, 8 * P, 14 * P));
+      if (light > 0.05) {
+        g.globalAlpha = Math.min(1, light);
+        g.fillStyle = mix(lit, '#ffffff', 0.5);
+        g.fillRect((x0 + 2) * P, (dock - 14 - up) * P, 4 * P, P);
+        g.fillRect((x0 + gap + 2) * P, (dock - 14) * P, 4 * P, P);
+        g.globalAlpha = 1;
+      }
+      if (hold < 0.6) return;
+      const cx = x0 + Math.round((gap + 8) / 2) - 3, cy = dock - 24 - (Math.floor(t * 1.6) % 2);
+      g.globalCompositeOperation = 'lighter';
+      dot(g, (cx + 3.5) * P, (cy + 3) * P, 11 * P, set[0], 0.5);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.fillStyle = mix(set[0], '#ffffff', 0.12);
+      heart.forEach((row, j) => [...row].forEach((ch, i) => ch === '#' && g.fillRect((cx + i) * P, (cy + j) * P, P, P)));
+      g.fillStyle = '#ffffff';
+      g.fillRect((cx + 1) * P, (cy + 1) * P, P, P);
+    }, { over: true });
+    s.frame = { x: (x0 + 14) * P, y: (dock + 5) * P, tall: 46 * P, wide: 42 * P };
+  }
   s.live(1.35, (g, t) => {
     g.fillStyle = inks.o;
     const up = Math.floor(t * 2) % 2;

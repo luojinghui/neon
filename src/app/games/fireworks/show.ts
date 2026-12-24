@@ -1,5 +1,7 @@
 import { characters } from '../../../lib/fireworksText';
 import type { Backdrop } from './backdrop/choice';
+import type { Look } from './card/model';
+import { endingAge, stageFor, type Figure, type Kind } from './stage/score';
 
 export type Point = [number, number];
 // Legacy point lists and packed particle portraits can coexist in shared shows.
@@ -17,7 +19,7 @@ export const endings = {
   none: '无'
 };
 export type Ending = keyof typeof endings;
-export type Segment = number | 'text' | 'end' | { index: number };
+export type Segment = number | 'text' | 'wish' | 'end' | { index: number };
 export type Show = {
   theme?: Theme;
   voice?: boolean;
@@ -33,6 +35,13 @@ export type Show = {
   emoji?: string;
   // Missing on works made before backdrops: the lake at dusk.
   backdrop?: Backdrop;
+  // Works without a version keep the original score, renderer and scenery.
+  version?: 2;
+  light?: 'bright' | 'soft';
+  // Take the colours from the card until one is picked by hand.
+  match?: boolean;
+  // Derived from the card for playback (stage/match.ts), never published.
+  cast?: { motif: Figure; name: string; set: string[] };
 };
 export type Shot = { x: number; y: number; color: string; seed: number; at: number };
 export type Shell = Shot & {
@@ -41,8 +50,17 @@ export type Shell = Shot & {
   formation?: 'image' | 'text' | 'willow' | 'ending';
   photo?: number;
   index?: number;
+  // The rest only appears in the second score. Mines burst from the ground.
+  kind?: Kind;
+  colors?: string[];
+  rise?: number;
+  hero?: boolean;
+  soft?: number;
+  spin?: number;
+  mute?: boolean;
+  quiet?: boolean;
 };
-export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string };
+export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string; look?: Pick<Look, 'gift' | 'palette'> };
 export const duration = 60;
 export const showDuration = (show: Show): number => show.duration ?? duration;
 export const palette = ['#ffc078', '#ff9eb0', '#be9aff', '#79ceff', '#82e9ce', '#fff6e6'];
@@ -67,6 +85,9 @@ export const presets = [
   }
 ] as const;
 export const initial: Show = {
+  version: 2,
+  light: 'bright',
+  match: true,
   theme: presets[1].theme,
   text: presets[1].words[0],
   color: palette[1],
@@ -79,9 +100,9 @@ export const initial: Show = {
   sign: '与你 · 岁岁年年'
 };
 /** 回赠的烟花：沿用收到的主题、配色和场景。对方的文字、人像和照片不带走。 */
-export function replyShow({ theme = initial.theme, color, backdrop }: Show): Show {
+export function replyShow({ theme = initial.theme, color, backdrop, version, match = false, light = initial.light }: Show): Show {
   const sequence = ['收到你的烟花', '也想让你看看', '这片夜空 ✨'];
-  return { ...initial, theme, color, text: sequence[0], sequence, ...(backdrop && backdrop.scene !== 'photo' && { backdrop }) };
+  return { ...initial, theme, color, light, match: version ? match : false, text: sequence[0], sequence, ...(backdrop && backdrop.scene !== 'photo' && { backdrop }) };
 }
 const melody = Array.from({ length: Math.ceil((120 - 1) / 0.6) }, (_, i) => 1 + i * 0.6);
 
@@ -162,9 +183,19 @@ function legacyScore(show: Show): Shell[] {
   });
 }
 
-type Slot = { index: number; photo: boolean; at: number; start: number; end: number; fly: number; fall: number; still: number };
-type Finale = { at: number; start: number; end: number; style: Ending; sign: string; emoji: string };
-type Plan = { slots: Slot[]; finale: Finale | null; duration: number; track: Shell[] };
+export type Slot = { index: number; photo: boolean; at: number; start: number; end: number; fly: number; fall: number; still: number };
+export type Finale = { at: number; start: number; end: number; style: Ending; sign: string; emoji: string };
+/** The second score holds at `wish` until someone lets go, then opens fire at `blast`. */
+export type Stage = {
+  wish: number;
+  blast: number;
+  over: number;
+  build: number;
+  name?: { at: number; hold: number; text: string };
+  set: string[];
+  text: string[];
+};
+export type Plan = { slots: Slot[]; finale: Finale | null; duration: number; track: Shell[]; stage?: Stage };
 const round = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -184,6 +215,7 @@ export function waveAge(slot: Slot, time: number) {
 export function sequenceFor(show: Show): Plan {
   const duration = showDuration(show);
   if (!show.sequence) return { duration, slots: [], finale: null, track: legacyScore(show) };
+  if (show.version === 2) return stageFor(show, duration);
   const { sequence, color, theme = 'anniversary', ending = 'none' } = show;
   const short = duration === 30,
     count = sequence.length;
@@ -311,6 +343,10 @@ export function sequenceFor(show: Show): Plan {
   return { slots, finale, duration, track };
 }
 
+/** Where the ending's own 7.8 second clock stands. */
+export function finaleAge(show: Show, finale: Finale, time: number) {
+  return show.version === 2 ? endingAge(finale, time) : ((time - finale.at) * 7.8) / (finale.end - finale.at);
+}
 export function score(show: Show) {
   return sequenceFor(show).track;
 }
@@ -320,6 +356,10 @@ export function clipRange(show: Show, segment: Segment) {
   if (show.sequence) {
     const { slots, finale } = sequenceFor(show);
     if (segment === 'end') return finale ?? undefined;
+    if (segment === 'wish') {
+      const { stage } = sequenceFor(show);
+      return stage && { start: stage.wish - 0.4, end: finale?.start ?? showDuration(show) };
+    }
     const slot = slots.find((s) =>
       typeof segment === 'object'
         ? s.index === segment.index

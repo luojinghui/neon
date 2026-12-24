@@ -45,11 +45,14 @@ export type Studio = ReturnType<typeof studio>;
 /** 一个场景：在画室里铺好远景、动态与前景，地平线都在 73.5% 处。 */
 export type Scene = (s: Studio, width: number, height: number, scale: number) => View;
 
-export function studio(width: number, height: number, scale: number, tone: Tone) {
+/** alive：新编排的作品里人物会动，画面有前后变化；其余情况保持原来的画面。 */
+export function studio(width: number, height: number, scale: number, tone: Tone, alive = false) {
   const w = width * 1.24, h = height * 1.24;
   const items: Item[] = [];
   const s = {
-    w, h, H: h * shore, tone, unit: Math.min(w, h), k: Math.min(w, h * 0.75), mirror: 0, pool: 1, shade: 0.44,
+    w, h, H: h * shore, tone, unit: Math.min(w, h), k: Math.min(w, h * 0.75), mirror: 0, pool: 1, shade: 0.44, scale, alive, petals: false,
+    // 卡片画窗对准的主体：中心 x、下沿 y、取景高宽，画室坐标。
+    frame: undefined as View['focus'],
     // 画面实际可见的左右与下沿。
     left: w * 0.0968, right: w * 0.9032, bottom: h * shore + height * (1 - shore),
     plane(depth: number, { top = 0, bottom = h, over = false, sky = false }: Options = {}) {
@@ -84,7 +87,14 @@ export function studio(width: number, height: number, scale: number, tone: Tone)
           }
         }
       };
-      return { back: paint(false), front: paint(true), mirror: s.mirror, pool: s.pool, shade: s.shade };
+      const { frame } = s;
+      return {
+        back: paint(false), front: paint(true), mirror: s.mirror, pool: s.pool, shade: s.shade, petals: s.petals,
+        focus: frame && {
+          ...frame, x: frame.x + (width - w) / 2, y: frame.y + (height - h) * shore,
+          before: frame.before && { ...frame.before, x: frame.before.x + (width - w) / 2 }
+        }
+      };
     }
   };
   return s;

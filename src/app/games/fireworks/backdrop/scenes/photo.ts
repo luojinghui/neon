@@ -1,4 +1,4 @@
-import { random, terrain } from '../../landscape';
+import { random, shore, terrain } from '../../landscape';
 import type { BaseKey, Framing } from '../choice';
 import { mix, rgba, ridge, shape, skyline, studio, tones, type Scene, type Tone } from '../kit';
 import type { BackdropPhoto } from '../photo';
@@ -30,7 +30,10 @@ export const photoScene = (photo: BackdropPhoto, { x, y, zoom, light, base }: Fr
   c.fillStyle = shade;
   c.fillRect(0, 0, w, top);
   c.restore();
-  const front = s.done();
+  s.petals = true;
+  // 画窗对准照片本身，下沿只带一点水面。
+  const focus = { x: width / 2, y: height * (base === 'none' ? 0.8 : shore + 0.03), tall: height * 0.6, wide: width };
+  const front = { ...s.done(), focus };
   if (base === 'none') return { ...front, pool: 0.5 };
   const below = ground(photo, base, width, height, scale);
   return {

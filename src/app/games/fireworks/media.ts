@@ -25,6 +25,16 @@ export function thumbnail(
   return ctx;
 }
 
+/** 解码本机音乐，只取前两分钟。 */
+export async function decodeSong(context: BaseAudioContext, file: Blob) {
+  const buffer = await context.decodeAudioData(await file.arrayBuffer());
+  if (buffer.duration <= 120) return buffer;
+  const { sampleRate, numberOfChannels } = buffer;
+  const clip = context.createBuffer(numberOfChannels, sampleRate * 120, sampleRate);
+  for (let ch = 0; ch < numberOfChannels; ch++) clip.getChannelData(ch).set(buffer.getChannelData(ch).subarray(0, clip.length));
+  return clip;
+}
+
 // At most 24 graphemes. Balance measured widths across all rows, favouring
 // pauses over hard breaks in words and avoiding isolated closing punctuation.
 function wrap(c: CanvasRenderingContext2D, text: string, limit: number) {

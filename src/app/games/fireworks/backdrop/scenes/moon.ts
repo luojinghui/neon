@@ -1,4 +1,5 @@
 import { glow, random } from '../../landscape';
+import { actor, lerp, shadow, stageOf } from '../cast';
 import { astronaut, figure, rabbit, rocket } from '../figures';
 import { aurora, disc, dot, line, mix, rgba, shape, TAU, tones, type Dot, type Scene } from '../kit';
 
@@ -98,17 +99,35 @@ const paint: Scene = (s) => {
   // 两位宇航员并肩坐着，旁边是玉兔和小火箭。
   const size = k * 0.215, ay = near + k * 0.085, ax = left + k * 0.135, pal = ax + size * 0.72;
   const starlit = { rim: '#cfe4ff', shade: '#1b1650', dim: 0.05, light: [0.9, -0.9] as Dot, edge: 1.2 };
-  for (const [x, wide] of [[ax, 0.36], [pal, 0.36], [pal + size * 0.72, 0.24]]) disc(c, x, ay + size * 0.02, size * wide, 'rgba(8,8,34,.45)', size * 0.06);
+  if (!s.alive) for (const [x, wide] of [[ax, 0.36], [pal, 0.36], [pal + size * 0.72, 0.24]]) disc(c, x, ay + size * 0.02, size * wide, 'rgba(8,8,34,.45)', size * 0.06);
   const rx = right - k * 0.125, ry = near + k * 0.06;
   disc(c, rx, ry, k * 0.09, 'rgba(8,8,34,.45)', k * 0.013);
   figure(c, rx, ry, k * 0.235, rocket, starlit);
-  figure(c, ax, ay, size, (g) => astronaut(g, { accent: '#7fb4ff', wave: false }), starlit);
-  figure(c, pal, ay, size * 0.94, (g) => astronaut(g, { accent: '#ff9ac4', ears: true, wave: true }), starlit);
-  figure(c, pal + size * 0.74, ay, size * 0.52, rabbit, starlit);
+  const blue = (g: Pen) => astronaut(g, { accent: '#7fb4ff', wave: false }), pink = (g: Pen) => astronaut(g, { accent: '#ff9ac4', ears: true, wave: true });
+  // 靠近之后两人的头盔碰在一起。
+  const palAt = (near: number, hold: number) => ax + size * lerp(lerp(s.alive ? 0.84 : 0.72, 0.68, near), 0.55, hold);
+  if (s.alive) {
+    const one = actor(s, size, starlit, blue), two = actor(s, size * 0.94, starlit, pink), bunny = actor(s, size * 0.52, starlit, rabbit);
+    s.live(1.25, (g, t, mood) => {
+      const { near, hold, joy, jump } = stageOf(mood), x = palAt(near, hold), rx = pal + size * 0.86;
+      shadow(g, ax, ay, size * 0.3);
+      shadow(g, x, ay, size * 0.3);
+      shadow(g, rx, ay, size * 0.2);
+      bunny(g, mood, { x: rx, y: ay - size * (0.14 * Math.abs(Math.sin(t * 2.6)) * joy + 0.2 * jump) });
+      two(g, mood, { x, y: ay, lean: -0.1 * hold });
+      one(g, mood, { x: ax, y: ay, lean: 0.07 * hold });
+    }, { over: true });
+    s.frame = { x: ax + size * 0.5, y: ay + size * 0.14, tall: size * 1.9, wide: size * 1.9 };
+  } else {
+    figure(c, ax, ay, size, blue, starlit);
+    figure(c, pal, ay, size * 0.94, pink, starlit);
+    figure(c, pal + size * 0.74, ay, size * 0.52, rabbit, starlit);
+  }
   // 面罩里映出远处的烟花，舷窗透出暖光。
-  s.live(1.25, (g, t, { color }) => {
+  s.live(1.25, (g, t, mood) => {
+    const { color } = mood, { near, hold } = stageOf(mood);
     g.globalCompositeOperation = 'lighter';
-    [[ax, 1], [pal, 0.94]].forEach(([x, z], n) => {
+    [[ax + size * 0.05 * hold, 1], [s.alive ? palAt(near, hold) - size * 0.07 * hold : pal, 0.94]].forEach(([x, z], n) => {
       for (let j = 0; j < 2; j++) {
         const p = (t * 0.32 + j * 0.5 + n * 0.23) % 1, u = size * z;
         const cx = x + u * (j ? 0.07 : -0.05), cy = ay - u * (j ? 0.68 : 0.74), reach = u * 0.075 * Math.sqrt(p);

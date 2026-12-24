@@ -1,4 +1,5 @@
 import { glow } from '../../landscape';
+import { duo, stageOf } from '../cast';
 import { boy, figure, girl, sparkler } from '../figures';
 import { clouds, disc, dot, line, mix, rgb, rgba, shape, sky, skyline, type Dot, type Scene, type Studio } from '../kit';
 
@@ -99,6 +100,14 @@ const paint: Scene = (s) => {
   c = s.plane(1.3, { top: rail - k * 0.6, over: true });
   const size = k * 0.37, foot = deck + k * 0.055, px = left + k * 0.15, bx = px + size * 0.46;
   const glowing = { rim: mix(tone.lit, '#ffffff', 0.35), shade: mix(tone.hills[4], '#1a0f3a', 0.4), dim: 0.2 };
+  s.petals = true;
+  s.pool = 0.7;
+  if (s.alive) {
+    duo(s, { depth: 1.3, x: px, foot, size, light: glowing, sparkler: true });
+    // 栏杆上的猫：大烟花炸开时会跳一下。
+    s.live(1.3, (g, t, mood) => cat(g, bx + k * 0.24, rail - stageOf(mood).jump * k * 0.05, k * 0.07, ink, rim), { over: true });
+    return s.done();
+  }
   disc(c, px, foot, size * 0.13, 'rgba(0,0,0,.35)', size * 0.018);
   disc(c, bx, foot, size * 0.14, 'rgba(0,0,0,.35)', size * 0.018);
   figure(c, bx, foot, size, (g) => boy(g, { pocket: -1, arms: [[[-9.2, -92], [-14.2, -78], [-7.8, -60]], [[9.2, -92], [13.6, -78], [17.4, -59]]] }), { ...glowing, light: [-1, -0.7] });
@@ -108,7 +117,6 @@ const paint: Scene = (s) => {
   }, glowing);
   sparkler(s, px + size * 0.236, foot - size * 0.89, k * 0.034, 1.3);
   cat(c, bx + k * 0.24, rail, k * 0.07, ink, rim);
-  s.pool = 0.7;
   return s.done();
 };
 

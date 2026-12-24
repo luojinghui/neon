@@ -1,4 +1,5 @@
 import { glow, random } from '../../landscape';
+import { duo } from '../cast';
 import { boy, figure, girl } from '../figures';
 import { clouds, disc, dot, line, mix, rgba, shape, sky, type Dot, type Scene } from '../kit';
 
@@ -105,17 +106,25 @@ const paint: Scene = (s) => {
   // 牵手站在浪边：女生拎着鞋，裙摆和马尾被海风吹起。
   const size = k * 0.37, foot = shoreline + (bottom - shoreline) * 0.5, px = left + k * 0.17, bx = px + size * 0.285;
   const sealight = { rim: '#8fe9ff', shade: '#081a3c', dim: 0.2, light: [1, -0.4] as Dot };
-  for (const x of [px, bx]) {
-    glow(c, x, foot, size * 0.24, '70,215,255', 0.45);
-    disc(c, x, foot, size * 0.13, 'rgba(2,8,24,.4)', size * 0.018);
-  }
-  figure(c, bx, foot, size, (g) => boy(g, { vest: null, bare: true, arms: [[[-9.2, -92], [-12.8, -77], [-14.4, -60]], [[9.2, -92], [14.2, -78], [7.8, -60]]] }), sealight);
-  figure(c, px, foot, size, (g) => {
-    girl(g, { hair: 'pony', hue: '#5a3340', skirt: '#5f8fd6', plaid: '#ffffff', bow: '#fff3f8', bare: true, wind: 1.7, arms: [[[-8, -79], [-12.6, -69], [-14, -58]], [[8, -79], [12, -69.6], [14.2, -60]]] });
+  const look = { hair: 'pony', hue: '#5a3340', skirt: '#5f8fd6', plaid: '#ffffff', bow: '#fff3f8', bare: true, wind: 1.7 } as const;
+  const shoes = (g: CanvasRenderingContext2D) => {
     line(g, [[-14, -57], [-15.4, -52]], '#7a4650', 0.7);
     disc(g, -16.6, -50.4, 3.4, '#7a4650', 1.9);
     disc(g, -13.4, -49.6, 3.4, '#935560', 1.9);
-  }, sealight);
+  };
+  for (const x of [px, bx]) {
+    glow(c, x, foot, size * 0.24, '70,215,255', 0.45);
+    if (!s.alive) disc(c, x, foot, size * 0.13, 'rgba(2,8,24,.4)', size * 0.018);
+  }
+  s.petals = true;
+  if (s.alive) duo(s, { depth: 1.4, x: px, foot, size, light: sealight, her: look, his: { vest: null, bare: true }, carry: shoes });
+  else {
+    figure(c, bx, foot, size, (g) => boy(g, { vest: null, bare: true, arms: [[[-9.2, -92], [-12.8, -77], [-14.4, -60]], [[9.2, -92], [14.2, -78], [7.8, -60]]] }), sealight);
+    figure(c, px, foot, size, (g) => {
+      girl(g, { ...look, arms: [[[-8, -79], [-12.6, -69], [-14, -58]], [[8, -79], [12, -69.6], [14.2, -60]]] });
+      shoes(g);
+    }, sealight);
+  }
   // 椰树从右侧探进来。
   const root = [right + k * 0.02, bottom], crown = [right - k * 0.07, H - k * 0.24];
   c.strokeStyle = ink;

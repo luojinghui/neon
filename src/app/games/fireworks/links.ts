@@ -30,7 +30,8 @@ export async function publish(kind: LinkRecord['kind'], show: Show, card?: Card,
     body: JSON.stringify({ kind, show, card, photo, picture })
   });
   if (!res.ok) throw Error(res.status === 429 ? '操作频繁，请稍后再试' : '生成失败，草稿已保留，请重试');
-  const item = (await res.json()) as LinkRecord;
+  // 记下卡片外观，之后从分享记录打开二维码时不必再取作品。
+  const item = { ...(await res.json()), ...(card && { look: { gift: card.look.gift, palette: card.look.palette } }) } as LinkRecord;
   try {
     localStorage.setItem(storage, JSON.stringify([item, ...historyItems()]));
   } catch {

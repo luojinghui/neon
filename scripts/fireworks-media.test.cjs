@@ -78,7 +78,10 @@ test('mobile greetings prefer a pause, preserve combined emoji and avoid a one-c
   assert.ok(rows.every((row) => text.characters(row).length >= 2));
 });
 
-const timeline = load('show', { '../../../lib/fireworksText': text });
+const score = load('stage/score', { '../../../../lib/fireworksText': text, './tints': load('stage/tints') });
+const timeline = load('show', { '../../../lib/fireworksText': text, './stage/score': score });
+// Works shared before the second score carry no version. These tests guard them.
+const { version: _version, light: _light, match: _match, ...original } = timeline.initial;
 test('short previews use the snapped photo and text times, including the optional voice lead-in', () => {
   const show = { text: '生日快乐', color: '#ffccaa', outlines: [[[0, 0]], [[0.1, 0.2]]], beats: [8.9, 21.9, 46.1], voice: true };
   assert.equal(timeline.clipRange(show, 1).start, 21.9 - 1);
@@ -104,13 +107,69 @@ test('right-only and phase-inverted stereo preserve transients and repeat to the
   assert.deepEqual(detect(silent, silent), []);
 });
 
-const sound = load('sound', { './show': timeline });
+const band = load('stage/band');
+const sound = load('sound', { './show': timeline, './stage/band': band });
+test('the new soundtrack leaves the wish silent and reserves the string swell for the last salvo', () => {
+  for (const duration of timeline.showLengths) {
+    for (const ending of ['butterfly', 'none']) {
+      for (const count of [1, 12]) {
+        const show = { ...timeline.initial, duration, ending, sequence: Array(count).fill('✨') };
+        const plan = timeline.sequenceFor(show);
+        assert.equal(sound.arrange(show, plan).length, 0);
+        const { stage } = plan;
+        const intro = band.musicWindow(stage, duration, 0);
+        assert.equal(intro.end, stage.wish);
+        assert.ok(intro.end * intro.rate < 102);
+        const close = band.musicWindow(stage, duration, stage.wish);
+        assert.ok(close.start >= stage.wish && close.start < stage.blast);
+        assert.ok(close.from >= 102);
+        assert.ok(Math.abs(close.from + duration - close.start - 120) < 2);
+        assert.deepEqual(band.musicWindow(stage, duration, stage.over), close);
+      }
+    }
+  }
+});
+
+test('a late soundtrack follows the current playhead and never overlaps a seek, local song or pause', async () => {
+  const audio = new sound.Sound();
+  const plan = timeline.sequenceFor(timeline.initial);
+  const starts = [];
+  const noop = () => {};
+  audio.context = {
+    currentTime: 0,
+    createGain: () => ({ gain: { setValueAtTime: noop, linearRampToValueAtTime: noop }, connect: noop }),
+    createBufferSource: () => ({
+      playbackRate: {}, connect: gain => gain, stop: noop,
+      start(at, offset) { starts.push([this.buffer, this.loop, at, offset]); }
+    })
+  };
+  const studio = { duration: 120 }, local = { duration: 5 };
+  let decode;
+  audio.samples.set('starlight', new Promise(resolve => { decode = resolve; }));
+  const stale = audio.track(undefined, 0, plan);
+  const current = audio.track(undefined, 8, plan);
+  audio.context.currentTime = 0.5;
+  decode(studio);
+  await Promise.all([stale, current]);
+  assert.deepEqual(starts.splice(0), [[studio, false, 0.5, 8.5]]);
+  const queued = audio.track(undefined, 10, plan);
+  await audio.track(local, 13, plan);
+  await queued;
+  assert.deepEqual(starts.splice(0), [[local, true, 0.5, 3]]);
+  const paused = audio.track(undefined, 15, plan);
+  await audio.track();
+  await paused;
+  assert.equal(starts.length, 0);
+  await audio.track(undefined, -0.75, plan);
+  assert.deepEqual(starts, [[studio, false, 1.25, 0]]);
+});
+
 test('the score follows all four show lengths, the shared rhythm and the closing shell', () => {
   const sequence = ['遇见', 0, '你', 1, '以后', 2, '每个', 3, '夜晚', 4, '✨', 5];
   const outlines = Array(6).fill('p1:AAAA');
   for (const duration of [30, 60, 90, 120]) {
     for (const ending of ['butterfly', 'none']) {
-      const show = { ...timeline.initial, sequence, outlines, duration, ending, beats: [0.91] };
+      const show = { ...original, sequence, outlines, duration, ending, beats: [0.91] };
       const plan = timeline.sequenceFor(show);
       const notes = sound.arrange(show, plan);
       assert.equal(notes[1].at, 0.91);
@@ -133,13 +192,14 @@ test('silent editor stills, seeks, capture and replay use the current show durat
   const progress = [], notes = [], tracks = [];
   const audio = {
     context: { get currentTime() { return now; }, state: 'running' },
-    preload() {}, effect() {}, finishMusic() {}, dispose() {},
+    preload() {}, effect() {}, finishMusic() {}, dispose() {}, hushMusic() {}, heartbeat() {},
     track: (...args) => tracks.push(args),
     note: (note, when, duration) => notes.push({ note, when, duration })
   };
   const scene = { render: (_, time) => { rendered = time; }, setRecording() {}, dispose() {} };
   const { player } = load('player', {
-    './show': timeline, './sound': sound, './renderer': { createScene: () => scene }
+    './show': timeline, './sound': sound, './renderer': { createScene: () => scene },
+    './stage/score': score, './stage/live': { noWish: { held: 0, charge: 0, open: false } }
   }, {
     performance: { now: () => now * 1000 },
     window: { setInterval(fn) { schedule = fn; }, clearInterval() { schedule = null; } },
@@ -148,7 +208,7 @@ test('silent editor stills, seeks, capture and replay use the current show durat
   const engine = player({}, audio, t => progress.push(t));
   const advance = seconds => { now += seconds; schedule?.(); frame(); };
   for (const duration of [30, 60, 90, 120]) {
-    const show = { ...timeline.initial, sequence: ['✨'], duration, ending: 'heart' };
+    const show = { ...original, sequence: ['✨'], duration, ending: 'heart' };
     engine.set(show, false);
     const count = progress.length;
     engine.still(8);
@@ -166,7 +226,10 @@ test('silent editor stills, seeks, capture and replay use the current show durat
     engine.toggle();
     const song = {};
     engine.seek(duration - 0.5, song);
-    assert.deepEqual(tracks.at(-1), [song, duration - 0.5, duration]);
+    const [buffer, offset, plan] = tracks.at(-1);
+    assert.equal(buffer, song);
+    assert.equal(offset, duration - 0.5);
+    assert.equal(plan.duration, duration);
     const restore = engine.capture(false, song);
     assert.equal(rendered, 0);
     advance(duration + 0.1);
@@ -179,6 +242,108 @@ test('silent editor stills, seeks, capture and replay use the current show durat
     engine.stop();
   }
   engine.dispose();
+});
+
+test('the show waits at the wish, moves on once and never keeps a recording or a silent viewer waiting', () => {
+  let now = 0, frame, rendered, wish;
+  const told = [], shared = [];
+  const silent = () => {};
+  const audio = {
+    context: { get currentTime() { return now; }, state: 'running' },
+    preload: silent, effect: silent, finishMusic: silent, dispose: silent, track: silent, note: silent, hushMusic: silent, heartbeat: silent
+  };
+  const scene = { render: (_, time, _clock, _soft, _paused, state) => { rendered = time; wish = state; }, setRecording: silent, dispose: silent };
+  const { player } = load('player', {
+    './show': timeline, './sound': sound, './renderer': { createScene: () => scene },
+    './stage/score': score, './stage/live': { noWish: { held: 0, charge: 0, open: false } }
+  }, {
+    performance: { now: () => now * 1000 }, navigator: {},
+    window: { setInterval: () => 1, clearInterval: silent },
+    requestAnimationFrame(fn) { frame = fn; }, cancelAnimationFrame: silent
+  });
+  const show = { ...timeline.initial, duration: 60, ending: 'heart' };
+  const at = timeline.sequenceFor(show).stage.wish;
+  const advance = (seconds) => { for (let i = 0; i < Math.round(seconds * 50); i++) { now += 0.02; frame(); } };
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.12, a + ' / ' + b);
+  const start = (hooks = {}) => {
+    const engine = player({}, audio, silent, { wish: (state) => told.push(state), ...hooks });
+    engine.set(show, false);
+    told.length = 0;
+    engine.play(at - 0.5);
+    advance(0.4);
+    assert.equal(engine.press(), false, 'nothing to hold yet');
+    advance(2);
+    near(rendered, at);
+    return engine;
+  };
+
+  let engine = start();
+  // 太早松手会退回去，可以重新来。
+  assert.ok(engine.press());
+  advance(0.2);
+  engine.release();
+  advance(3);
+  near(rendered, at);
+  assert.equal(told.at(-1), 'short');
+  assert.ok(engine.press());
+  advance(1.8);
+  assert.equal(told.at(-1), 'full');
+  assert.equal(wish.charge, 1);
+  engine.release();
+  advance(1);
+  near(rendered, at + 1);
+  assert.equal(engine.press(), false);
+  engine.release();
+  advance(1);
+  near(rendered, at + 2);
+  // 拖回许愿点之前可以再许一次，拖过去则直接继续。
+  engine.seek(at - 0.2);
+  advance(1);
+  near(rendered, at);
+  engine.seek(at + 5);
+  advance(1);
+  near(rendered, at + 6);
+
+  // 一直没有动作时自己完成；暂停期间不计时。
+  engine = start();
+  engine.toggle();
+  advance(20);
+  near(rendered, at);
+  engine.toggle();
+  advance(6);
+  near(rendered, at);
+  advance(3.5);
+  assert.equal(told.at(-1), null);
+  assert.ok(rendered > at);
+
+  // 录制和分段预览不等人。
+  engine = start();
+  engine.capture(false);
+  engine.seek(at - 0.2);
+  advance(3.5);
+  assert.ok(rendered > at + 0.5, String(rendered));
+
+  // 双人：松手后等服务器确认；断线时不会一直停住。
+  engine = start({ send: () => shared.push(1) > 0 });
+  engine.press();
+  advance(1.8);
+  engine.release();
+  engine.release();
+  advance(0.4);
+  near(rendered, at);
+  assert.equal(shared.length, 1);
+  engine.grant(at + 0.2);
+  advance(1);
+  near(rendered, at + 1.2);
+  engine.grant(at + 9);
+  advance(0.1);
+  near(rendered, at + 1.3);
+  engine = start({ send: () => shared.push(1) > 0 });
+  engine.press();
+  advance(1.8);
+  engine.release();
+  advance(3.5);
+  assert.ok(rendered > at + 0.5);
 });
 
 test('recording retries unsupported MP4 at startup and stops only the canvas and cloned mix tracks', async () => {
@@ -240,7 +405,7 @@ test('cue windows, gallery references and clip jumps agree on short and sparse s
       for (let count = 0; count <= 12; count++) {
         const sequence = order.slice(0, count);
         const show = {
-          ...timeline.initial, duration, ending, sequence,
+          ...original, duration, ending, sequence,
           outlines: Array(6).fill('p1:AAAA'),
           beats: Array.from({ length: duration * 2 }, (_, i) => 0.17 + i * 0.5)
         };

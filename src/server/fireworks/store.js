@@ -58,8 +58,13 @@ const story = z
     ending: z.enum(['heart', 'rain', 'stars', 'butterfly', 'flower', 'rings', 'emoji', 'none']),
     sign: z.string().refine(validSign),
     emoji: z.string().refine(validEmoji),
-    sequence: z.array(z.union([common.text.refine((s) => !!s.trim()), z.int().min(0).max(5)])).max(12)
+    sequence: z.array(z.union([common.text.refine((s) => !!s.trim()), z.int().min(0).max(5)])).max(12),
+    // Works without a version keep playing on the score they were made with.
+    version: z.literal(2).optional(),
+    light: z.enum(['bright', 'soft']).optional(),
+    match: z.boolean().optional()
   })
+  .refine(({ version, light, match }) => version === 2 || (light === undefined && match === undefined))
   .refine(({ sequence, outlines, beats, duration, text }) => {
     const messages = sequence.filter((item) => typeof item === 'string');
     const photos = sequence.filter((item) => typeof item === 'number');

@@ -1,8 +1,9 @@
 import { LIFT_VARIANTS, synthesizeLift } from './lift';
-import { duration as legacyDuration, rhythm, type sequenceFor, type Shell, type Show } from './show';
+import { heartbeat, musicWindow } from './stage/band';
+import { rhythm, type Plan, type Shell, type Show } from './show';
 
 const clips = ['bloom-0', 'bloom-1', 'bloom-2', 'bloom-3'] as const;
-type Clip = (typeof clips)[number];
+type Clip = (typeof clips)[number] | 'starlight';
 type Effect = { live: boolean; rising: boolean; x: number; at: number };
 
 // MIDI pitches on the show's 600 ms grid. Leave the first bloom exposed.
@@ -55,7 +56,9 @@ const turnaround: Bar[] = [
   ['A', [[1, 71], [2, 69], [3, 64], [5, 61]]]
 ];
 
-export function arrange(show: Show, { duration, finale, slots }: ReturnType<typeof sequenceFor>) {
+export function arrange(show: Show, plan: Plan): Chord[] {
+  if (plan.stage) return [];
+  const { duration, finale, slots } = plan;
   const notes: Chord[] = [];
   function add(at: number, pitches: number[], side = pitches[0]) {
     notes.push({ at, pitches, pan: side % 2 ? -0.24 : 0.24 });
@@ -120,6 +123,7 @@ function instrument(context: AudioContext, output: GainNode) {
 export class Sound {
   context?: AudioContext;
   private music?: AudioBufferSourceNode;
+  private volume?: GainNode;
   private effects = true;
   private tune = true;
   private fx?: GainNode;
@@ -135,10 +139,10 @@ export class Sound {
   private generation = 0;
 
   preload() {
-    for (const name of clips) {
+    for (const name of [...clips, 'starlight'] as const) {
       this.files.set(
         name,
-        fetch('/fireworks/' + name + '.mp3')
+        fetch('/fireworks/' + name + '.mp3', { priority: name === 'starlight' ? 'low' : 'auto' })
           .then((response) => (response.ok ? response.arrayBuffer() : null))
           .catch(() => null)
       );
@@ -165,7 +169,14 @@ export class Sound {
         for (const [name, file] of this.files) {
           this.samples.set(
             name,
-            file.then((data) => (data ? c.decodeAudioData(data) : null)).catch(() => null)
+            file.then((data) => {
+              if (!data) return null;
+              // Bound the two-minute stereo buffer to 23 MB even on high-rate devices.
+              const decoder = name === 'starlight' && typeof OfflineAudioContext !== 'undefined'
+                ? new OfflineAudioContext(2, 1, 24000)
+                : c;
+              return decoder.decodeAudioData(data);
+            }).catch(() => null)
           );
         }
       }
@@ -220,9 +231,27 @@ export class Sound {
   finishMusic() {
     this.music?.stop();
     this.music = undefined;
+    this.volume = undefined;
   }
 
-  track(buffer?: AudioBuffer, offset = 0, duration: number = legacyDuration) {
+  /** A local song bows out while the show waits for a wish. */
+  hushMusic() {
+    const gain = this.volume?.gain;
+    this.volume = undefined;
+    if (!this.music || !gain || !this.context) return;
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0, now, 0.25);
+    this.music.stop(now + 1.4);
+  }
+
+  heartbeat() {
+    if (this.tune && this.context?.state === 'running' && this.notes) {
+      heartbeat(this.context, this.notes, (source) => this.remember(source));
+    }
+  }
+
+  async track(buffer?: AudioBuffer, offset = 0, plan?: Plan, clipEnd = plan?.duration) {
     this.generation++;
     this.keys?.room.disconnect();
     this.keys = undefined;
@@ -230,21 +259,35 @@ export class Sound {
     this.voices.clear();
     this.finishMusic();
     const c = this.context;
-    if (!c || !buffer || !buffer.duration || offset >= duration) return;
-    this.music = c.createBufferSource();
-    this.music.buffer = buffer;
-    const now = c.currentTime;
-    const end = now + duration - offset;
-    const gain = c.createGain();
-    const attack = Math.min(now + 0.02, (now + end) / 2);
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.32, attack);
-    gain.gain.setValueAtTime(0.32, Math.max(attack, end - 1));
+    if (!c || !plan || !clipEnd || (!buffer && !plan.stage)) return;
+
+    const zero = c.currentTime - offset;
+    const local = !!buffer;
+    const part = !buffer && plan.stage
+      ? musicWindow(plan.stage, plan.duration, offset)
+      : { start: 0, end: plan.duration, from: 0, rate: 1 };
+    const end = zero + Math.min(clipEnd, part.end);
+    const gain = (this.volume = c.createGain());
+    buffer ??= (await this.samples.get('starlight')) ?? undefined;
+    // A seek, pause, or wish can replace this timeline during decoding.
+    if (gain !== this.volume || !buffer?.duration) return;
+    const start = Math.max(c.currentTime, zero + part.start);
+    if (start >= end) return;
+    const position = part.from + (start - zero - part.start) * part.rate;
+    if (!local && position >= buffer.duration) return;
+    const source = (this.music = c.createBufferSource());
+    source.buffer = buffer;
+    source.loop = local;
+    source.playbackRate.value = part.rate;
+    const level = local ? 0.32 : 0.78;
+    const attack = Math.min(start + (local ? 0.02 : 0.45), (start + end) / 2);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(level, attack);
+    gain.gain.setValueAtTime(level, Math.max(attack, end - (local ? 1 : 1.8)));
     gain.gain.linearRampToValueAtTime(0, end);
-    this.music.connect(gain).connect(this.notes!);
-    this.music.loop = true;
-    this.music.start(now, offset % buffer.duration);
-    this.music.stop(end);
+    source.connect(gain).connect(this.notes!);
+    source.start(start, local ? position % buffer.duration : position);
+    source.stop(end);
   }
 
   note({ at, pitches, pan: side }: Chord, when: number, duration: number) {
@@ -281,7 +324,7 @@ export class Sound {
 
   // Variants are rendered on first use and shared by every later launch, so
   // a shot costs one source node instead of a bank of automated filters.
-  private lift(c: AudioContext, output: AudioNode, at: number, x: number, level: number, seed: number) {
+  private lift(c: AudioContext, output: AudioNode, at: number, x: number, level: number, seed: number, rise = 0.9) {
     const variant = Math.floor(seed * 977) % LIFT_VARIANTS;
     let buffer = this.lifts.get(variant);
     if (!buffer) {
@@ -294,11 +337,11 @@ export class Sound {
     source.buffer = buffer;
     // Small shells are lighter and higher. Keep the change subtle enough for
     // the ascent to still meet its break.
-    source.playbackRate.value = 0.97 + 0.07 * ((seed * 61) % 1) + 0.05 * Math.max(0, 1 - level);
+    source.playbackRate.value = (0.97 + 0.07 * ((seed * 61) % 1) + 0.05 * Math.max(0, 1 - level)) * (0.9 / Math.max(0.6, rise));
     const pan = c.createStereoPanner();
     const position = (x - 0.5) * 1.56;
     pan.pan.setValueAtTime(position * 0.72, at);
-    pan.pan.linearRampToValueAtTime(position, at + 0.86);
+    pan.pan.linearRampToValueAtTime(position, at + 0.86 * (rise / 0.9));
     const air = c.createBiquadFilter();
     air.type = 'lowpass';
     air.Q.value = -3;
@@ -342,7 +385,7 @@ export class Sound {
     if (rising) {
       if (concurrent >= 4) return;
       const level = size ** 1.2 / Math.sqrt(1 + concurrent * 0.36);
-      this.remember(this.lift(c, this.fx!, at, x, level, seed), effect);
+      this.remember(this.lift(c, this.fx!, at, x, level, seed, shell.rise), effect);
       return;
     }
     if (!buffer || concurrent >= 8) return;
@@ -372,5 +415,6 @@ export class Sound {
     this.lifts.clear();
     this.context = undefined;
     this.samples.clear();
+    this.files.clear();
   }
 }

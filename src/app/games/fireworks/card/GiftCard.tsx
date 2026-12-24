@@ -17,8 +17,11 @@ export type Phase = 'sealed' | 'opening' | 'card' | 'leaving' | 'gone' | 'closin
 const zoom = 1500;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** 画窗对准的主体，单位是画布像素；没有主体的场景返回空，窗里是远景。 */
+export type Aim = () => { x: number; y: number; tall: number; wide?: number } | undefined;
+
 /** 夜景整幅缩小后嵌进画窗，开场时缩放与裁切同步放开，像走近一扇窗。 */
-function frameSky(canvas: HTMLCanvasElement, opening?: HTMLElement) {
+function frameSky(canvas: HTMLCanvasElement, opening?: HTMLElement, focus?: ReturnType<Aim>) {
   const w = canvas.offsetWidth;
   const h = canvas.offsetHeight;
   if (!opening) {
@@ -28,10 +31,16 @@ function frameSky(canvas: HTMLCanvasElement, opening?: HTMLElement) {
   }
   const box = opening.getBoundingClientRect();
   const all = opening.closest('.world')!.getBoundingClientRect();
-  const scale = Math.max(box.width / w, box.height / (h * 0.66));
-  const left = (w - box.width / scale) / 2;
+  let scale = Math.max(box.width / w, box.height / (h * 0.66));
+  let left = (w - box.width / scale) / 2;
   // 窗的下沿落在湖面上，山影、灯火和水中倒影都留在画面里。
-  const top = h * 0.79 - box.height / scale;
+  let top = h * 0.79 - box.height / scale;
+  if (focus) {
+    // 主体完整放进窗里，再往外留景；画面边缘不能露出来。
+    scale = Math.max(box.width / w, box.height / h, Math.min(box.height / focus.tall, focus.wide ? box.width / focus.wide : Infinity));
+    left = Math.max(0, Math.min(w - box.width / scale, focus.x - box.width / scale / 2));
+    top = Math.max(0, Math.min(h, focus.y) - box.height / scale);
+  }
   const style = getComputedStyle(opening);
   const radii = ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'].map((corner) => {
     const [x, y = x] = style.getPropertyValue(corner).split(' ');
@@ -40,7 +49,36 @@ function frameSky(canvas: HTMLCanvasElement, opening?: HTMLElement) {
     return [size(x, box.width), size(y, box.height)];
   });
   canvas.style.transform = `translate(${box.left - all.left - left * scale}px, ${box.top - all.top - top * scale}px) scale(${scale})`;
-  canvas.style.clipPath = `inset(${top}px ${left}px ${h - top - box.height / scale}px ${left}px round ${radii.map((r) => r[0]).join(' ')} / ${radii.map((r) => r[1]).join(' ')})`;
+  canvas.style.clipPath = `inset(${top}px ${w - left - box.width / scale}px ${h - top - box.height / scale}px ${left}px round ${radii.map((r) => r[0]).join(' ')} / ${radii.map((r) => r[1]).join(' ')})`;
+}
+
+/** 章依次试卡片四角，选第一个不碰到任何文字的位置；都碰到时选压得最少的。 */
+const corners = ['bl', 'br', 'tl', 'tr'];
+function placeStamp(stamp: HTMLElement, world: HTMLElement) {
+  const words = [...world.querySelectorAll('.copy, .front')].flatMap((area) => {
+    const found: DOMRect[] = [], walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent!.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      found.push(...range.getClientRects());
+    }
+    return found;
+  });
+  const { left: min, right: max } = world.getBoundingClientRect();
+  // 按压动画从放大状态开始，先停掉再量。
+  stamp.style.animation = 'none';
+  let best = Infinity, pick = corners[0];
+  for (const corner of corners) {
+    stamp.dataset.at = corner;
+    const box = stamp.getBoundingClientRect();
+    const covered = words.reduce((sum, r) => sum + Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left)) * Math.max(0, Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)), 0);
+    const cost = covered + (box.left < min || box.right > max ? 1 : 0);
+    if (cost < best) [best, pick] = [cost, corner];
+    if (!cost) break;
+  }
+  stamp.dataset.at = pick;
+  stamp.style.animation = '';
 }
 
 const html = (value: string) => ({ __html: value });
@@ -53,7 +91,10 @@ export default function GiftCard({
   change,
   sky,
   open,
-  action
+  action,
+  second,
+  aimAt,
+  kept = false
 }: {
   card: Card;
   /** 画窗照片的地址；没有或没取到时，窗里是远处的夜空。 */
@@ -66,7 +107,13 @@ export default function GiftCard({
   /** 在拆开的手势里同步调用，可解锁声音、请求全屏；静音时不返回音频上下文。 */
   open: () => AudioContext | null | undefined;
   /** 读卡时的主按钮；编辑预览中省略。 */
-  action?: { label: string; run: () => void };
+  action?: { label: string; run: (button: HTMLElement) => void };
+  /** 看完收回后的次按钮。 */
+  second?: { label: string; run: (button: HTMLElement) => void };
+  /** 画窗取景。需要保持同一个函数。 */
+  aimAt?: Aim;
+  /** 许过愿、看完了：盖上「愿望已收好」。 */
+  kept?: boolean;
 }) {
   const { look, date, calendar } = card;
   const photo = picture ? card.photo : undefined;
@@ -76,6 +123,7 @@ export default function GiftCard({
   const opening = useRef<HTMLDivElement>(null);
   const copy = useRef<HTMLDivElement>(null);
   const slot = useRef<HTMLDivElement>(null);
+  const stamp = useRef<HTMLDivElement>(null);
   const particles = useRef<HTMLCanvasElement>(null);
   const weather = useRef<ReturnType<typeof createWeather>>(null);
   const primary = useRef<HTMLButtonElement>(null);
@@ -100,6 +148,7 @@ export default function GiftCard({
       box.dataset.fit = String(level);
       if (inside(box) && inside(body)) break;
     }
+    if (stamp.current) placeStamp(stamp.current, world.current!);
   }, []);
 
   useLayoutEffect(() => {
@@ -116,7 +165,7 @@ export default function GiftCard({
       stage.style.setProperty('--mid', h / 2 + 'px');
       fit();
       // 旋转屏幕、地址栏收起、进出全屏都会改变尺寸，画窗要重新对齐。
-      if (['card', 'closing'].includes(canvas.dataset.gift!)) frameSky(canvas, opening.current!);
+      if (['card', 'closing'].includes(canvas.dataset.gift!)) frameSky(canvas, opening.current!, aimAt?.());
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -128,19 +177,22 @@ export default function GiftCard({
       document.removeEventListener('visibilitychange', measure);
       document.fonts?.removeEventListener('loadingdone', fit);
       delete canvas.dataset.gift;
-      delete canvas.dataset.pictured;
       canvas.style.transform = canvas.style.clipPath = '';
     };
-  }, [sky, fit]);
+  }, [sky, fit, aimAt]);
 
   useLayoutEffect(() => {
     for (const node of slot.current!.querySelectorAll('[data-text="to"]')) node.textContent = card.to.trim() ? '给 ' + card.to.trim() : '给你';
   }, [card.to, wrapped]);
-  useLayoutEffect(fit, [fit, card]);
+  useLayoutEffect(fit, [fit, card, kept, phase]);
   useEffect(() => void loadFont(look.type), [look.type]);
 
   // 有照片时读卡阶段只显示照片，开场时夜空从照片上浮现。
-  useLayoutEffect(() => void sky.current!.toggleAttribute('data-pictured', pictured), [pictured, sky]);
+  useLayoutEffect(() => {
+    const canvas = sky.current!;
+    canvas.toggleAttribute('data-pictured', pictured);
+    return () => canvas.removeAttribute('data-pictured');
+  }, [pictured, sky]);
   useLayoutEffect(() => {
     const canvas = sky.current!;
     if (phase === 'closing') {
@@ -149,10 +201,10 @@ export default function GiftCard({
       void canvas.offsetWidth;
     }
     canvas.dataset.gift = phase;
-    if (phase === 'card' || phase === 'closing') frameSky(canvas, opening.current!);
+    if (phase === 'card' || phase === 'closing') frameSky(canvas, opening.current!, aimAt?.());
     else if (phase === 'leaving') frameSky(canvas);
     else canvas.style.transform = canvas.style.clipPath = '';
-  }, [phase, look.frame, sky]);
+  }, [phase, look.frame, sky, aimAt]);
 
   useEffect(() => {
     world.current!.style.setProperty('--pull', '0');
@@ -290,6 +342,15 @@ export default function GiftCard({
           }}
           dangerouslySetInnerHTML={wrapped}
         />
+        {kept && (
+          <div className="kept">
+            <div ref={stamp} aria-label="愿望已收好" role="img">
+              <b>愿望</b>
+              <b>已收好</b>
+              {card.dateStyle !== 'none' && <small>{date.slice(5).replace('-', '.')}</small>}
+            </div>
+          </div>
+        )}
         <canvas className="weather" ref={particles} />
         <div className="hint" aria-hidden="true">
           {hint}
@@ -297,7 +358,12 @@ export default function GiftCard({
         {phase === 'card' && action && (
           <div className="bar">
             {/* 按钮属于卡面插画，颜色随卡片配色；热区与焦点环仍由 Button 提供。 */}
-            <Button ref={primary} variant="ghost" feedback="none" data-ui-surface="" data-pill="" onClick={action.run}>
+            {second && (
+              <Button variant="ghost" feedback="none" data-ui-surface="" data-pill="" onClick={(e) => second.run(e.currentTarget)}>
+                <span className="pill second">{second.label}</span>
+              </Button>
+            )}
+            <Button ref={primary} variant="ghost" feedback="none" data-ui-surface="" data-pill="" onClick={(e) => action.run(e.currentTarget)}>
               <span className="pill">{action.label}</span>
             </Button>
           </div>

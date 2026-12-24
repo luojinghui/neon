@@ -39,6 +39,33 @@
   top: 32%;
   font-size: var(--font-size-display);
 }
+.sky[data-wishing] { cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.wish {
+  position: absolute;
+  left: 50%;
+  top: calc(57% + min(62px, 10vh) + 1.25rem);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  letter-spacing: .12em;
+  font-size: var(--font-size-body-lg);
+  line-height: var(--line-height-body-lg);
+  text-shadow: 0 1px 6px hsl(var(--shadow-color));
+  pointer-events: none;
+}
+/* 从按钮飞向地平线的火星，属于烟花画面，颜色不随主题变化。 */
+.spark {
+  position: absolute;
+  z-index: 9;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  opacity: 0;
+  background: #fff6de;
+  box-shadow: 0 0 14px 6px #ffb95e, 0 0 38px 14px #ff8f5a88;
+  pointer-events: none;
+}
 .bottom {
   position: absolute;
   bottom: max(4%, calc(env(safe-area-inset-bottom) + 12px));
@@ -119,6 +146,22 @@
   object-fit: contain;
   border-radius: var(--radius-lg);
   background: hsl(var(--surface-inset));
+}
+.code {
+  justify-self: center;
+  height: min(56vh, 560px);
+  height: min(56dvh, 560px);
+  max-width: 100%;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: hsl(var(--surface-inset));
+}
+.code img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-touch-callout: default; user-select: auto; -webkit-user-select: auto; }
+.tip {
+  text-align: center;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-secondary));
 }
 .exportActions {
   display: grid;
@@ -270,20 +313,28 @@
   outline-offset: 1px;
 }
 
-/* The three main steps share a stable viewport. Secondary editors size to content. */
+/* The three main steps share a stable viewport. */
 .editorTitle { justify-content: space-between; }
 .composerRoot .editor[data-sheet] {
   height: min(39rem, calc(var(--dialog-viewport-height, 100dvh) - 3rem));
 }
 .editor[data-sheet] :global(.ui-modal-body) { flex: 1; }
 @media (max-width: 740px) {
-  .composerRoot .editor[data-sheet] {
+  /* 卡片设置和主步骤共用可视高度，给上方实时预览留出空间。 */
+  .composerRoot .editor:is([data-sheet], [data-card-settings]) {
     --available: var(--dialog-viewport-height, 100dvh);
-    height: min(max(25rem, calc(var(--available) * .56)), calc(var(--available) - 7rem));
+    height: min(max(27rem, calc(var(--available) * .7)), calc(var(--available) - 7rem));
     min-height: min(14rem, calc(var(--available) - .75rem));
     padding-block: 1.5rem max(.75rem, env(safe-area-inset-bottom));
   }
-  .composerRoot .editor[data-sheet='large'] { height: calc(var(--available) * .78); }
+  /* 键盘打开时仍要容纳选项卡、当前输入框和底部操作。 */
+  .composerRoot .editor[data-card-settings] { min-height: min(20rem, calc(var(--available) - 1rem)); }
+  .editor[data-card-settings] :global(.ui-modal-body) { flex: 1; }
+  .editor[data-card-settings] :global(.ui-modal-body) > [role='group'] {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .composerRoot .editor:is([data-sheet='large'], [data-card-settings='large']) { height: calc(var(--available) * .84); }
   .composerRoot .editor[data-sheet='compact'] { height: auto; min-height: 0; }
   .editor[data-sheet='compact'] :global(.ui-modal-body) { display: none; }
   .editor[data-sheet='compact'] :global(.ui-modal-header) { margin-bottom: 0; }

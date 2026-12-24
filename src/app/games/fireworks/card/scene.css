@@ -46,6 +46,7 @@
 .gift-scene .bar { top: calc(var(--mid) + 270 * var(--u)); }
 .gift-scene .pill { display: flex; align-items: center; justify-content: center; min-height: 48px; min-width: 132px; padding: 0 30px; border: 0; border-radius: 99px; background: var(--cta); color: var(--on-cta); font-size: 16px; letter-spacing: .08em; box-shadow: 0 4px 16px rgb(10 4 2 / .28); transition: translate .15s; }
 .gift-scene .pill:active { translate: 0 1px; }
+.gift-scene .pill.second { min-width: 118px; padding: 0 22px; background: var(--card-paper); color: var(--card-ink); box-shadow: 0 0 0 1.5px var(--card-ink) inset, 0 4px 16px rgb(10 4 2 / .28); }
 
 /* ---------- 卡片 ---------- */
 .gift-scene .card, .gift-scene .front { position: absolute; left: 50%; top: calc(var(--mid) - 306 * var(--u)); width: calc(318 * var(--u)); height: calc(556 * var(--u)); margin-left: calc(-159 * var(--u)); z-index: 3; transform-origin: 50% 0; visibility: hidden; }
@@ -62,6 +63,19 @@
 .gift-scene .copy p { flex-shrink: 1; }
 .gift-scene .copy footer { text-align: right; line-height: calc(23 * var(--u) * var(--fit)); }
 .gift-scene .copy time { display: block; color: var(--card-soft); font-size: calc(13 * var(--u) * var(--fit)); line-height: calc(20 * var(--u) * var(--fit)); white-space: nowrap; }
+
+/* 看完后盖上的章：单独一层，压在画窗上面。位置由脚本从四角里选，不压文字。 */
+.gift-scene .kept { position: absolute; left: 50%; top: calc(var(--mid) - 306 * var(--u)); width: calc(318 * var(--u)); height: calc(556 * var(--u)); margin-left: calc(-159 * var(--u)); z-index: 5; pointer-events: none; }
+.gift-scene .kept > div { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; width: calc(76 * var(--u)); height: calc(76 * var(--u)); border-radius: 50%; border: calc(3.5 * var(--u)) solid var(--card-paper); background: var(--cta); color: var(--on-cta); box-shadow: 0 calc(2 * var(--u)) calc(7 * var(--u)) rgb(20 8 4 / .34); font-size: calc(14 * var(--u)); line-height: 1.2; letter-spacing: .03em; rotate: -14deg; animation: gift-stamp .42s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.gift-scene [data-phase='closing'] .kept > div { animation-play-state: paused; }
+.gift-scene .kept b { font-weight: 800; }
+.gift-scene .kept small { margin-top: 1px; font-size: calc(10 * var(--u)); font-weight: 700; }
+.gift-scene .kept [data-at^='b'] { bottom: calc(-16 * var(--u)); }
+.gift-scene .kept [data-at^='t'] { top: calc(-18 * var(--u)); }
+.gift-scene .kept [data-at$='l'] { left: calc(-19 * var(--u)); }
+.gift-scene .kept [data-at$='r'] { right: calc(-19 * var(--u)); rotate: 12deg; }
+.gift-scene .world:is([data-phase='leaving'], [data-phase='gone']) .kept { visibility: hidden; }
+@keyframes gift-stamp { from { opacity: 0; scale: 1.9; } }
 
 /* 阶段切换。唯一的烟花画布留在页面里，读卡时插在卡面与画窗前景之间；推近与收回用同一条曲线。 */
 canvas[data-gift] { transform-origin: 0 0; mask-image: none; }
@@ -509,7 +523,7 @@ canvas[data-pictured][data-gift='closing'] { transition: clip-path 1.5s cubic-be
 .gift-scene .world[data-wide]:is(.s-checker, .s-live, .s-pixel) .hint { left: 50%; right: auto; width: max-content; translate: -50% 0; padding: 5px 14px; border-radius: 99px; background: var(--ground1); z-index: 4; }
 .gift-scene .world[data-wide].s-live .hint { background: var(--crowd); }
 .gift-scene .world[data-wide].s-pixel .hint { background: var(--ground2); }
-.gift-scene .world[data-wide] .card, .gift-scene .world[data-wide] .front { width: calc(640 * var(--u)); height: calc(310 * var(--u)); margin-left: calc(-320 * var(--u)); top: calc(var(--mid) - 188 * var(--u)); }
+.gift-scene .world[data-wide] :is(.card, .front, .kept) { width: calc(640 * var(--u)); height: calc(310 * var(--u)); margin-left: calc(-320 * var(--u)); top: calc(var(--mid) - 188 * var(--u)); }
 .gift-scene .world[data-wide] .copy { left: calc(344 * var(--u)); top: calc(36 * var(--u)); right: calc(34 * var(--u)); bottom: calc(22 * var(--u)); }
 .gift-scene .world[data-wide] .win { left: calc(159 * var(--u)); }
 .gift-scene .world[data-wide] .bar { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }

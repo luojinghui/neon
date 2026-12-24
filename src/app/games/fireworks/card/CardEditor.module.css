@@ -3,8 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: .5rem;
-  height: min(50vh, 27rem, calc(var(--dialog-viewport-height, 100vh) - 6rem));
-  height: min(50dvh, 27rem, calc(var(--dialog-viewport-height, 100dvh) - 6rem));
+  height: 100%;
 }
 .scroller {
   flex: 1;
@@ -29,6 +28,9 @@
 .suites, .parts, .swatches { display: grid; gap: .75rem; padding: .25rem; }
 .suites, .swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); --tile: calc((var(--grid, 20rem) - 2rem) / 3); }
 .parts { grid-template-columns: repeat(4, minmax(0, 1fr)); --tile: calc((var(--grid, 20rem) - 2.75rem) / 4); }
+@media (min-width: 480px) and (max-width: 640px) {
+  .suites { grid-template-columns: repeat(4, minmax(0, 1fr)); --tile: calc((var(--grid, 20rem) - 2.75rem) / 4); }
+}
 .tile {
   display: flex;
   flex-direction: column;
@@ -109,8 +111,14 @@
 .quick > [data-ui-surface]:last-child { margin-left: auto; }
 @media (max-width: 370px) {
   .quick { gap: .375rem; }
+  .bar > [data-pill] { flex-basis: auto; }
 }
 @media (max-width: 740px) {
+  .scroller { min-height: 5rem; }
+  /* 未渲染行也按 4:5 缩略图、间距和名称占位，防止跳到末行时焦点被挤出列表。 */
+  .suites .tile {
+    contain-intrinsic-height: auto calc(var(--tile) * 1.25 + .375rem + var(--font-size-caption) * var(--line-height-caption));
+  }
   .words:has(.quick) { gap: .5rem; }
 }
 @media (max-width: 740px) and (max-height: 805px) {

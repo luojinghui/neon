@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { characters } from '@/lib/fireworksText';
@@ -170,7 +169,7 @@ function PhotoField({ draft, show }: { draft: Draft; show: (phase: Phase) => voi
               edit({ photo: { x: within(photo.x + step[0]), y: within(photo.y + step[1]) } });
             }}
           >
-            在卡片上拖动取景。照片会随链接上传，持有链接的人和管理员可以看到。
+            在卡片上拖动取景。照片会随链接上传，持有链接的人可以看到。
           </small>
           <Button variant="ghost" aria-label="更换照片" title="更换照片" icon={<Icon name="refresh" />} loading={loading} onClick={pick} />
           <Button
@@ -211,58 +210,40 @@ function PhotoField({ draft, show }: { draft: Draft; show: (phase: Phase) => voi
 }
 
 /** 首屏只展示文字和常用入口，照片取景与完整素材库共用同一个草稿。 */
-export function CardFields({ draft, open, show }: { draft: Draft; open: (page: 'design' | 'details') => void; show: (phase?: Phase) => void }) {
-  const { enabled, setEnabled, card, edit } = draft;
+export function CardFields({ draft, open, clear }: { draft: Draft; open: (page: 'design' | 'details') => void; clear?: () => void }) {
+  const { card, edit } = draft;
   return (
     <div className={styles.words}>
       <div className={styles.quick}>
-        <Switch
-          aria-label="礼品卡"
-          checked={enabled}
-          onChange={(on) => {
-            setEnabled(on);
-            show(on ? 'card' : undefined);
-          }}
-        />
-        {enabled ? (
-          <>
-            <Button variant="ghost" data-ui-surface="" aria-label="卡片样式" onClick={() => open('design')}>
-              <Icon name="gift" tone="primary" />
-              {suiteName(card.look)}
-              <Icon name="right" size="sm" />
-            </Button>
-            <Button variant="ghost" data-ui-surface="" onClick={() => open('details')}>
-              <Icon name="picture" />
-              照片与日期
-            </Button>
-          </>
-        ) : (
-          <span>不附卡片，直接看烟花</span>
-        )}
+        <Button variant="ghost" data-ui-surface="" aria-label="卡片样式" onClick={() => open('design')}>
+          <Icon name="gift" tone="primary" />
+          {suiteName(card.look)}
+          <Icon name="right" size="sm" />
+        </Button>
+        <Button variant="ghost" data-ui-surface="" onClick={() => open('details')}>
+          <Icon name="picture" />
+          照片与日期
+        </Button>
+        {clear && <Button variant="ghost" aria-label="全部清空" title="全部清空" icon={<Icon name="trash" />} onClick={clear} />}
       </div>
-      {enabled && (
-        <>
-          <div className={styles.pair}>
-            <TextField name="to" card={card} edit={edit} />
-            <TextField name="from" card={card} edit={edit} />
-          </div>
-          <TextField name="title" card={card} edit={edit} />
-          <TextField name="body" card={card} edit={edit} />
-        </>
-      )}
+      <div className={styles.pair}>
+        <TextField name="to" card={card} edit={edit} />
+        <TextField name="from" card={card} edit={edit} />
+      </div>
+      <TextField name="title" card={card} edit={edit} />
+      <TextField name="body" card={card} edit={edit} />
     </div>
   );
 }
 
 export default function CardEditor({ draft, words, show, done }: { draft: Draft; words: boolean; show: (phase: Phase) => void; done: () => void }) {
-  const { card, enabled, choose, undo, edit } = draft;
+  const { card, choose, undo, edit } = draft;
   const { look } = card;
   const [tab, setTab] = useState(words ? 'words' : 'suites');
   const [mood, setMood] = useState('');
   const [part, setPart] = useState<keyof Look>('gift');
   const [locks, setLocks] = useState<ReadonlySet<keyof Look>>(new Set());
   const [pool, setPool] = useState<keyof typeof pools>('fresh');
-  const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -271,27 +252,16 @@ export default function CardEditor({ draft, words, show, done }: { draft: Draft;
     const observer = new ResizeObserver(() => host.style.setProperty('--grid', host.clientWidth + 'px'));
     observer.observe(host);
     return () => observer.disconnect();
-  }, [enabled]);
+  }, []);
   useLayoutEffect(() => {
     scroller.current?.scrollTo(0, 0);
   }, [tab, part, mood]);
-  useEffect(() => {
-    // 键盘弹出后可视区变矮，把正在填写的一项移回可见范围。
-    const view = window.visualViewport;
-    const follow = () => {
-      const field = document.activeElement;
-      if (field?.matches('input, textarea') && root.current?.contains(field)) field.scrollIntoView({ block: 'center' });
-    };
-    view?.addEventListener('resize', follow);
-    return () => view?.removeEventListener('resize', follow);
-  }, []);
 
   const finish = (
     <Button variant="primary" data-pill="" size="lg" onClick={done}>
       完成
     </Button>
   );
-  if (!enabled) return <div className={styles.bar}>{finish}</div>;
   const { name, options } = catalog[part];
   const locked = locks.has(part);
   // 换卡面上的部件时停在读卡阶段，换礼物和布景则回到礼物。
@@ -304,7 +274,7 @@ export default function CardEditor({ draft, words, show, done }: { draft: Draft;
     face(part);
   };
   return (
-    <div ref={root} className={styles.panel}>
+    <div className={styles.panel}>
       <Tabs
         data-mode="dark"
         size="lg"

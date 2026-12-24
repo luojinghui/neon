@@ -6,31 +6,37 @@ import { loadBackdrop } from '.';
 import { defaultTones, followTheme, newFraming, type Backdrop, type Framing, type SceneKey, type ToneKey } from './choice';
 import { preparePhoto, type BackdropPhoto } from './photo';
 
-type Applied = { value?: Backdrop; photo?: BackdropPhoto };
+type Applied = { value?: Backdrop; photo?: BackdropPhoto; alive: boolean };
 const place = (value?: Backdrop) => (value && value.scene !== 'photo' ? value.scene + value.tone : (value?.scene ?? 'lakedusk'));
+
+/** 存进本机草稿的选择。 */
+export type BackdropMemory = { picked: boolean; tones: typeof defaultTones; framing: Framing };
 
 /** 作品的背景：把当前选择画到夜空里，并记住每个场景用过的天色和照片的取景。 */
 export function useBackdrop(
   engine: RefObject<ReturnType<typeof player> | null>,
   canvas: RefObject<HTMLCanvasElement | null>,
   value: Backdrop | undefined,
-  setShow: (change: (show: Show) => Show) => void
+  setShow: (change: (show: Show) => Show) => void,
+  // 新编排的作品用会动的背景。
+  alive = false,
+  saved?: BackdropMemory & { photo?: BackdropPhoto }
 ) {
-  const [photo, setPhoto] = useState<BackdropPhoto>();
+  const [photo, setPhoto] = useState(saved?.photo);
   const [error, setError] = useState('');
-  const picked = useRef(false);
-  const tones = useRef(defaultTones);
-  const framing = useRef(newFraming);
-  const applied = useRef<Applied>({});
+  const picked = useRef(saved?.picked ?? false);
+  const tones = useRef({ ...defaultTones, ...saved?.tones });
+  const framing = useRef(saved?.framing ?? newFraming);
+  const applied = useRef<Applied>({ alive: false });
 
   const apply = useCallback(
-    async (value?: Backdrop, photo?: BackdropPhoto) => {
+    async (value?: Backdrop, photo?: BackdropPhoto, alive = false) => {
       if (value?.scene !== 'photo') photo = undefined;
       const before = applied.current;
-      if (before.value === value && before.photo === photo) return;
-      const request = (applied.current = { value, photo });
+      if (before.value === value && before.photo === photo && before.alive === alive) return;
+      const request = (applied.current = { value, photo, alive });
       try {
-        const painter = await loadBackdrop(value, photo);
+        const painter = await loadBackdrop(value, photo, alive);
         if (applied.current !== request) return;
         // 拖动取景和调亮度时直接跟手，换场景、天色或照片时淡入。
         engine.current?.backdrop(painter, place(before.value) !== place(value) || before.photo !== photo);
@@ -44,7 +50,7 @@ export function useBackdrop(
     },
     [engine]
   );
-  useEffect(() => void apply(value, photo), [apply, value, photo]);
+  useEffect(() => void apply(value, photo, alive), [apply, value, photo, alive]);
 
   const set = (backdrop: Backdrop) => setShow((show) => ({ ...show, backdrop }));
   function choose(scene: SceneKey, tone?: ToneKey) {
@@ -80,6 +86,7 @@ export function useBackdrop(
     photo,
     error,
     // 每次修改都会更新作品并重新渲染，直接读当前值即可。
+    picked: picked.current,
     tones: tones.current,
     framing: framing.current,
     choose,
