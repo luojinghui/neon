@@ -12,9 +12,10 @@ import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
+import { StepHeader, type SheetSize } from './StepHeader';
 import { Sound } from './sound';
 import { player } from './player';
-import { Editor, OutlinePreview, pages, type Page } from './Editor';
+import { Editor, OutlinePreview, pages, isStep, type Page } from './Editor';
 import { historyItems, link, publish, read, readPhoto, revoke } from './links';
 import { openPhoto } from './backdrop/photo';
 import { useBackdrop } from './backdrop/useBackdrop';
@@ -23,7 +24,7 @@ import { useRecording } from './useRecording';
 import { useViewing } from './useViewing';
 import { useDedication } from './useDedication';
 import type { Phase } from './card/GiftCard';
-import { suiteName, type Card } from './card/model';
+import type { Card } from './card/model';
 import { openPicture } from './card/photo';
 import { useCard } from './card/useCard';
 import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
@@ -31,6 +32,7 @@ import styles from './fireworks.module.css';
 
 const loadGift = () => import('./card/GiftCard');
 const GiftCard = dynamic(loadGift, { ssr: false });
+const CardFields = dynamic(() => import('./card/CardEditor').then((mod) => mod.CardFields), { ssr: false });
 const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
 type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | null;
@@ -161,7 +163,9 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
   const [song, setSong] = useState<AudioBuffer>();
   const [show, setShow] = useState<Show>(() => (source ? replyShow(source.show) : initial));
   const duration = showDuration(show);
-  const [page, changePage] = useState<Page>(source ? 'card' : 'main');
+  const [page, changePage] = useState<Page>('card');
+  const [sheet, setSheet] = useState<SheetSize>('normal');
+  const primary = isStep(page);
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [sync, setSync] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -193,6 +197,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
   const { setPicture } = draft;
   const [received, setReceived] = useState<Card>();
   const resume = useRef(0);
+  const trialShared = useRef(true);
   const card = received ?? draft.card;
   const backdrop = useBackdrop(engine, canvas, show.backdrop, setShow);
   const { apply: paintBackdrop, setPhoto: setBackdropPhoto } = backdrop;
@@ -230,6 +235,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     settle();
     if (next === 'history') setRecords(historyItems());
     if (next === 'edit') placeGift(page);
+    else if (editing) setGift(undefined);
     setPanel(next);
   }
   useEffect(() => {
@@ -396,7 +402,7 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     setGift('leaving');
     if (kind === 'room') audio.unlock();
     else {
-      preview(true);
+      preview(editable ? trialShared.current : true);
       if (resume.current) engine.current?.seek(resume.current);
     }
     setCover(false);
@@ -409,20 +415,27 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
     setPaused(false);
     setGift('closing');
   }
-  // 编辑面板停在卡片页时，上方摆着一份可以拆开的礼物。
-  function placeGift(page: Page) {
-    setGift(page === 'card' && draft.enabled ? 'sealed' : undefined);
+  function placeGift(next: Page) {
+    const face = next === 'card' || next === 'details';
+    setGift(!draft.enabled ? undefined : face ? 'card' : next === 'design' ? 'sealed' : undefined);
   }
-  // 回赠写完卡片就去分享，背后换回夜空。
-  function finishCard() {
-    if (!source) return turn('main');
-    open('show');
-    setGift(undefined);
+  function trial(shared: boolean) {
+    trialShared.current = shared;
+    resume.current = 0;
+    open(null);
+    setGift('sealed');
   }
   function turn(next: Page) {
     settle();
+    if (sheet === 'compact') setSheet('normal');
     changePage(next);
     placeGift(next);
+  }
+  function cancelEdit() {
+    if (primary) {
+      setSheet('normal');
+      open(null);
+    } else turn(page === 'design' || page === 'details' ? 'card' : 'main');
   }
   function fire(x: number, y: number) {
     if (!engine.current || cover || wrapped || paused || offline || panel || Date.now() - last.current < 175) return;
@@ -902,69 +915,44 @@ function Stage({ id, source, reply }: { id: string; source?: Received; reply: (r
           header: { touchAction: 'none' },
           body: { overflowX: 'hidden', overscrollBehavior: 'none' }
         }}
-        swipeToClose
-        rootClassName={styles.composerRoot + (page === 'card' || page === 'scene' ? ' ' + styles.seeThrough : '')}
+        swipeToClose={!primary}
+        rootClassName={styles.composerRoot + (gift || framing ? ' ' + styles.seeThrough : '')}
         className={styles.editor}
+        data-sheet={primary ? sheet : undefined}
         open={editing}
         aria-label={pages[page]}
         title={
-          <span className={styles.editorTitle}>
-            {pages[page]}
-            {page === 'main' && (
-              <span className={styles.actions}>
-                <Button
-                  variant="ghost"
-                  aria-label="主题与配色"
-                  title="主题与配色"
-                  icon={<Icon name="palette" size="lg" />}
-                  onClick={() => changePage('look')}
-                />
-                <Button
-                  variant="ghost"
-                  aria-label="声音"
-                  title="声音"
-                  icon={<Icon name="headphones" size="lg" />}
-                  onClick={() => changePage('sound')}
-                />
-              </span>
-            )}
-            {page === 'card' && (
-              <span className={styles.actions}>
-                {draft.enabled && (
-                  <Button
-                    variant="ghost"
-                    icon={<Icon name="gift" />}
-                    onClick={() => {
-                      open(null);
-                      setGift('sealed');
-                      resume.current = 0;
-                    }}
-                  >
-                    试拆
-                  </Button>
-                )}
-                <Switch
-                  aria-label="礼品卡"
-                  checked={draft.enabled}
-                  onChange={(on) => {
-                    draft.setEnabled(on);
-                    setGift(on ? 'sealed' : undefined);
-                  }}
-                />
-              </span>
-            )}
-          </span>
+          primary ? (
+            <StepHeader page={page} turn={turn} size={sheet} resize={setSheet} close={cancelEdit} />
+          ) : (
+            <span className={styles.editorTitle}>
+              {pages[page]}
+              {(page === 'design' || page === 'details') && (
+                <Button variant="ghost" icon={<Icon name="gift" />} onClick={() => trial(true)}>
+                  试拆
+                </Button>
+              )}
+            </span>
+          )
         }
         width={416}
         footer={null}
-        onCancel={() => (page === 'main' ? open(null) : turn('main'))}
+        onCancel={cancelEdit}
       >
         <Editor
           show={show}
           page={page}
           changePage={turn}
-          cardName={draft.enabled ? suiteName(card.look) : '已关闭'}
-          cardEditor={<CardEditor draft={draft} reply={!!source} show={setGift} done={finishCard} />}
+          reply={!!source}
+          withCard={draft.enabled}
+          trial={trial}
+          cardEditor={
+            page === 'card' ? (
+              <CardFields draft={draft} show={setGift} open={turn} />
+            ) : (
+              <CardEditor draft={draft} words={page === 'details'} show={setGift} done={() => turn('card')} />
+            )
+          }
           backdrop={backdrop}
           active={editing}
           thumbnails={setThumbs}

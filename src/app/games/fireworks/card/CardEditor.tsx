@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { characters } from '@/lib/fireworksText';
@@ -12,7 +13,7 @@ import { days, limits, validDay } from '@/lib/fireworksCard';
 import { backdropHtml, catalog, frameHtml, giftHtml, lookClass, lookColors, paperHtml, pools, setHtml, shuffle } from './catalog';
 import type { Dates } from './dates';
 import type { Phase } from './GiftCard';
-import { moods, occasions, partKeys, sameLook, suiteLook, suites, wording, type Card, type Look, type Occasion } from './model';
+import { moods, occasions, partKeys, sameLook, suiteLook, suiteName, suites, wording, type Card, type Look, type Occasion } from './model';
 import { palettes, paint } from './palettes';
 import { clip, type Draft } from './useCard';
 import './scene.css';
@@ -96,6 +97,7 @@ function TextField({ name, card, edit }: { name: keyof typeof names; card: Card;
         </small>
       </span>
       <Field
+        {...(name === 'body' ? { rows: 2 } : {})}
         value={card[name]}
         aria-label={names[name]}
         // 拼音输入途中先不截断，否则候选字会被打断。
@@ -208,21 +210,54 @@ function PhotoField({ draft, show }: { draft: Draft; show: (phase: Phase) => voi
   );
 }
 
-/** 回赠时先写字，写完直接去分享。 */
-export default function CardEditor({
-  draft,
-  reply,
-  show,
-  done
-}: {
-  draft: Draft;
-  reply?: boolean;
-  show: (phase: Phase) => void;
-  done: () => void;
-}) {
+/** 首屏只展示文字和常用入口，照片取景与完整素材库共用同一个草稿。 */
+export function CardFields({ draft, open, show }: { draft: Draft; open: (page: 'design' | 'details') => void; show: (phase?: Phase) => void }) {
+  const { enabled, setEnabled, card, edit } = draft;
+  return (
+    <div className={styles.words}>
+      <div className={styles.quick}>
+        <Switch
+          aria-label="礼品卡"
+          checked={enabled}
+          onChange={(on) => {
+            setEnabled(on);
+            show(on ? 'card' : undefined);
+          }}
+        />
+        {enabled ? (
+          <>
+            <Button variant="ghost" data-ui-surface="" aria-label="卡片样式" onClick={() => open('design')}>
+              <Icon name="gift" tone="primary" />
+              {suiteName(card.look)}
+              <Icon name="right" size="sm" />
+            </Button>
+            <Button variant="ghost" data-ui-surface="" onClick={() => open('details')}>
+              <Icon name="picture" />
+              照片与日期
+            </Button>
+          </>
+        ) : (
+          <span>不附卡片，直接看烟花</span>
+        )}
+      </div>
+      {enabled && (
+        <>
+          <div className={styles.pair}>
+            <TextField name="to" card={card} edit={edit} />
+            <TextField name="from" card={card} edit={edit} />
+          </div>
+          <TextField name="title" card={card} edit={edit} />
+          <TextField name="body" card={card} edit={edit} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function CardEditor({ draft, words, show, done }: { draft: Draft; words: boolean; show: (phase: Phase) => void; done: () => void }) {
   const { card, enabled, choose, undo, edit } = draft;
   const { look } = card;
-  const [tab, setTab] = useState(reply ? 'words' : 'suites');
+  const [tab, setTab] = useState(words ? 'words' : 'suites');
   const [mood, setMood] = useState('');
   const [part, setPart] = useState<keyof Look>('gift');
   const [locks, setLocks] = useState<ReadonlySet<keyof Look>>(new Set());
@@ -253,7 +288,7 @@ export default function CardEditor({
 
   const finish = (
     <Button variant="primary" data-pill="" size="lg" onClick={done}>
-      {reply ? '下一步' : '完成'}
+      完成
     </Button>
   );
   if (!enabled) return <div className={styles.bar}>{finish}</div>;
@@ -280,6 +315,8 @@ export default function CardEditor({
         onChange={(key) => {
           setTab(key);
           if (key === 'words') show('card');
+          if (key === 'suites') show('sealed');
+          if (key === 'parts') face(part);
         }}
       />
       {tab === 'suites' && <Chips label="风格" options={[['', '全部'], ...Object.entries(moods)]} value={mood} pick={setMood} />}

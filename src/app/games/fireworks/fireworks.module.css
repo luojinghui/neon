@@ -269,3 +269,22 @@
   outline: 1px solid hsl(var(--primary));
   outline-offset: 1px;
 }
+
+/* The three main steps share a stable viewport. Secondary editors size to content. */
+.editorTitle { justify-content: space-between; }
+.composerRoot .editor[data-sheet] {
+  height: min(39rem, calc(var(--dialog-viewport-height, 100dvh) - 3rem));
+}
+.editor[data-sheet] :global(.ui-modal-body) { flex: 1; }
+@media (max-width: 740px) {
+  .composerRoot .editor[data-sheet] {
+    --available: var(--dialog-viewport-height, 100dvh);
+    height: min(max(25rem, calc(var(--available) * .56)), calc(var(--available) - 7rem));
+    min-height: min(14rem, calc(var(--available) - .75rem));
+    padding-block: 1.5rem max(.75rem, env(safe-area-inset-bottom));
+  }
+  .composerRoot .editor[data-sheet='large'] { height: calc(var(--available) * .78); }
+  .composerRoot .editor[data-sheet='compact'] { height: auto; min-height: 0; }
+  .editor[data-sheet='compact'] :global(.ui-modal-body) { display: none; }
+  .editor[data-sheet='compact'] :global(.ui-modal-header) { margin-bottom: 0; }
+}

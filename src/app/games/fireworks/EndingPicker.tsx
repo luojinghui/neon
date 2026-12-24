@@ -22,32 +22,19 @@ function Artwork({ style, color, emoji }: { style: Ending; color: string; emoji:
 }
 
 export type Outro = { ending: Ending; emoji: string; sign: string };
+export function validOutro({ ending, sign, emoji }: Outro) {
+  return ending === 'none' || (validSign(sign) && (ending !== 'emoji' || validEmoji(emoji)));
+}
 const picks = ['💖', '🥰', '🌹', '🎂', '🦋', '🌙'];
-export function EndingPicker({
-  value,
-  change,
-  color,
-  apply
-}: {
-  value: Outro;
-  change: (v: Outro) => void;
-  color: string;
-  apply: (play: boolean) => void;
-}) {
+export function EndingPicker({ value, change, color }: { value: Outro; change: (v: Outro) => void; color: string }) {
   const { ending, sign, emoji } = value;
   const on = ending !== 'none';
-  const valid = validSign(sign) && (ending !== 'emoji' || validEmoji(emoji));
+  const valid = validOutro(value);
   return (
     <>
       <div className={styles.finales} role="group" aria-label="收尾效果">
         {(Object.keys(endings) as Ending[]).map((key) => (
-          <Button
-            key={key}
-            variant="ghost"
-            aria-pressed={key === ending}
-            data-ui-surface=""
-            onClick={() => change({ ...value, ending: key })}
-          >
+          <Button key={key} variant="ghost" aria-pressed={key === ending} data-ui-surface="" onClick={() => change({ ...value, ending: key })}>
             <span className={styles.tile}>
               <span>
                 <Artwork style={key} color={color} emoji={key === 'emoji' && validEmoji(emoji) ? emoji : '💖'} />
@@ -61,13 +48,7 @@ export function EndingPicker({
         <div className={styles.emojiPicker}>
           <div className={styles.emojis}>
             {picks.map((item) => (
-              <Button
-                key={item}
-                variant="ghost"
-                iconOnly
-                aria-pressed={emoji === item}
-                onClick={() => change({ ...value, emoji: item })}
-              >
+              <Button key={item} variant="ghost" iconOnly aria-pressed={emoji === item} onClick={() => change({ ...value, emoji: item })}>
                 <span>{item}</span>
               </Button>
             ))}
@@ -101,16 +82,6 @@ export function EndingPicker({
           {!validSign(sign) ? '落款最多 12 个字或表情' : '请选择或输入一个 Emoji'}
         </p>
       )}
-      <div className={styles.actions}>
-        {on && (
-          <Button data-pill="" size="lg" disabled={!valid} icon={<Icon name="caret-right-filled" />} onClick={() => apply(true)}>
-            试看收尾
-          </Button>
-        )}
-        <Button data-pill="" variant="primary" size="lg" disabled={!valid} onClick={() => apply(false)}>
-          完成
-        </Button>
-      </div>
     </>
   );
 }

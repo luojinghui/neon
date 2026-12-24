@@ -35,11 +35,13 @@ async function clickAction(p, name) {
 const tab = (p, name) => p.getByRole('tab', { name, exact: true });
 const order = (p) => p.getByRole('list', { name: '出场顺序' });
 async function setDuration(p, seconds) {
-  const choice = tab(p, seconds + ' 秒');
+  const choice = p.getByRole('combobox', { name: '演出时长' });
   await choice.click();
-  assert.equal(await choice.getAttribute('aria-selected'), 'true');
+  await p.getByRole('option', { name: seconds + ' 秒', exact: true }).click();
+  assert.equal(await choice.innerText(), seconds + ' 秒');
 }
 async function returnToOrder(p) {
+  if (await tab(p, '烟火').isVisible()) await tab(p, '烟火').click();
   const main = p.getByRole('group', { name: '烟花编排', exact: true });
   await main.or(btn(p, '完成')).first().waitFor();
   if (!(await main.isVisible())) await click(p, '完成');
@@ -130,17 +132,95 @@ async function contained(p) {
   assert.equal(problem, '', await world(p).getAttribute('class'));
 }
 
+async function checkSteps(browser) {
+  for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+    const phone = width < 741;
+    const p = await browser.newPage({
+      viewport: { width, height }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce',
+      colorScheme: width === 390 ? 'dark' : 'light'
+    });
+    await load(p, origin);
+    await click(p, '创作');
+    await phase(p, 'card');
+    await aligned(p);
+    const panel = p.locator('[data-sheet]');
+    const title = p.getByLabel('标题', { exact: true });
+    await title.fill('给你的烟火');
+    await p.locator('.world .copy h2').getByText('给你的烟火').waitFor();
+    if (phone) {
+      const h = (await panel.boundingBox()).height;
+      await click(p, '收起编辑面板');
+      assert.ok((await panel.boundingBox()).height < h / 2);
+      await aligned(p);
+      await click(p, '恢复编辑面板');
+      await aligned(p);
+    } else {
+      assert.ok((await panel.boundingBox()).x > width / 2);
+    }
+    await shot(p, 'steps-' + width + '-card');
+    const next = p.getByRole('button', { name: /^下一步/ });
+    await next.click();
+    await order(p).waitFor();
+    const box = await sky(p).boundingBox();
+    if (width === 390) assert.ok(box.height > height * 0.4);
+    if (!phone) assert.ok(box.width + box.x <= (await panel.boundingBox()).x);
+    await click(p, '添加文字');
+    await p.getByLabel('想说的话').fill('我们一起看');
+    await click(p, '完成');
+    assert.equal(await order(p).getByRole('listitem').count(), 4);
+    if (width !== 320) assert.ok(await order(p).evaluate((list) => list.scrollHeight <= list.clientHeight + 1));
+    await shot(p, 'steps-' + width + '-sequence');
+    await next.click();
+    await click(p, '心动');
+    if (width === 390) {
+      await p.getByLabel('落款', { exact: true }).fill('愿'.repeat(13));
+      assert.ok(await btn(p, '完整预览').isDisabled());
+      await click(p, '无');
+      assert.ok(await btn(p, '完整预览').isEnabled(), 'A hidden signature cannot block preview');
+      await click(p, '心动');
+    }
+    await p.getByLabel('落款', { exact: true }).fill('相约明年');
+    await tab(p, '卡片').click();
+    assert.equal(await title.inputValue(), '给你的烟火');
+    await tab(p, '收尾').click();
+    assert.equal(await p.getByLabel('落款', { exact: true }).inputValue(), '相约明年');
+    await shot(p, 'steps-' + width + '-finale');
+    await click(p, '完整预览');
+    await phase(p, 'sealed');
+    await click(p, '返回编辑');
+    await btn(p, '完整预览').waitFor();
+    await tab(p, '卡片').click();
+    await toggle(p, '礼品卡');
+    await tab(p, '收尾').click();
+    await click(p, '完整预览');
+    await timeline(p).waitFor();
+    assert.equal(await world(p).count(), 0);
+    await click(p, '返回编辑');
+    await tab(p, '烟火').click();
+    await click(p, '分享');
+    assert.equal(await p.getByRole('switch', { name: '先看卡片' }).isChecked(), false);
+    await p.context().close();
+    console.log('three-step editing OK', width, height);
+  }
+}
+
 async function checkCards(browser) {
   const phones = [[390, 844], [375, 667], [844, 390]];
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const p = await context.newPage();
   await load(p, origin);
   await click(p, '创作');
-  const row = btn(p, '卡片');
+  const row = btn(p, '卡片样式');
+  await phase(p, 'card');
+  await aligned(p);
+  assert.equal(await tab(p, '卡片').getAttribute('aria-selected'), 'true');
+  await p.getByLabel('收件人', { exact: true }).waitFor();
   assert.match(await row.innerText(), /单曲循环/);
+  await tab(p, '烟火').click();
   await click(p, '主题与配色');
   await tab(p, '生日').click();
   await click(p, '完成');
+  await tab(p, '卡片').click();
   assert.match(await row.innerText(), /好运扭蛋/);
   await row.click();
   await phase(p, 'sealed');
@@ -204,9 +284,11 @@ async function checkCards(browser) {
   await p.setViewportSize({ width: 390, height: 844 });
   await click(p, '完成');
   assert.match(await row.innerText(), /自由搭配/);
+  await tab(p, '烟火').click();
   await click(p, '主题与配色');
   await tab(p, '跨年').click();
   await click(p, '完成');
+  await tab(p, '卡片').click();
   assert.match(await row.innerText(), /自由搭配/, 'A picked look is not replaced by a theme');
   await click(p, '分享');
   assert.equal(await p.getByRole('switch', { name: '先看卡片' }).isChecked(), true);
@@ -346,9 +428,7 @@ async function checkReply(browser) {
   const p = await sender.newPage();
   await load(p, origin);
   await click(p, '创作');
-  await btn(p, '卡片').click();
-  await phase(p, 'sealed');
-  await tab(p, '照片与文字').click();
+  await click(p, '照片与日期');
   await phase(p, 'card');
   await shot(p, 'photo-empty');
   const file = p.getByLabel('选择卡片照片', { exact: true });
@@ -537,6 +617,7 @@ async function checkBackdrops(browser) {
   const p = await context.newPage();
   await load(p, origin);
   await click(p, '创作');
+  await tab(p, '烟火').click();
   const row = btn(p, '背景');
   const theme = async (name) => {
     await click(p, '主题与配色');
@@ -660,7 +741,7 @@ async function checkBackdrops(browser) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
-  const only = { card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
+  const only = { steps: checkSteps, card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
   if (only) {
     await only(browser).catch((error) => {
       console.error(error);
@@ -719,6 +800,8 @@ async function checkBackdrops(browser) {
     await sky(p).tap({ position: { x: 110, y: 150 } });
     await p.waitForFunction(() => window.soundStarts > 0);
     await click(p, '创作');
+    await tab(p, '卡片').waitFor();
+    await p.getByRole('button', { name: /^下一步/ }).click();
     await click(p, '预览');
     await btn(bar, '返回编辑').waitFor();
     await clickAction(p, '退出预览');
@@ -736,7 +819,7 @@ async function checkBackdrops(browser) {
       await sheet.evaluate((e) => e.querySelector('.ui-modal-container').getBoundingClientRect().bottom),
       844
     );
-    assert.equal(await tab(p, '60 秒').getAttribute('aria-selected'), 'true');
+    assert.equal(await p.getByRole('combobox', { name: '演出时长' }).innerText(), '60 秒');
     assert.equal(await order(p).getByRole('listitem').count(), 3);
     await shot(p, 'editor');
     await click(p, '主题与配色');
@@ -862,7 +945,7 @@ async function checkBackdrops(browser) {
     await rows.nth(1).getByRole('button', { name: '编辑照片 1', exact: true }).waitFor();
     assert.ok((await rows.nth(6).innerText()).includes(extra[2]));
     await shot(p, 'full-order');
-    await click(p, '收尾');
+    await tab(p, '收尾').click();
     for (const effect of ['无', '心动', '金雨', '流星', '翩蝶', '花开', '双环', 'Emoji']) {
       await click(p, effect);
       assert.equal(await btn(p, effect).getAttribute('aria-pressed'), 'true');
@@ -1075,6 +1158,7 @@ async function checkBackdrops(browser) {
     console.log('recipient recording and local download OK');
     await load(p, origin);
     await click(p, '创作');
+    await tab(p, '烟火').click();
     await setDuration(p, 30);
     await click(p, '分享');
     await p.getByRole('switch', { name: /双人/ }).locator('..').click();
@@ -1137,6 +1221,7 @@ async function checkBackdrops(browser) {
     await q.waitForURL((url) => url.pathname === '/games');
     await q.locator('#game-fireworks').getByRole('heading', { name: '烟花', exact: true }).waitFor();
     console.log('reduced motion and landscape OK');
+    await checkSteps(browser);
     await checkCards(browser);
     await checkReply(browser);
     await checkBackdrops(browser);

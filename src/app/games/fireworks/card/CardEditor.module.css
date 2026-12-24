@@ -97,3 +97,24 @@
 @media (min-width: 741px) {
   .panel { height: min(36rem, calc(100vh - 9rem)); height: min(36rem, calc(100dvh - 9rem)); }
 }
+
+.quick {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 2.75rem;
+  color: hsl(var(--foreground-secondary));
+}
+.quick > [data-ui-surface] { min-height: 2.75rem; }
+.quick > [data-ui-surface]:last-child { margin-left: auto; }
+@media (max-width: 370px) {
+  .quick { gap: .375rem; }
+}
+@media (max-width: 740px) {
+  .words:has(.quick) { gap: .5rem; }
+}
+@media (max-width: 740px) and (max-height: 805px) {
+  .words:has(.quick) { gap: .375rem; }
+  .quick ~ .field { grid-template-columns: 3rem minmax(0, 1fr); align-items: center; }
+  .quick ~ .field > span:first-child { flex-direction: column; }
+}

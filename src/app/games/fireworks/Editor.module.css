@@ -185,41 +185,57 @@
   gap: .625rem;
   min-width: 0;
   padding: .125rem;
-  max-height: min(610px, calc(74dvh - 5.75rem));
+  height: 100%;
+  container-type: inline-size;
 }
 .composer > * { flex-shrink: 0; }
 .composer .actions { padding-block: .125rem; background: none; }
 .composer:focus, .stack:focus { outline: none; }
-.tools, .additions, .lastRow, .emojis, .emojiPicker, .gallery {
+.tools, .additions, .emojis, .emojiPicker, .gallery {
   display: flex;
   align-items: center;
   min-width: 0;
 }
 .tools, .emojis { justify-content: space-between; }
-.tools h2 {
-  font-size: var(--font-size-body);
-  color: hsl(var(--foreground-secondary));
-  font-weight: var(--font-weight-medium);
+.tools { gap: .25rem; }
+.tools > [data-ui-surface] { flex: 1; min-width: 0; min-height: 2.75rem; }
+.tools > [data-ui-surface] .ellipsis { font-size: var(--font-size-caption); }
+.tools .duration { flex: none; width: 6.25rem; }
+.tools > button:not([data-ui-surface]) { min-height: 2.75rem; width: 2.75rem; }
+.scroll, .empty, .composer .order { flex: 1; min-height: 4rem; }
+.scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: .125rem; }
+.empty { display: grid; place-items: center; }
+.step { display: flex; align-items: center; gap: .375rem; font-size: var(--font-size-body-lg); }
+.step > span {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: hsl(var(--foreground) / .1);
+  font-size: var(--font-size-caption);
+}
+[aria-selected='true'] .step > span {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.grip { display: none; }
+@media (max-width: 740px) {
+  .grip {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    height: 1.5rem;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+  .grip > span { width: 2.5rem; height: .25rem; border-radius: 9999px; background: hsl(var(--foreground-muted) / .5); }
 }
 .additions { gap: .625rem; }
 .additions > button { flex: 1; }
-.lastRow {
-  gap: .75rem;
-  border-bottom: 1px solid hsl(var(--border));
-}
-.lastRow > button { flex: 1; height: 2.75rem; }
-.outroLabel, .ellipsis {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.outroLabel {
-  margin-left: auto;
-  max-width: 68%;
-  color: hsl(var(--foreground-secondary));
-  font-weight: var(--font-weight-regular);
-}
+.ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .backdropThumb {
   flex: none;
   width: 1.625rem;
@@ -331,7 +347,7 @@
   color: hsl(var(--foreground));
 }
 @media (max-height: 750px) {
-  .composer { gap: .375rem; max-height: calc(78dvh - 5.25rem); }
+  .composer { gap: .375rem; }
   .cue { height: 3rem; }
 }
 @media (max-width: 370px) {
@@ -340,12 +356,21 @@
   .emojis > button span { font-size: var(--font-size-heading); }
   .finales { gap: .3rem; }
 }
-@media (min-width: 741px) {
-  .composer { max-height: min(620px,calc(100dvh - 9rem)); }
+@media (max-width: 374px), (min-width: 741px) and (max-width: 820px) {
+  .step { font-size: var(--font-size-body); }
+}
+@container (max-width: 330px) {
+  .nextStep { display: none; }
+  .tools > [data-ui-surface] .ellipsis { display: none; }
+  .composer .actions { gap: .375rem; }
 }
 @media (max-height: 510px) {
-  .composer { max-height: none; }
+  .composer { height: auto; }
   .order { max-height: 11rem; }
-  .composer .actions { background: hsl(var(--surface)); }
+  .composer .actions { background: hsl(var(--background)); }
 }
 @media (prefers-reduced-motion: reduce) { .cue { transition: none; } }
+@media (max-width: 740px) {
+  .scroll > .stack { gap: .5rem; }
+  .composer .cue { height: clamp(2.75rem, 6dvh, 3.375rem); }
+}

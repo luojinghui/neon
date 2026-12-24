@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { characters, validGreeting, validSign, validEmoji } from '@/lib/fireworksText';
@@ -9,9 +10,9 @@ import { surface } from './landscape';
 import { analyse, thumbnail } from './media';
 import { analysePhoto, createPortraitDetector } from './portrait';
 import { paintOutline } from './renderer';
-import { endings, palette, presets, sequenceFor, showDuration, showLengths, type Show, type Outline, type Segment } from './show';
+import { palette, presets, sequenceFor, showDuration, showLengths, type Show, type Outline, type Segment } from './show';
 import { CueList, label } from './CueList';
-import { EndingPicker, type Outro } from './EndingPicker';
+import { EndingPicker, validOutro, type Outro } from './EndingPicker';
 import { Slider } from './Slider';
 import { BackdropArt, BackdropPicker } from './backdrop/BackdropPicker';
 import { describe } from './backdrop/choice';
@@ -42,7 +43,9 @@ type Props = {
   fit: (height: number) => void;
   thumbnails: (urls: string[]) => void;
   share: () => void;
-  cardName: string;
+  reply: boolean;
+  withCard: boolean;
+  trial: (shared: boolean) => void;
   cardEditor: ReactNode;
   backdrop: BackdropDraft;
   settings: {
@@ -499,13 +502,17 @@ export const pages = {
   text: '文字',
   ending: '收尾',
   scene: '背景',
-  card: '礼品卡',
+  card: '卡片',
+  design: '卡片样式',
+  details: '照片与文字',
   look: '主题与配色',
   sort: '移到第几位',
   clear: '清空图文？'
 };
 export type Page = keyof typeof pages;
-const lengths = showLengths.map((v) => ({ key: String(v), label: v + ' 秒' }));
+export type Step = 'card' | 'main' | 'ending';
+export const isStep = (page: Page): page is Step => page === 'card' || page === 'main' || page === 'ending';
+const lengths = showLengths.map((value) => ({ value, label: value + ' 秒' }));
 const symbols = ['❤️', '✨', '🎂', '🥂', '🌙', '🌹', '🦋', '🫶'];
 
 export function Editor({
@@ -523,7 +530,9 @@ export function Editor({
   still,
   fit,
   thumbnails,
-  cardName,
+  reply,
+  withCard,
+  trial,
   cardEditor,
   backdrop
 }: Props) {
@@ -537,11 +546,12 @@ export function Editor({
   const beats = useRef<number[]>([]);
   const latest = useRef(show);
   const root = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<number | 'end'>(0);
+  const [selected, setSelected] = useState(0);
   const [position, setPosition] = useState(0);
   const [words, setWords] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  const [outro, setOutro] = useState<Outro>({ ending: 'butterfly', sign: '', emoji: '💖' });
+  const [outro, setOutro] = useState<Outro>(() => ({ ending: show.ending!, sign: show.sign!, emoji: show.emoji! }));
+  const outroOK = page !== 'ending' || validOutro(outro);
   const sequence = show.sequence!;
   const pictures = photos.filter((p) => p.points);
   const messages = sequence.filter((x) => typeof x === 'string');
@@ -598,7 +608,7 @@ export function Editor({
   }
   function edit(i: number) {
     const item = sequence[i];
-    setSelected(i);
+    if (item !== undefined) setSelected(i);
     if (typeof item === 'number') {
       setAdding(false);
       select(photos.indexOf(pictures[item]));
@@ -624,39 +634,46 @@ export function Editor({
       seq[position] = words.trim();
       return { ...show, sequence: seq };
     }
-    if (page === 'ending') {
-      return {
-        ...show,
-        ending: outro.ending,
-        sign: validSign(outro.sign) ? outro.sign.trim() : show.sign,
-        emoji: validEmoji(outro.emoji) ? outro.emoji : show.emoji
-      };
-    }
     return show;
-  }, [show, page, textOK, words, position, outro]);
+  }, [show, page, textOK, words, position]);
   const plan = useMemo(() => sequenceFor(proposal), [proposal]);
   function save(play: boolean) {
     const next = patch(proposal);
-    const slot = page === 'ending' ? 'end' : position;
-    setSelected(slot);
+    setSelected(position);
     done();
-    if (play) preview(shared, slot === 'end' ? 'end' : { index: slot }, next);
+    if (play) preview(shared, { index: position }, next);
+  }
+  function changeOutro(value: Outro) {
+    setOutro(value);
+    // Never serialize an unfinished emoji or an overlong signature.
+    patch({
+      ending: value.ending,
+      sign: validSign(value.sign) ? value.sign.trim() : show.sign,
+      emoji: validEmoji(value.emoji) ? value.emoji : show.emoji
+    });
   }
   useEffect(() => {
     if (!active) return;
     if (page === 'text') field.current?.focus({ preventScroll: true });
-    else root.current?.focus({ preventScroll: true });
+    else if (!document.activeElement?.closest('[role=tablist]')) root.current?.focus({ preventScroll: true });
     root.current?.closest('.ui-modal-body')?.scrollTo(0, 0);
   }, [page, active]);
   useLayoutEffect(() => {
     if (!active) return;
     const panel = root.current?.closest<HTMLElement>('.ui-modal-container');
     if (!panel) return;
-    const resize = () => fit(panel.offsetHeight);
+    // iOS shrinks the visual viewport when the keyboard opens, but the
+    // fixed sky can still cover the entire layout viewport.
+    const view = window.visualViewport;
+    const resize = () => fit(panel.offsetHeight + Math.max(0, window.innerHeight - (view?.height ?? window.innerHeight)));
     const observer = new ResizeObserver(resize);
     observer.observe(panel);
+    view?.addEventListener('resize', resize);
     resize();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      view?.removeEventListener('resize', resize);
+    };
   }, [active, fit]);
   useEffect(() => {
     if (!active) return;
@@ -664,7 +681,7 @@ export function Editor({
     const last = plan.finale;
     const at = idx === 'end' && last ? last.at + 0.43 * (last.end - last.at) : plan.slots[Number(idx)]?.still;
     // 编辑卡片、挑选背景时燃放远景烟花作参考，不停在某一帧。
-    still(proposal, page === 'card' || page === 'scene' ? null : (at ?? 1.45));
+    still(proposal, ['card', 'design', 'details', 'scene'].includes(page) ? null : (at ?? 1.45));
   }, [active, page, position, selected, proposal, plan, still]);
   async function loadSong(file?: File) {
     if (!file || loading) return;
@@ -697,43 +714,78 @@ export function Editor({
       setLoading(false);
     }
   }
+  const shareButton = <Button size="lg" disabled={!outroOK} aria-label="分享" title="分享" icon={<Icon name="share" size="lg" />} onClick={share} />;
+  const previewButton = (
+    <Button variant="ghost" size="lg" aria-label="预览" icon={<Icon name="play-circle" size="lg" />} onClick={() => preview(shared)}>
+      预览
+    </Button>
+  );
   return (
-    <div
-      ref={root}
-      className={page === 'main' ? styles.composer : styles.stack}
-      tabIndex={-1}
-      role="group"
-      aria-label={page === 'main' ? '烟花编排' : pages[page]}
-    >
+    <div ref={root} className={isStep(page) ? styles.composer : styles.stack} tabIndex={-1} role="group" aria-label={page === 'main' ? '烟花编排' : pages[page]}>
+      {page === 'card' && (
+        <>
+          <div className={styles.scroll} key="card">
+            {cardEditor}
+          </div>
+          <div className={styles.actions}>
+            {withCard ? (
+              <Button size="lg" variant="ghost" icon={<Icon name="gift" />} onClick={() => trial(shared)}>
+                试拆
+              </Button>
+            ) : (
+              previewButton
+            )}
+            <Button size="lg" variant="primary" data-pill="" onClick={reply ? share : done}>
+              {reply ? (
+                '下一步'
+              ) : (
+                <>
+                  下一步<span className={styles.nextStep}>· 烟火</span>
+                </>
+              )}
+            </Button>
+            {reply ? <Button aria-label="编辑烟火" icon={<Icon name="edit" />} onClick={done} /> : shareButton}
+          </div>
+        </>
+      )}
       {page === 'main' && (
         <>
           <div className={styles.tools}>
-            <h2>出场顺序</h2>
+            <Select
+              aria-label="演出时长"
+              className={styles.duration}
+              options={lengths}
+              value={show.duration ?? 60}
+              onChange={(duration) => patch({ duration, beats: beats.current.filter((t) => t < duration) })}
+            />
+            <Button variant="ghost" data-ui-surface="" aria-label="背景" title={describe(show.backdrop)} onClick={() => changePage('scene')}>
+              <span className={styles.backdropThumb}>
+                <BackdropArt value={show.backdrop} photo={backdrop.photo} color={show.color} />
+              </span>
+              <span className={styles.ellipsis}>{describe(show.backdrop)}</span>
+            </Button>
+            <Button variant="ghost" aria-label="主题与配色" title="主题与配色" icon={<Icon name="palette" size="lg" />} onClick={() => changePage('look')} />
+            <Button variant="ghost" aria-label="声音" title="声音" icon={<Icon name="headphones" size="lg" />} onClick={() => changePage('sound')} />
             <Button
-              size="sm"
               variant="ghost"
+              aria-label={sequence.length || photos.length ? '清空' : '用示例'}
+              title={sequence.length || photos.length ? '清空' : '用示例'}
+              icon={<Icon name={sequence.length || photos.length ? 'trash' : 'undo'} />}
               onClick={() => {
                 if (sequence.length || photos.length) return changePage('clear');
                 const words = presets.find((p) => p.theme === show.theme)!.words.slice(0, 3);
                 patch({ sequence: words });
                 setSelected(0);
               }}
-            >
-              {sequence.length || photos.length ? '清空' : '用示例'}
-            </Button>
+            />
           </div>
-          <Tabs
-            data-mode="dark"
-            size="lg"
-            block
-            aria-label="演出时长"
-            items={lengths}
-            activeKey={String(duration)}
-            onChange={(key) => {
-              const duration = showLengths.find((v) => String(v) === key)!;
-              patch({ duration, beats: beats.current.filter((t) => t < duration) });
-            }}
-          />
+          {!sequence.length && (
+            <div className={styles.empty}>
+              <Button variant="ghost" onClick={() => edit(0)}>
+                添加第一段文字
+              </Button>
+            </div>
+          )}
           {sequence.length > 0 && (
             <CueList
               sequence={sequence}
@@ -750,13 +802,7 @@ export function Editor({
             />
           )}
           <div className={styles.additions}>
-            <Button
-              size="lg"
-              icon={<Icon name="plus" />}
-              aria-label="添加文字"
-              disabled={messages.length >= 6}
-              onClick={() => edit(sequence.length)}
-            >
+            <Button size="lg" icon={<Icon name="plus" />} aria-label="添加文字" disabled={messages.length >= 6} onClick={() => edit(sequence.length)}>
               文字 <small>{messages.length}/6</small>
             </Button>
             <Button
@@ -772,62 +818,16 @@ export function Editor({
               照片 <small>{photos.length}/6</small>
             </Button>
           </div>
-          <div className={styles.lastRow}>
-            <Icon name="star" size="lg" tone="primary" />
-            <Button
-              variant="ghost"
-              block
-              align="start"
-              data-ui-surface=""
-              aria-label="收尾"
-              onClick={() => {
-                setOutro({ ending: show.ending!, emoji: show.emoji!, sign: show.sign! });
-                changePage('ending');
-              }}
-            >
-              收尾
-              <span className={styles.outroLabel}>
-                {show.ending === 'emoji' ? show.emoji : endings[show.ending!]}
-                {show.ending !== 'none' && show.sign ? ' · ' + show.sign : ''}
-              </span>
-              <Icon name="right" size="sm" />
-            </Button>
-          </div>
-          <div className={styles.lastRow}>
-            <Icon name="picture" size="lg" tone="primary" />
-            <Button variant="ghost" block align="start" data-ui-surface="" aria-label="背景" onClick={() => changePage('scene')}>
-              背景
-              <span className={styles.outroLabel}>{describe(show.backdrop)}</span>
-              <span className={styles.backdropThumb}>
-                <BackdropArt value={show.backdrop} photo={backdrop.photo} color={show.color} />
-              </span>
-              <Icon name="right" size="sm" />
-            </Button>
-          </div>
-          <div className={styles.lastRow}>
-            <Icon name="gift" size="lg" tone="primary" />
-            <Button variant="ghost" block align="start" data-ui-surface="" aria-label="卡片" onClick={() => changePage('card')}>
-              卡片
-              <span className={styles.outroLabel}>{cardName}</span>
-              <Icon name="right" size="sm" />
-            </Button>
-          </div>
           <div className={styles.actions}>
-            <Button
-              variant="primary"
-              size="lg"
-              data-pill=""
-              aria-label="预览"
-              icon={<Icon name="caret-right-filled" />}
-              onClick={() => preview(shared)}
-            >
-              完整预览
+            {previewButton}
+            <Button variant="primary" size="lg" data-pill="" onClick={() => changePage('ending')}>
+              下一步<span className={styles.nextStep}>· 收尾</span>
             </Button>
-            <Button size="lg" aria-label="分享" title="分享" icon={<Icon name="share" size="lg" />} onClick={share} />
+            {shareButton}
           </div>
         </>
       )}
-      {page === 'card' && cardEditor}
+      {(page === 'design' || page === 'details') && cardEditor}
       {page === 'scene' && (
         <BackdropPicker draft={backdrop} color={show.color} preview={() => preview(shared)} done={done} />
       )}
@@ -963,7 +963,30 @@ export function Editor({
           </div>
         </>
       )}
-      {page === 'ending' && <EndingPicker value={outro} change={setOutro} color={show.color} apply={save} />}
+      {page === 'ending' && (
+        <>
+          <div className={styles.scroll}>
+            <div className={styles.stack}>
+              <EndingPicker value={outro} change={changeOutro} color={show.color} />
+              <div className={styles.option}>
+                烟火颜色
+                <Colors value={show.color} change={(color) => patch({ color })} />
+              </div>
+            </div>
+          </div>
+          <div className={styles.actions}>
+            {outro.ending !== 'none' && (
+              <Button variant="ghost" size="lg" disabled={!outroOK} aria-label="试看收尾" icon={<Icon name="play-circle" />} onClick={() => preview(shared, 'end')}>
+                试看
+              </Button>
+            )}
+            <Button variant="primary" size="lg" data-pill="" disabled={!outroOK} onClick={() => (withCard ? trial(shared) : preview(shared))}>
+              完整预览
+            </Button>
+            {shareButton}
+          </div>
+        </>
+      )}
       {page === 'photos' && (
         <PhotoSettings
           adding={adding}
