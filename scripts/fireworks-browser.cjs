@@ -267,6 +267,40 @@ async function checkSteps(browser) {
   }
 }
 
+// Keep the invitation pending long enough to inspect the very first frame.
+async function loadGift(p, url, api) {
+  const { promise, resolve } = Promise.withResolvers();
+  await p.route(api, async (route) => {
+    await promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await load(p, url);
+    const status = p.getByText('礼物正在准备中…', { exact: true });
+    await status.waitFor();
+    await status.evaluate((el) => {
+      const cover = el.parentElement;
+      window.giftFrames = [];
+      function sample() {
+        const style = getComputedStyle(cover);
+        const sealed = !!document.querySelector('.gift-scene .world[data-phase="sealed"]');
+        window.giftFrames.push({ opacity: Number(style.opacity), sealed });
+        if (style.visibility !== 'hidden' && cover.isConnected) requestAnimationFrame(sample);
+      }
+      sample();
+    });
+  } finally {
+    resolve();
+  }
+  await phase(p, 'sealed');
+  await p.waitForFunction(() => window.giftFrames.at(-1).opacity === 0);
+  const frames = await p.evaluate(() => window.giftFrames);
+  assert.ok(frames.some((f) => !f.sealed));
+  assert.ok(frames.every((f) => f.sealed || f.opacity === 1), 'The scene stays covered until the gift mounts');
+  const reduced = await p.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  assert.equal(frames.some((f) => f.opacity > 0 && f.opacity < 1), !reduced);
+}
+
 async function checkSolo(browser) {
   const p = await browser.newPage({ colorScheme: 'light' });
   const q = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -281,11 +315,11 @@ async function checkSolo(browser) {
   assert.ok(await btn(p, '保存图片').isEnabled());
   const api = base + '/api/fireworks/' + new URL(url).searchParams.get('invite');
   assert.equal((await (await p.request.get(api)).json()).kind, 'show');
-  await load(q, url);
+  await loadGift(q, url, api);
   await watchAlone(q);
   await click(q, '暂停');
   const paused = await timeline(q).inputValue();
-  await load(p, url);
+  await loadGift(p, url, api);
   await watchAlone(p);
   await waitForTime(p, 1);
   assert.equal(await timeline(q).inputValue(), paused);
@@ -582,10 +616,15 @@ async function answerCard(browser, phone, p, url, card) {
   await aligned(q);
   await contained(q);
   await shot(q, 'photo-read');
-  await click(q, '看烟花');
-  await q.waitForTimeout(350);
-  const half = await veil(q);
-  assert.ok(half > 0 && half < 1, 'The night fades in over the photo: ' + half);
+  // Sample during the fade itself, even if the click returns after a slow frame.
+  await Promise.all([
+    q.waitForFunction(() => {
+      const canvas = document.querySelector('main > canvas[data-gift="leaving"]');
+      const opacity = canvas && Number(getComputedStyle(canvas).opacity);
+      return opacity > 0 && opacity < 1;
+    }),
+    click(q, '看烟花')
+  ]);
   await shot(q, 'photo-leaving');
   await phase(q, 'gone');
   assert.equal(await btn(q, '回赠一张').count(), 0);

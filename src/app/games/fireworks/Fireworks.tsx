@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { TopBar, TopBarBack } from '@/components/topbar';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment,
 import styles from './fireworks.module.css';
 
 const loadGift = () => import('./card/GiftCard');
-const GiftCard = dynamic(loadGift, { ssr: false });
+const PreviewGiftCard = dynamic(loadGift, { ssr: false });
 const CardFields = dynamic(() => import('./card/CardEditor').then((mod) => mod.CardFields), { ssr: false });
 const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
@@ -157,8 +157,7 @@ function Chapters({ show, time, jump, thumbs }: { thumbs: string[]; show: Show; 
   );
 }
 
-export default function Fireworks() {
-  const id = useSearchParams().get('invite') || '';
+export default function Fireworks({ id }: { id: string }) {
   const router = useRouter();
   // 回赠的底稿只在本页传递，不写进地址；返回上一页仍是收到的那张。
   const [source, setSource] = useState<Received>();
@@ -246,18 +245,19 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   const [records, setRecords] = useState<LinkRecord[]>([]);
   const [record, setRecord] = useState<LinkRecord>();
   const [cover, setCover] = useState(!!id);
-  const [loaded, setLoaded] = useState(false);
+  // 分享页直接渲染已下载的组件，避免撤下准备页后再等一次动态挂载。
+  const [invitation, setInvitation] = useState<{ card?: Card; GiftCard?: typeof PreviewGiftCard }>();
+  const GiftCard = invitation?.GiftCard ?? PreviewGiftCard;
   const [failure, setFailure] = useState('');
   const [asShared, setAsShared] = useState(false);
   const draft = useCard(show.theme, source?.card, saved && { ...saved.card, picture: saved.picture });
   const { setPicture } = draft;
-  const [received, setReceived] = useState<Card>();
+  const received = invitation?.GiftCard && invitation.card;
   const resume = useRef(0);
   const trialShared = useRef(true);
   const card = received ?? draft.card;
   // 即使卡片组件加载失败，烟花仍按卡片选用花型、名字和配色。
-  const [sealed, setSealed] = useState<Card>();
-  const cast = id ? sealed : card;
+  const cast = id ? invitation?.card : card;
   const staging = useCallback((model: Show) => castShow(model, cast), [cast]);
   const staged = useMemo(() => staging(show), [staging, show]);
   const alive = show.version === 2;
@@ -361,12 +361,10 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
             return;
           }
           if (ready) {
-            setReceived(entry.card);
             setPicture(framed);
             setGift('sealed');
           }
-          setSealed(entry.card);
-          setLoaded(true);
+          setInvitation({ card: entry.card, GiftCard: ready?.default });
           setBackdropPhoto(photo);
           setShow(entry.show);
         })
@@ -891,8 +889,16 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
           {recording.error}
         </div>
       )}
+      {cover && !failure && (
+        <div className={styles.preparing} aria-hidden={!!invitation}>
+          <p role="status">
+            <Icon name="gift" size={28} tone="primary" />
+            礼物正在准备中…
+          </p>
+        </div>
+      )}
       {wrapped && !failure ? null : cover ? (
-        <div className={styles.invitation}>
+        <div className={styles.invitation} hidden={!failure && !invitation}>
           {failure ? (
             <div className={styles.card}>
               <p role="alert">{failure}</p>
@@ -900,8 +906,6 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                 <Button onClick={() => location.reload()}>重试</Button>
               </div>
             </div>
-          ) : !loaded ? (
-            <p role="status">准备中…</p>
           ) : (
             <div className={styles.card}>
               <h1 className="text-heading font-medium">为你，放一场烟花</h1>
