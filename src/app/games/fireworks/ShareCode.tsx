@@ -21,12 +21,12 @@ export function ShareCode({ record }: { record: LinkRecord }) {
   const [sharing, setSharing] = useState(false);
   useEffect(() => {
     let gone = false;
-    const { id, kind, expires } = record;
+    const { id, expires } = record;
     void (async () => {
       try {
         // 早先的记录没有存外观，取一次作品；取不到时用默认样式，二维码照常可扫。
         const look = record.look ?? (await read(id).then((entry) => entry.card?.look, () => undefined));
-        const canvas = await paintPoster({ url: link(id), kind, expires, look });
+        const canvas = await paintPoster({ url: link(id), expires, look });
         const file = await toFile(canvas);
         // 长按保存在部分 App 里不认临时地址，直接内嵌图片数据。
         if (!gone) setImage({ url: canvas.toDataURL('image/png'), file });

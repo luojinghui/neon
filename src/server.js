@@ -93,7 +93,7 @@ nextApp
     server.once('close', notes.close);
     mountAdminController(app, io);
     server.once('close', mountRelay(io));
-    server.once('close', mountFireworks(app, io));
+    server.once('close', mountFireworks(app));
     app.use('/api/push', createPushRouter());
     chatController.mountCallSharing(app, io);
     chatController.mountGameRoutes(app, io);

@@ -26,7 +26,7 @@ function load(file, edit = (code) => code) {
 }
 const folder = path.join(root, 'app/games/fireworks/');
 const timeline = load(folder + 'show');
-const { endingAge, pairedTime, wrapText } = load(folder + 'stage/score');
+const { endingAge, wrapText } = load(folder + 'stage/score');
 const { castShow, mainColor, motifs, cardTints } = load(folder + 'stage/match');
 const { codeModules, inkFor, quiet } = load(folder + 'code');
 const { palettes } = load(folder + 'card/palettes');
@@ -145,16 +145,6 @@ test('colours follow the card until one is picked by hand', () => {
     assert.equal(mainColor(picked), '#79ceff');
     assert.deepEqual(timeline.sequenceFor(picked).stage.set, timeline.sequenceFor({ ...timeline.initial, match: false, color: '#79ceff' }).stage.set);
   }
-});
-
-test('two viewers wait at the same moment and go on from the same release', () => {
-  const start = 1_000_000, wish = 40;
-  assert.equal(pairedTime(start + 12_000, start, wish), 12);
-  assert.equal(pairedTime(start + 47_000, start, wish), wish);
-  assert.equal(pairedTime(start + 47_000, start, wish, start + 45_000), wish + 2);
-  // 提前到的消息不会跳过许愿点，没有许愿的旧作品照常前进。
-  assert.equal(pairedTime(start + 41_000, start, wish, start + 10_000), wish + 1);
-  assert.equal(pairedTime(start + 47_000, start), 47);
 });
 
 test('captions break into short, even rows without losing characters', () => {

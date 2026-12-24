@@ -42,7 +42,7 @@ export function useRecording(
     return () => clearTimeout(timer);
   }, [error]);
 
-  async function start(live: boolean, audible: boolean, song?: AudioBuffer) {
+  async function start(audible: boolean, song?: AudioBuffer) {
     if (!engine.current || !canvas.current || active.current || result) return;
     if (!SkyRecorder.supported()) {
       setError('当前浏览器无法录制，请使用新版 Safari 或 Chrome');
@@ -51,7 +51,7 @@ export function useRecording(
     setError('');
     if (audible) audio.unlock();
     const recorder = new SkyRecorder(canvas.current, audible ? audio.stream : null);
-    const restore = engine.current.capture(live, song);
+    const restore = engine.current.capture(song);
     active.current = recorder;
     setCapturing(true);
     try {

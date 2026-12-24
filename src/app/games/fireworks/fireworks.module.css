@@ -29,15 +29,10 @@
   align-items: center;
   gap: .25rem;
 }
-.target,.count {
+.target {
   position: absolute;
   transform: translate(-50%, -50%);
   pointer-events: none;
-}
-.count {
-  left: 50%;
-  top: 32%;
-  font-size: var(--font-size-display);
 }
 .sky[data-wishing] { cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .wish {

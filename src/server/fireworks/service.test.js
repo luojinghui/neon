@@ -6,8 +6,6 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const express = require('express');
-const { Server } = require('socket.io');
-const { io } = require('socket.io-client');
 const { createStore, lifetime } = require('./store');
 const { mountFireworks } = require('./service');
 
@@ -67,7 +65,7 @@ async function fixture(t) {
   };
 }
 
-test('both kinds last exactly 30 days across reads and restarts', async (t) => {
+test('shares from current and legacy clients last exactly 30 days across restarts', async (t) => {
   const { store, directory, advance } = await fixture(t);
   const items = await Promise.all(['room', 'show'].map((kind) => store.create({ kind, show })));
   assert.equal(lifetime, 30 * 86400000);
@@ -99,7 +97,7 @@ test('gallery accepts three ordered outlines and a minute of beats, without mixi
     { beats: [60] },
     { outlines: [Array(1401).fill([0, 0])] }
   ]) {
-    await assert.rejects(store.create({ kind: 'room', show: { ...scene, ...extra } }));
+    await assert.rejects(store.create({ kind: 'show', show: { ...scene, ...extra } }));
   }
 });
 
@@ -119,7 +117,7 @@ test('ordered stories retain their duration, endings, photo references and compo
     { sequence: [story.text], outlines: [] }
   ]) {
     const scene = { ...story, ...extra };
-    const { id } = await store.create({ kind: 'room', show: scene });
+    const { id } = await store.create({ kind: 'show', show: scene });
     assert.deepEqual((await store.read(id)).show, scene);
   }
 });
@@ -153,7 +151,7 @@ test('story validation rejects inconsistent versions, references, messages, endi
     { emoji: '👩‍' },
     { ending: 'invalid' }
   ]) {
-    await assert.rejects(store.create({ kind: 'room', show: { ...story, ...extra } }), { name: 'ZodError' });
+    await assert.rejects(store.create({ kind: 'show', show: { ...story, ...extra } }), { name: 'ZodError' });
   }
 });
 
@@ -179,7 +177,7 @@ test('packed portraits validate the format, particle count and snapshot shape', 
   const { id } = await store.create({ kind: 'show', show: scene });
   assert.deepEqual((await store.read(id)).show, scene);
   for (const value of ['p1:', 'p2:AAAA', 'p1:AAA', 'p1:aA==', 'p1:b aa', 'p1:@@@/', 'p1:' + 'AAAA'.repeat(24577)]) {
-    await assert.rejects(store.create({ kind: 'room', show: { ...scene, outlines: [value] } }));
+    await assert.rejects(store.create({ kind: 'show', show: { ...scene, outlines: [value] } }));
   }
   for (const extra of [{ photo: 'file' }, { outline: [] }, { outlines: Array(4).fill('p1:AAAA') }]) {
     await assert.rejects(store.create({ kind: 'show', show: { ...scene, ...extra } }));
@@ -187,25 +185,22 @@ test('packed portraits validate the format, particle count and snapshot shape', 
 });
 
 async function startService(t) {
-  const { store } = await fixture(t);
+  const { store, directory } = await fixture(t);
   const app = express();
-  const server = http.createServer(app),
-    ioServer = new Server(server, { path: '/im' });
-  const cleanup = mountFireworks(app, ioServer, store);
-  const clients = [];
+  const server = http.createServer(app);
+  const cleanup = mountFireworks(app, store);
   t.after(async () => {
     cleanup();
-    clients.forEach((c) => c.close());
-    await ioServer.close();
+    await server.close();
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   const root = origin + '/api/fireworks/';
-  return { origin, root, store, clients };
+  return { root, store, directory, admin: app.locals.fireworks };
 }
 
-test('six full portraits and six messages fit in both kinds of links, oversized requests are refused', async (t) => {
+test('six portraits and messages fit in a share, oversized requests are refused', async (t) => {
   const { root } = await startService(t);
   const greeting = '👨‍👩‍👧‍👦'.repeat(24);
   const scene = {
@@ -224,8 +219,10 @@ test('six full portraits and six messages fit in both kinds of links, oversized 
   for (const kind of ['room', 'show']) {
     const res = await post(kind, scene);
     assert.equal(res.status, 201);
-    const { id, expires } = await res.json();
-    assert.deepEqual(await (await fetch(root + id)).json(), { kind, show: scene, expires });
+    const result = await res.json();
+    assert.equal(result.kind, 'show');
+    const { id, expires } = result;
+    assert.deepEqual(await (await fetch(root + id)).json(), { kind: 'show', show: scene, expires });
   }
   assert.equal((await post('show', { ...scene, outlines: ['p1:AAA'] })).status, 400);
   assert.equal((await post('room', { ...scene, outlines: ['p1:' + 'AAAA'.repeat(170000)] })).status, 413);
@@ -244,7 +241,7 @@ test('gift cards are optional, stored as given and limited by visible characters
     { to: family.repeat(12), title: '一二三四五六', body: '字'.repeat(70), from: '小'.repeat(12) }
   ]) {
     const value = { ...card, ...extra };
-    const { id } = await store.create({ kind: 'room', show, card: value });
+    const { id } = await store.create({ kind: 'show', show, card: value });
     assert.deepEqual((await store.read(id)).card, value);
   }
   const { to: _to, ...unaddressed } = card;
@@ -274,18 +271,7 @@ test('gift cards are optional, stored as given and limited by visible characters
 });
 
 test('the public API returns a card only when one was sent, and nothing after revocation', async (t) => {
-  const { store, directory } = await fixture(t);
-  const app = express();
-  const server = http.createServer(app);
-  const io = new Server(server);
-  const stop = mountFireworks(app, io, store);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => {
-    stop();
-    io.close();
-  });
-  const url = `http://127.0.0.1:${server.address().port}/api/fireworks/`;
+  const { root: url, directory } = await startService(t);
   const post = (body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const sent = await (await post({ kind: 'show', show, card })).json();
   assert.deepEqual((await (await fetch(url + sent.id)).json()).card, card);
@@ -305,7 +291,7 @@ test('backdrops keep their published keys and reject anything else', async (t) =
   const { places, tones, bases } = require('../../lib/fireworksBackdrop');
   for (const [i, scene] of places.entries()) {
     const scenic = { ...story, backdrop: { scene, tone: tones[i % tones.length] } };
-    const { id } = await store.create({ kind: i % 2 ? 'room' : 'show', show: scenic });
+    const { id } = await store.create({ kind: 'show', show: scenic });
     assert.deepEqual((await store.read(id)).show, scenic);
   }
   for (const backdrop of [
@@ -371,8 +357,8 @@ test('a photo expires and is revoked together with its link, and belongs to one 
 
   const token = await store.savePhoto(webp());
   assert.equal(await store.readPhoto(token), null, 'An unclaimed upload is not public');
-  await store.create({ kind: 'room', show: pictured, photo: token });
-  await assert.rejects(store.create({ kind: 'room', show: pictured, photo: token }), { status: 400 });
+  await store.create({ kind: 'show', show: pictured, photo: token });
+  await assert.rejects(store.create({ kind: 'show', show: pictured, photo: token }), { status: 400 });
   await assert.rejects(store.create({ kind: 'show', show: pictured }), { name: 'ZodError' });
   await assert.rejects(store.create({ kind: 'show', show: story, photo: token }), { name: 'ZodError' });
   await assert.rejects(store.create({ kind: 'show', show: pictured, photo: '../' + token }), { name: 'ZodError' });
@@ -421,8 +407,8 @@ test('the photo API is same-origin, typed by content, size limited and gone afte
   const { photo } = await sent.json();
   assert.equal((await fetch(root + photo + '/photo')).status, 404);
   const create = (body) => fetch(root, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const { id, key } = await (await create({ kind: 'room', show: pictured, card, photo })).json();
-  assert.equal((await create({ kind: 'room', show: pictured, photo })).status, 400);
+  const { id, key } = await (await create({ kind: 'show', show: pictured, card, photo })).json();
+  assert.equal((await create({ kind: 'show', show: pictured, photo })).status, 400);
   const entry = await (await fetch(root + id)).json();
   assert.deepEqual(entry.show, pictured);
   assert.deepEqual(entry.card, card);
@@ -445,7 +431,7 @@ test('a card photo is stored apart from the backdrop photo and shares the life o
   assert.deepEqual((await store.readPhoto(both.id)).data, webp());
   assert.deepEqual(await store.readPhoto(both.id, 'card'), { data: jpeg(), type: 'image/jpeg' });
   assert.deepEqual((await store.read(both.id)).card, framed);
-  const only = await store.create({ kind: 'room', show: story, card: framed, picture: await store.savePhoto(webp()) });
+  const only = await store.create({ kind: 'show', show: story, card: framed, picture: await store.savePhoto(webp()) });
   assert.equal(await store.readPhoto(only.id), null);
   assert.ok(await store.readPhoto(only.id, 'card'));
 
@@ -491,8 +477,8 @@ test('the card photo API serves only its own slot', async (t) => {
   assert.equal((await fetch(root + id + '/card/photo')).status, 404);
 });
 
-test('public view, paired broadcast, host permissions and revocation', { timeout: 12000 }, async (t) => {
-  const { root, origin, store, clients } = await startService(t);
+test('public view and revocation require only the creator key for deletion', async (t) => {
+  const { root } = await startService(t);
   const gallery = {
     text: '🎂',
     color: show.color,
@@ -510,64 +496,15 @@ test('public view, paired broadcast, host permissions and revocation', { timeout
   const res = await fetch(root, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'room', show })
+    body: JSON.stringify({ kind: 'show', show })
   });
   assert.equal(res.status, 201);
   const { id, key, expires } = await res.json();
-  assert.deepEqual(await (await fetch(root + id)).json(), { kind: 'room', show, expires });
+  assert.deepEqual(await (await fetch(root + id)).json(), { kind: 'show', show, expires });
   const remove = (token) => fetch(root + id, { method: 'DELETE', headers: { 'X-Fireworks-Key': token } });
   assert.equal((await remove('bad')).status, 403);
-  const connect = (room, key) => {
-    const c = io(origin + '/fireworks', { path: '/im', forceNew: true, auth: { id: room, key } });
-    clients.push(c);
-    return c;
-  };
-  const guest = connect(id);
-  await once(guest, 'state');
-  {
-    const [reason, alone] = await once(connect(id), 'ended');
-    assert.match(reason, /已有一位观众/);
-    assert.equal(alone, true, 'A latecomer can still watch alone');
-  }
-  const host = connect(id, key);
-  assert.equal((await once(host, 'state'))[0].host, host.id);
-  {
-    const [reason, alone] = await once(connect(id), 'ended');
-    assert.match(reason, /已有一位观众/);
-    assert.equal(alone, true, 'A latecomer can still watch alone');
-  }
-  const other = connect((await store.create({ kind: 'room', show })).id);
-  await once(other, 'state');
-  let leaked = false;
-  other.on('shot', () => {
-    leaked = true;
-  });
-  guest.emit('start');
-  guest.emit('remove', host.id);
-  const shot = { x: 0.25, y: 0.3, color: '#fffaaa' };
-  const received = once(host, 'shot');
-  guest.emit('shot', shot);
-  const [echo] = await received;
-  assert.equal(echo.x, shot.x);
-  assert.equal(echo.color, shot.color);
-  const started = once(guest, 'state');
-  host.emit('start');
-  const [status] = await started;
-  assert.ok(status.start - status.now <= 3000 && status.start - status.now > 2900);
-  const kicked = once(guest, 'ended');
-  host.emit('remove', guest.id);
-  await kicked;
-  assert.equal(leaked, false);
-  assert.equal((await once(connect(id), 'state'))[0].members.length, 2);
-  {
-    const [reason, alone] = await once(connect(id), 'ended');
-    assert.match(reason, /已有一位观众/);
-    assert.equal(alone, true, 'A latecomer can still watch alone');
-  }
-  const closed = once(host, 'ended');
   assert.equal((await remove(key)).status, 204);
   assert.equal((await remove(key)).status, 204, 'retrying a completed deletion succeeds');
-  await closed;
   assert.equal((await fetch(root + id)).status, 404);
 });
 
@@ -583,52 +520,6 @@ test('versioned works keep their light and colour choices, older works stay unto
     await assert.rejects(create(extra), JSON.stringify(extra));
 });
 
-test('a wish is granted once for both viewers, only while a versioned show is running', { timeout: 15000 }, async (t) => {
-  const { origin, store, clients } = await startService(t);
-  async function pair(work) {
-    const { id, key } = await store.create({ kind: 'room', show: work });
-    const connect = (secret) => {
-      const client = io(origin + '/fireworks', { path: '/im', forceNew: true, auth: { id, key: secret } });
-      const states = [];
-      client.on('state', (state) => states.push(state));
-      clients.push(client);
-      return { client, states };
-    };
-    const host = connect(key);
-    await once(host.client, 'state');
-    const guest = connect();
-    await once(guest.client, 'state');
-    return [host, guest];
-  }
-  const settle = (ms = 150) => new Promise((done) => setTimeout(done, ms));
-  const wishes = ({ states }) => new Set(states.map((s) => s.wished).filter(Boolean));
-  const [host, guest] = await pair({ ...story, version: 2 });
-  const [first, second] = await pair(story);
-  guest.client.emit('wish');
-  await settle();
-  assert.equal(wishes(host).size, 0, 'nothing to wish for before the show');
-  host.client.emit('start');
-  first.client.emit('start');
-  await settle();
-  guest.client.emit('wish');
-  await settle();
-  assert.equal(wishes(host).size, 0, 'nor during the countdown');
-  await settle(3000);
-  const seen = host.states.length;
-  guest.client.emit('wish');
-  host.client.emit('wish');
-  guest.client.emit('wish');
-  second.client.emit('wish');
-  await settle(250);
-  assert.equal(host.states.length, seen + 1, 'one broadcast');
-  assert.equal(wishes(host).size, 1);
-  assert.deepEqual([...wishes(host)], [...wishes(guest)]);
-  assert.equal(wishes(first).size, 0, 'older works have no wish');
-  host.client.emit('start');
-  await settle();
-  assert.equal(host.states.at(-1).wished, 0, 'a replay waits again');
-});
-
 test('the admin list shows what was shared, without keys or particles, and drops expired or damaged links', async (t) => {
   const { store, directory, advance } = await fixture(t);
   t.mock.method(console, 'error', () => {});
@@ -636,7 +527,7 @@ test('the admin list shows what was shared, without keys or particles, and drops
   const old = await store.create({ kind: 'show', show });
   advance(1000);
   const photo = await store.savePhoto(webp());
-  const recent = await store.create({ kind: 'room', show: pictured, card, photo });
+  const recent = await store.create({ kind: 'show', show: pictured, card, photo });
   await writeFile(path.join(directory, 'f'.repeat(32) + '.json'), '{');
 
   const items = await store.list();
@@ -657,24 +548,17 @@ test('the admin list shows what was shared, without keys or particles, and drops
   assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith(recent.id)), []);
 });
 
-test('removing a link as an admin ends the room for everyone watching', async (t) => {
-  const { store } = await fixture(t);
-  const app = express();
-  const server = http.createServer(app);
-  const sockets = new Server(server, { path: '/im' });
-  const stop = mountFireworks(app, sockets, store);
-  await new Promise((resolve) => server.listen(0, resolve));
-  const { id, key } = await store.create({ kind: 'room', show });
-  const client = io(`http://localhost:${server.address().port}/fireworks`, { path: '/im', auth: { id, key } });
-  t.after(async () => {
-    client.disconnect();
-    stop();
-    await sockets.close();
-  });
-  await once(client, 'state');
-  assert.equal((await app.locals.fireworks.list())[0].online, 1);
-  const ended = once(client, 'ended');
-  assert.equal(await app.locals.fireworks.remove(id), true);
-  assert.deepEqual(await ended, ['邀请已失效', false]);
-  assert.equal(await app.locals.fireworks.remove(id), false);
+test('existing room links open as standalone shows until removed', async (t) => {
+  const { root, directory, admin } = await startService(t);
+  const id = 'b'.repeat(32);
+  const expires = Date.now() + 60000;
+  const snapshot = { kind: 'room', show, card, expires, hash: 'private' };
+  await writeFile(path.join(directory, id + '.json'), JSON.stringify(snapshot));
+  assert.deepEqual(await (await fetch(root + id)).json(), { kind: 'show', show, card, expires });
+  const [item] = await admin.list();
+  assert.equal(item.id, id);
+  assert.equal('online' in item, false);
+  assert.equal(await admin.remove(id), true);
+  assert.equal((await fetch(root + id)).status, 404);
+  assert.equal(await admin.remove(id), false);
 });

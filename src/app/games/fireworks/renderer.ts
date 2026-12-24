@@ -755,10 +755,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     },
     ambient,
     ambientPeriod,
-    setRecording(active: boolean, live = false) {
+    setRecording(active: boolean) {
       // Pin the source throughout capture, including browser-chrome changes.
       recording = active;
-      if (active && !live) free.length = 0;
+      if (active) free.length = 0;
       if (!active) resize();
     },
     pan(dx: number, dy: number) {

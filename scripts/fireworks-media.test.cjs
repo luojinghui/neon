@@ -230,7 +230,7 @@ test('silent editor stills, seeks, capture and replay use the current show durat
     assert.equal(buffer, song);
     assert.equal(offset, duration - 0.5);
     assert.equal(plan.duration, duration);
-    const restore = engine.capture(false, song);
+    const restore = engine.capture(song);
     assert.equal(rendered, 0);
     advance(duration + 0.1);
     assert.equal(progress.at(-1), duration);
@@ -246,7 +246,7 @@ test('silent editor stills, seeks, capture and replay use the current show durat
 
 test('the show waits at the wish, moves on once and never keeps a recording or a silent viewer waiting', () => {
   let now = 0, frame, rendered, wish;
-  const told = [], shared = [];
+  const told = [];
   const silent = () => {};
   const audio = {
     context: { get currentTime() { return now; }, state: 'running' },
@@ -265,8 +265,8 @@ test('the show waits at the wish, moves on once and never keeps a recording or a
   const at = timeline.sequenceFor(show).stage.wish;
   const advance = (seconds) => { for (let i = 0; i < Math.round(seconds * 50); i++) { now += 0.02; frame(); } };
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.12, a + ' / ' + b);
-  const start = (hooks = {}) => {
-    const engine = player({}, audio, silent, { wish: (state) => told.push(state), ...hooks });
+  const start = () => {
+    const engine = player({}, audio, silent, { wish: (state) => told.push(state) });
     engine.set(show, false);
     told.length = 0;
     engine.play(at - 0.5);
@@ -318,32 +318,10 @@ test('the show waits at the wish, moves on once and never keeps a recording or a
 
   // 录制和分段预览不等人。
   engine = start();
-  engine.capture(false);
+  engine.capture();
   engine.seek(at - 0.2);
   advance(3.5);
   assert.ok(rendered > at + 0.5, String(rendered));
-
-  // 双人：松手后等服务器确认；断线时不会一直停住。
-  engine = start({ send: () => shared.push(1) > 0 });
-  engine.press();
-  advance(1.8);
-  engine.release();
-  engine.release();
-  advance(0.4);
-  near(rendered, at);
-  assert.equal(shared.length, 1);
-  engine.grant(at + 0.2);
-  advance(1);
-  near(rendered, at + 1.2);
-  engine.grant(at + 9);
-  advance(0.1);
-  near(rendered, at + 1.3);
-  engine = start({ send: () => shared.push(1) > 0 });
-  engine.press();
-  advance(1.8);
-  engine.release();
-  advance(3.5);
-  assert.ok(rendered > at + 0.5);
 });
 
 test('recording retries unsupported MP4 at startup and stops only the canvas and cloned mix tracks', async () => {

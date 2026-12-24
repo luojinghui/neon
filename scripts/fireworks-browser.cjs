@@ -96,8 +96,7 @@ async function unwrap(p) {
 // The sender is away: open the card, then watch without waiting.
 async function watchAlone(p) {
   await unwrap(p);
-  await click(p, '一起看');
-  await click(p, '先自己看');
+  await click(p, '看烟花');
   await timeline(p).waitFor();
 }
 // Real touch input goes through the browser's own scroll and gesture handling.
@@ -173,7 +172,7 @@ async function checkDraft(browser) {
   await title.fill('存下来啦');
   await click(p, '分享');
   await click(p, '生成链接');
-  await p.getByLabel('邀请链接').waitFor();
+  await p.getByLabel('分享链接').waitFor();
   await p.waitForTimeout(600);
   await load(p, origin);
   await click(p, '创作');
@@ -262,10 +261,42 @@ async function checkSteps(browser) {
     await tab(p, '烟火').click();
     await click(p, '分享');
     await btn(p, '生成链接').waitFor();
-    assert.equal(await p.getByRole('dialog', { name: '分享' }).getByRole('switch').count(), 0, 'Every link carries the card and can be watched together');
+    assert.equal(await p.getByRole('dialog', { name: '分享' }).getByRole('switch').count(), 0, 'Every gift plays independently');
     await p.context().close();
     console.log('three-step editing OK', width, height);
   }
+}
+
+async function checkSolo(browser) {
+  const p = await browser.newPage({ colorScheme: 'light' });
+  const q = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' });
+  await load(p, origin);
+  await click(p, '创作');
+  await click(p, '分享');
+  await click(p, '生成链接');
+  const url = await p.getByLabel('分享链接').inputValue();
+  assert.equal(await btn(p, '等待对方').count(), 0);
+  await click(p, '二维码');
+  await p.getByAltText('二维码卡片，扫码打开这份烟花').waitFor();
+  assert.ok(await btn(p, '保存图片').isEnabled());
+  const api = base + '/api/fireworks/' + new URL(url).searchParams.get('invite');
+  assert.equal((await (await p.request.get(api)).json()).kind, 'show');
+  await load(q, url);
+  await watchAlone(q);
+  await click(q, '暂停');
+  const paused = await timeline(q).inputValue();
+  await load(p, url);
+  await watchAlone(p);
+  await waitForTime(p, 1);
+  assert.equal(await timeline(q).inputValue(), paused);
+  await p.context().close();
+  await click(q, '继续');
+  await nearEnd(q);
+  await btn(q, '回赠一张').waitFor();
+  await click(q, '再看一次');
+  await waitForTime(q, 1);
+  await q.context().close();
+  console.log('independent gift playback OK');
 }
 
 async function checkCards(browser) {
@@ -356,7 +387,7 @@ async function checkCards(browser) {
   assert.match(await row.innerText(), /自由搭配/, 'A picked look is not replaced by a theme');
   await click(p, '分享');
   await click(p, '生成链接');
-  const url = await p.getByLabel('邀请链接').inputValue();
+  const url = await p.getByLabel('分享链接').inputValue();
   const api = base + '/api/fireworks/';
   const { card, show } = await (await p.request.get(api + new URL(url).searchParams.get('invite'))).json();
   assert.equal(card.to, '<b>小婷</b>');
@@ -457,28 +488,6 @@ async function checkCards(browser) {
   await timeline(q).waitFor();
   console.log('reduced motion, disabled card and old links OK');
 
-  await load(p, origin);
-  await click(p, '创作');
-  await click(p, '分享');
-  await click(p, '生成链接');
-  const room = await p.getByLabel('邀请链接').inputValue();
-  await click(p, '等待对方');
-  await btn(p, '开始').waitFor();
-  assert.equal(await world(p).count(), 0, 'The host enters without unwrapping');
-  await load(q, room);
-  await phase(q, 'sealed');
-  assert.equal(await btn(p, '开始').isDisabled(), true);
-  await swipe(q, 0, 0);
-  await phase(q, 'card');
-  await click(q, '一起看');
-  await q.getByText('等待对方开场').waitFor();
-  await click(q, '看卡片');
-  await phase(q, 'card');
-  await click(p, '开始');
-  await phase(q, 'gone');
-  await waitForTime(q, 1);
-  assert.equal(await btn(q, '看卡片').count(), 0, 'A running paired show is not interrupted');
-  console.log('paired card OK');
   await context.close();
   await calm.close();
 }
@@ -544,7 +553,7 @@ async function checkReply(browser) {
   await click(p, '分享');
   await p.getByText('照片会随链接上传，持有链接的人可以看到。').waitFor();
   await click(p, '生成链接');
-  const url = await p.getByLabel('邀请链接').inputValue();
+  const url = await p.getByLabel('分享链接').inputValue();
   const id = new URL(url).searchParams.get('invite');
   const api = base + '/api/fireworks/';
   const { card } = await (await p.request.get(api + id)).json();
@@ -573,14 +582,13 @@ async function answerCard(browser, phone, p, url, card) {
   await aligned(q);
   await contained(q);
   await shot(q, 'photo-read');
-  await click(q, '一起看');
+  await click(q, '看烟花');
   await q.waitForTimeout(350);
   const half = await veil(q);
   assert.ok(half > 0 && half < 1, 'The night fades in over the photo: ' + half);
   await shot(q, 'photo-leaving');
   await phase(q, 'gone');
   assert.equal(await btn(q, '回赠一张').count(), 0);
-  await click(q, '先自己看');
   await timeline(q).waitFor();
   await nearEnd(q);
   // The card returns on its own, stamped, with the photo back in its window.
@@ -614,7 +622,7 @@ async function answerCard(browser, phone, p, url, card) {
   assert.equal(await world(q).count(), 0, 'Sharing starts over the open sky');
   await shot(q, 'reply-share');
   await click(q, '生成链接');
-  const back = await q.getByLabel('邀请链接').inputValue();
+  const back = await q.getByLabel('分享链接').inputValue();
   const answer = await (await q.request.get(api + new URL(back).searchParams.get('invite'))).json();
   assert.deepEqual(answer.card.look, card.look);
   assert.equal(answer.card.photo, undefined);
@@ -623,8 +631,9 @@ async function answerCard(browser, phone, p, url, card) {
   await q.goBack();
   await phase(q, 'sealed');
   await load(p, url);
-  await btn(p, '开始').waitFor();
-  assert.equal(await btn(p, '先自己看').count(), 0);
+  await watchAlone(p);
+  await nearEnd(p);
+  await phase(p, 'card', 12000);
   assert.equal(await btn(p, '回赠一张').count(), 0, 'The sender is not asked to answer their own card');
   console.log('reply OK');
   await recipient.close();
@@ -649,9 +658,8 @@ async function missingPhoto(browser, url) {
   await aligned(w);
   await contained(w);
   await shot(w, 'photo-wide');
-  await click(w, '一起看');
+  await click(w, '看烟花');
   await phase(w, 'gone');
-  await click(w, '先自己看');
   await timeline(w).waitFor();
   await nearEnd(w);
   await btn(w, '回赠一张').waitFor({ timeout: 8000 });
@@ -723,10 +731,10 @@ async function checkBackdrops(browser) {
     await click(p, '分享');
     const note = await p.getByText('照片会随链接上传').count();
     await click(p, '生成链接');
-    const url = await p.getByLabel('邀请链接').inputValue();
+    const url = await p.getByLabel('分享链接').inputValue();
     const api = base + '/api/fireworks/' + new URL(url).searchParams.get('invite');
     await p.keyboard.press('Escape');
-    await p.getByLabel('邀请链接').waitFor({ state: 'hidden' });
+    await p.getByLabel('分享链接').waitFor({ state: 'hidden' });
     return { url, api, note, show: (await (await p.request.get(api)).json()).show };
   };
   const stage = await publish();
@@ -812,7 +820,7 @@ async function checkBackdrops(browser) {
 (async () => {
   // Fireworks are drawn with WebGL. Without a GPU the scene sheds detail and frames stop matching.
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ['--ignore-gpu-blocklist', '--enable-gpu'] });
-  const only = { steps: checkSteps, card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
+  const only = { solo: checkSolo, steps: checkSteps, card: checkCards, reply: checkReply, backdrop: checkBackdrops }[process.env.FIREWORKS_QA_ONLY];
   if (only) {
     await only(browser).catch((error) => {
       console.error(error);
@@ -1111,11 +1119,11 @@ async function checkBackdrops(browser) {
     await p.getByRole('img', { name: '分享轮廓 6' }).waitFor();
     assert.equal(await p.getByRole('img', { name: /分享轮廓/ }).count(), 6);
     await click(p, '生成链接');
-    const url = await p.getByLabel('邀请链接').inputValue();
+    const url = await p.getByLabel('分享链接').inputValue();
     const snapshot = await (
       await p.request.get(base + '/api/fireworks/' + new URL(url).searchParams.get('invite'))
     ).json();
-    assert.equal(snapshot.kind, 'room');
+    assert.equal(snapshot.kind, 'show');
     assert.ok(snapshot.card);
     assert.equal(snapshot.show.outlines.length, 6);
     for (const points of snapshot.show.outlines) {
@@ -1234,25 +1242,11 @@ async function checkBackdrops(browser) {
     await setDuration(p, 30);
     await click(p, '分享');
     await click(p, '生成链接');
-    const room = await p.getByLabel('邀请链接').inputValue();
-    await click(p, '等待对方');
-    await btn(p, '开始').waitFor();
-    await shot(p, 'waiting');
-    assert(await btn(p, '开始').isDisabled());
+    const secondLink = await p.getByLabel('分享链接').inputValue();
     await q.setViewportSize({ width: 752, height: 375 });
-    await load(q, room);
-    await unwrap(q);
-    await click(q, '一起看');
-    await q.getByText('等待对方开场').waitFor();
-    await click(p, '开始');
-    await Promise.all([p, q].map(async (page) => {
-      await page.getByText('2', { exact: true }).waitFor();
-      await page.waitForTimeout(2500);
-      await page.getByRole('button', { name: /^(?:全部)?静音$/ }).waitFor({ state: 'hidden' });
-    }));
-    await sky(q).click();
-    await q.getByRole('button', { name: /^(?:全部)?静音$/ }).waitFor();
-    assert.equal(await btn(q, '暂停').count(), 0);
+    await load(q, secondLink);
+    await watchAlone(q);
+    assert.equal(await btn(q, '暂停').isEnabled(), true);
     assert.equal(await timeline(q).getAttribute('max'), '30');
     await load(p, origin);
     await clickAction(p, '观赏设置');
@@ -1263,9 +1257,9 @@ async function checkBackdrops(browser) {
     assert.equal(await btn(p, '删除分享记录').count(), 2);
     await btn(p, '删除分享记录').first().click();
     await click(p, '确认删除');
-    await q.getByText('邀请已撤销').waitFor();
-    console.log('paired viewing OK');
     await btn(p, '确认删除').waitFor({ state: 'hidden' });
+    await load(q, secondLink);
+    await q.getByText('链接已过期或被撤销').waitFor();
     await click(p, '删除分享记录');
     await click(p, '确认删除');
     await p.getByText('暂无有效链接').waitFor();
@@ -1293,6 +1287,7 @@ async function checkBackdrops(browser) {
     console.log('reduced motion and landscape OK');
     await checkDraft(browser);
     await checkSteps(browser);
+    await checkSolo(browser);
     await checkCards(browser);
     await checkReply(browser);
     await checkBackdrops(browser);

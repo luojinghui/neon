@@ -171,7 +171,6 @@ export function GameDataTable(props: Props) {
 }
 
 const linkOf = (id: string) => `/games/fireworks?invite=${id}`;
-const kindNames = { show: '专属祝福', room: '双人同看' };
 const themeName = (item: AdminFireworksItem) => presets.find((preset) => preset.theme === item.theme)?.name ?? '无';
 
 function remaining(expires: number) {
@@ -197,7 +196,6 @@ function FireworksDetail({ item }: { item: AdminFireworksItem }) {
   return (
     <div className="grid gap-5">
       <dl className="grid grid-cols-2 gap-4 rounded-lg bg-surface-inset p-4 sm:grid-cols-4">
-        <Fact label="类型">{kindNames[item.kind]}</Fact>
         <Fact label="主题">{themeName(item)}</Fact>
         <Fact label="时长">{item.duration} 秒</Fact>
         <Fact label="结尾">{item.ending ? endings[item.ending] + (item.ending === 'emoji' ? ` ${item.emoji}` : '') : '—'}</Fact>
@@ -251,7 +249,6 @@ export function FireworksTable(props: Props) {
   const [removing, setRemoving] = useState('');
   const all = data?.items ?? [];
   const items = all.filter((item) => matches(search, [item.id, ...item.messages, item.sign, item.card?.to, item.card?.from, item.card?.title, item.card?.body]));
-  const rooms = all.filter((item) => item.kind === 'room').length;
 
   const copy = async (item: AdminFireworksItem) => {
     if (await copyShareCode(location.origin + linkOf(item.id))) message.success('链接已复制');
@@ -281,16 +278,6 @@ export function FireworksTable(props: Props) {
       )
     },
     {
-      title: '类型',
-      width: 120,
-      render: (_, item) => (
-        <div className="flex flex-col items-start gap-1">
-          <Tag color={item.kind === 'room' ? 'accent' : 'processing'}>{kindNames[item.kind]}</Tag>
-          {item.online > 0 && <Tag color="success">{item.online} 人在线</Tag>}
-        </div>
-      )
-    },
-    {
       title: '作品',
       width: 200,
       render: (_, item) => (
@@ -314,11 +301,11 @@ export function FireworksTable(props: Props) {
       render: (_, item) => (
         <div className="flex items-center gap-1">
           <Tooltip title="查看详情"><Button variant="ghost" size="sm" iconOnly aria-label="查看详情" icon={<Icon name="eye" size="sm" />} onClick={() => setSelected(item)} /></Tooltip>
-          <Tooltip title={item.kind === 'room' ? '打开链接。点「一起看」会占用受邀人的座位' : '打开链接'}>
+          <Tooltip title="打开链接">
             <a href={linkOf(item.id)} target="_blank" rel="noreferrer" aria-label="打开链接" className={buttonClassName({ variant: 'ghost', size: 'sm', iconOnly: true })}><Icon name="link" size="sm" /></a>
           </Tooltip>
           <Tooltip title="复制链接"><Button variant="ghost" size="sm" iconOnly aria-label="复制链接" icon={<Icon name="copy" size="sm" />} onClick={() => void copy(item)} /></Tooltip>
-          <Popconfirm title="删除这个分享链接？" description="链接立即失效，照片一并删除，正在观看的双人场次会结束。无法恢复。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove(item)}>
+          <Popconfirm title="删除这个分享链接？" description="链接立即失效，照片一并删除。无法恢复。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove(item)}>
             <Tooltip title="删除链接"><Button variant="ghost" size="sm" iconOnly aria-label="删除链接" loading={removing === item.id} icon={<Icon name="trash" size="sm" />} /></Tooltip>
           </Popconfirm>
         </div>
@@ -330,7 +317,7 @@ export function FireworksTable(props: Props) {
     <section>
       <h2 className="mb-2 text-lg font-semibold">烟花分享链接</h2>
       <p className="mb-4 text-xs text-foreground-muted">
-        共 {all.length} 个有效链接 · 专属祝福 {all.length - rooms} · 双人同看 {rooms}。链接 30 天后自动清理，生成时不记录创建者。
+        共 {all.length} 个有效链接。链接 30 天后自动清理，生成时不记录创建者。
       </p>
       <Input.Search className="mb-4 max-w-md" placeholder="搜索文字、落款、贺卡或链接 ID" aria-label="搜索烟花分享链接" value={search} onChange={(event) => setSearch(event.target.value)} />
       <LoadError error={error} retry={() => void load()} />
@@ -340,7 +327,7 @@ export function FireworksTable(props: Props) {
         columns={columns}
         dataSource={items}
         locale={{ emptyText: search.trim() ? '没有匹配的链接' : '暂无有效链接' }}
-        scroll={{ x: 1240 }}
+        scroll={{ x: 1120 }}
         pagination={{ pageSize: 20, showTotal: (count) => `共 ${count} 个` }}
       />
       <Modal title="烟花详情" open={Boolean(selected)} onCancel={() => setSelected(null)} footer={null} centered width={720} destroyOnHidden>

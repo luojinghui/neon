@@ -153,7 +153,6 @@ export type AdminGame = { id: GameId; items: AdminGamePlayer[] };
 
 export type AdminFireworksItem = {
   id: string;
-  kind: 'show' | 'room';
   created: number;
   expires: number;
   messages: string[];
@@ -166,5 +165,4 @@ export type AdminFireworksItem = {
   voice: boolean;
   backdrop?: Backdrop;
   card?: Card;
-  online: number;
 };

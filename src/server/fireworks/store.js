@@ -14,7 +14,6 @@ const waiting = 60 * 60 * 1000;
 const idPattern = /^[a-f0-9]{32}$/;
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const unit = z.number().min(0).max(1);
-const shot = z.strictObject({ x: unit, y: unit, color });
 const outline = z.array(z.tuple([unit, unit])).max(1400);
 // p1 encodes one 24-bit particle as four unpadded base64 characters.
 const particles = z.string().refine((value) => {
@@ -95,7 +94,8 @@ const card = z.strictObject({
 });
 const creation = z
   .strictObject({
-    kind: z.enum(['show', 'room']),
+    // Older editors still submit room. Always publish a standalone show.
+    kind: z.enum(['show', 'room']).transform(() => 'show'),
     show: z.union([story, legacy]),
     card: card.optional(),
     // Upload tokens: the backdrop photo and the photo in the card window.
@@ -115,11 +115,10 @@ function owns(entry, key) {
 
 function summarize(id, entry) {
   if (!entry) return null;
-  const { kind, show, card, expires } = entry;
+  const { show, card, expires } = entry;
   const messages = show.sequence ? show.sequence.filter((item) => typeof item === 'string') : [show.text];
   return {
     id,
-    kind,
     created: expires - lifetime,
     expires,
     messages: messages.filter((item) => item.trim()),
@@ -162,7 +161,10 @@ function createStore(
       if (error.code === 'ENOENT') return null;
       throw error;
     }
-    if (record.expires > now()) return record;
+    if (record.expires > now()) {
+      record.kind = 'show';
+      return record;
+    }
     await remove(id);
     return null;
   }
@@ -257,4 +259,4 @@ function createStore(
   return { read, create, revoke, list, discard, cleanup, savePhoto, readPhoto };
 }
 
-module.exports = { createStore, lifetime, owns, shot };
+module.exports = { createStore, lifetime };

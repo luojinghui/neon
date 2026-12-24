@@ -60,7 +60,7 @@ export type Shell = Shot & {
   mute?: boolean;
   quiet?: boolean;
 };
-export type LinkRecord = { kind: 'room' | 'show'; expires: number; id: string; key: string; look?: Pick<Look, 'gift' | 'palette'> };
+export type LinkRecord = { expires: number; id: string; key: string; look?: Pick<Look, 'gift' | 'palette'> };
 export const duration = 60;
 export const showDuration = (show: Show): number => show.duration ?? duration;
 export const palette = ['#ffc078', '#ff9eb0', '#be9aff', '#79ceff', '#82e9ce', '#fff6e6'];

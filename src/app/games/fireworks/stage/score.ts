@@ -247,13 +247,6 @@ export function endingAge({ at, end }: Pick<Finale, 'at' | 'end'>, time: number)
   return settle + ((age - settle) * (leave - settle)) / (rest - settle);
 }
 
-/** 双人同看时按服务器时间推算进度：到许愿点停住，第一次松手后继续。 */
-export function pairedTime(now: number, start: number, wish?: number, wished = 0) {
-  const time = (now - start) / 1000;
-  if (wish === undefined || time < wish) return time;
-  return wished ? wish + Math.max(0, now - Math.max(wished, start + wish * 1000)) / 1000 : wish;
-}
-
 /** 名字、文字分行：竖屏五个字以内一行，再长就均分成几行；横屏一行可以放到十四个字。 */
 export function wrapText(value: string, wide = false) {
   const chars = characters(value.trim()).filter((c, i, all) => c.trim() || (i > 0 && !/\p{Extended_Pictographic}/u.test(all[i + 1] ?? '')));

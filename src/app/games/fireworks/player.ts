@@ -10,8 +10,6 @@ type Clip = { end: number; done: () => void };
 export type Wishing = 'ask' | 'hold' | 'full' | 'short' | 'auto' | null;
 type Hooks = {
   wish?: (state: Wishing) => void;
-  /** Two people watching: the server decides when the wish is granted. */
-  send?: () => boolean;
 };
 
 export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time: number | null) => void, hooks: Hooks = {}) {
@@ -37,7 +35,7 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
   const bursts: Shell[] = [];
   // The second score waits at `wish`. While parked, `start` moves with the
   // clock, so the playhead stands still but the scene keeps living.
-  let parked: { since: number; tried: number; sent?: number } | undefined,
+  let parked: { since: number; tried: number } | undefined,
     granted = false,
     held = 0,
     charge = 0,
@@ -58,17 +56,16 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     charge = granted ? 1 : 0;
     tell(null);
   }
-  /** Lets the show run on from the wish. `time` keeps two viewers together. */
-  function grant(time = plan.stage?.wish ?? 0) {
-    if (!plan.stage || granted || start === null) return;
+  function letGo() {
+    if (!parked || !plan.stage || start === null) return;
     const now = frozen ?? clock();
-    if (parked) held = now - parked.since;
+    held = now - parked.since;
     parked = undefined;
     granted = true;
     pressing = false;
-    if (time >= plan.stage.wish) start = now - time;
+    start = now - plan.stage.wish;
     tell(null);
-    if (frozen === null) resume(time >= plan.stage.wish ? time : now - start);
+    if (frozen === null) resume(plan.stage.wish);
   }
   function wait(now: number, dt: number) {
     const { wish } = plan.stage!;
@@ -81,12 +78,6 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     }
     start = now - wish;
     held = now - parked.since;
-    if (parked.sent !== undefined) {
-      // A dropped connection must not leave anyone waiting forever.
-      charge = Math.min(1, charge + dt / 0.4);
-      if (now - parked.sent > 2.5) grant();
-      return;
-    }
     const alone = auto ? held > 0.5 : held > PATIENCE && !parked.tried;
     if (pressing || alone) charge = Math.min(1, charge + dt / CHARGE);
     else charge = Math.max(0, charge - dt * 1.6);
@@ -103,12 +94,6 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     else if (parked.tried && now - parked.tried > PATIENCE) parked.tried = 0;
     else tell(parked.tried ? 'short' : 'ask');
     if (alone && charge >= 1) letGo();
-  }
-  function letGo() {
-    if (!parked || parked.sent !== undefined) return;
-    pressing = false;
-    if (!auto && hooks.send?.()) parked.sent = frozen ?? clock();
-    else grant();
   }
   let timer: number | undefined;
 
@@ -252,9 +237,8 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     center: scene.center,
     focus: scene.focus,
     size: scene.size,
-    grant,
     press() {
-      if (!parked || parked.sent !== undefined || frozen !== null || auto) return false;
+      if (!parked || frozen !== null || auto) return false;
       pressing = true;
       return true;
     },
@@ -297,22 +281,18 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
       play(Math.min(offset, plan.duration - 0.01), song);
       if (paused) toggle();
     },
-    // A solo capture starts at the opening and returns to the old playhead.
-    // A live room must never rewind, pause or desynchronise either viewer.
-    capture(live: boolean, song?: AudioBuffer) {
+    // Capture from the opening, then return to the old playhead.
+    capture(song?: AudioBuffer) {
       const offset = start === null ? null : Math.max(0, (frozen ?? clock()) - start);
       const segment = clip;
       const paused = frozen !== null;
-      scene.setRecording(true, live);
-      recording = !live;
-      if (!live) {
-        play(0, song);
-        scene.render(show, 0, clock(), soft, false, wishing());
-      }
+      scene.setRecording(true);
+      recording = true;
+      play(0, song);
+      scene.render(show, 0, clock(), soft, false, wishing());
       return () => {
         scene.setRecording(false);
         recording = false;
-        if (live) return false;
         if (offset === null) {
           stop();
           progress(plan.duration);
@@ -326,11 +306,11 @@ export function player(canvas: HTMLCanvasElement, audio: Sound, progress: (time:
     ambience(enabled: boolean) {
       ambientOn = enabled;
     },
-    fire(shot: Shot, age = 0) {
-      const at = clock() + 0.9 - age;
+    fire(shot: Shot) {
+      const at = clock() + 0.9;
       scene.fire({ ...shot, at });
       const burst = { ...shot, at, size: 0.9 };
-      if (age < 0.25) void audio.effect(true, burst);
+      void audio.effect(true, burst);
       bursts.push(burst);
       bursts.sort((a, b) => a.at - b.at);
     },

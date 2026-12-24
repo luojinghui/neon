@@ -4,9 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { io, type Socket } from 'socket.io-client';
 import { TopBar, TopBarBack } from '@/components/topbar';
-import { Button, buttonClassName } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
@@ -16,7 +15,6 @@ import { StepHeader, type SheetSize } from './StepHeader';
 import { Sound } from './sound';
 import { player, type Wishing } from './player';
 import { castShow } from './stage/match';
-import { pairedTime } from './stage/score';
 import { ShareCode } from './ShareCode';
 import { shore } from './landscape';
 import { Editor, OutlinePreview, pages, isStep, type Page, type Photo } from './Editor';
@@ -33,7 +31,7 @@ import { openPicture } from './card/photo';
 import { useCard } from './card/useCard';
 import { readDraft, useAutosave, type Parts, type Saved, type Track } from './draft';
 import { decodeSong } from './media';
-import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment, type Show, type LinkRecord, type Shot } from './show';
+import { initial, clipRange, replyShow, showDuration, sequenceFor, type Segment, type Show, type LinkRecord } from './show';
 import styles from './fireworks.module.css';
 
 const loadGift = () => import('./card/GiftCard');
@@ -41,9 +39,8 @@ const GiftCard = dynamic(loadGift, { ssr: false });
 const CardFields = dynamic(() => import('./card/CardEditor').then((mod) => mod.CardFields), { ssr: false });
 const CardEditor = dynamic(() => import('./card/CardEditor'), { ssr: false });
 
-type Panel = 'edit' | 'show' | 'invite' | 'options' | 'history' | 'copy' | 'code' | null;
+type Panel = 'edit' | 'show' | 'options' | 'history' | 'copy' | 'code' | null;
 type Received = { show: Show; card: Card };
-type State = { members: string[]; host: string; start: number; wished?: number; now: number };
 const prompts: Record<Exclude<Wishing, null>, string> = {
   ask: '长按，许个愿',
   hold: '闭上眼睛，想一件事',
@@ -54,7 +51,6 @@ const prompts: Record<Exclude<Wishing, null>, string> = {
 const titles = {
   edit: '创作',
   show: '分享',
-  invite: '邀请对方',
   options: '观赏设置',
   history: '分享记录',
   copy: '链接已生成',
@@ -81,12 +77,12 @@ function SoundIcon({ on }: { on: boolean }) {
   );
 }
 
-function Invitation({ id, code }: { id: string; code?: () => void }) {
+function ShareLink({ id, code }: { id: string; code?: () => void }) {
   const [copied, setCopied] = useState('');
   return (
     <div className={styles.field}>
       <div className={styles.row}>
-        <Input aria-label="邀请链接" value={link(id)} readOnly onFocus={(e) => e.target.select()} />
+        <Input aria-label="分享链接" value={link(id)} readOnly onFocus={(e) => e.target.select()} />
         <Button
           aria-label="复制"
           title="复制"
@@ -250,14 +246,8 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   const [records, setRecords] = useState<LinkRecord[]>([]);
   const [record, setRecord] = useState<LinkRecord>();
   const [cover, setCover] = useState(!!id);
-  const [linkKind, setKind] = useState<LinkRecord['kind']>();
-  // 对方不在也能自己看：同一条链接按单人播放，不再连接房间。
-  const [solo, setSolo] = useState(false);
-  const [canSolo, setCanSolo] = useState(false);
-  const kind = solo ? 'show' : linkKind;
+  const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState('');
-  const [room, setRoom] = useState<State>();
-  const [offline, setOffline] = useState(false);
   const [asShared, setAsShared] = useState(false);
   const draft = useCard(show.theme, source?.card, saved && { ...saved.card, picture: saved.picture });
   const { setPicture } = draft;
@@ -265,12 +255,11 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   const resume = useRef(0);
   const trialShared = useRef(true);
   const card = received ?? draft.card;
-  // 烟花按卡片换上主角花型、名字和配色。双人的房主不看卡片，但两边的时间线必须一致。
+  // 即使卡片组件加载失败，烟花仍按卡片选用花型、名字和配色。
   const [sealed, setSealed] = useState<Card>();
   const cast = id ? sealed : card;
   const staging = useCallback((model: Show) => castShow(model, cast), [cast]);
   const staged = useMemo(() => staging(show), [staging, show]);
-  const wishAt = useMemo(() => sequenceFor(staged).stage?.wish, [staged]);
   const alive = show.version === 2;
   const caption = useDedication(staged, time, audio, !muted && !paused && !recording.capturing && !recording.result);
   const backdrop = useBackdrop(engine, canvas, show.backdrop, setShow, alive, saved && { ...saved.backdrop, photo: saved.scenery });
@@ -308,21 +297,16 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
       live = false;
     };
   }, [recorded]);
-  const socket = useRef<Socket | null>(null);
   const last = useRef(0);
-  const host = !!room?.host && room.host === socket.current?.id;
-  const together = kind === 'room' && !cover;
-  const relay = useRef(false);
   const playing = time !== null && time < duration;
   const finished = time === duration;
   const editable = !id;
-  const paired = !offline && !!room?.host && room.members.length === 2;
   const editing = panel === 'edit';
   // 挑选背景时可以直接拖动上方的画面：照片用来取景，其他场景环视。
   const framing = editing && page === 'scene';
   // 礼物和卡片盖住夜空的阶段；编辑面板里的小预览不算。
   const wrapped = !!gift && gift !== 'gone' && !editing;
-  const viewing = !cover && (editable ? time !== null : kind === 'show' || (together && playing));
+  const viewing = !cover && time !== null;
   const home = editable && time === null;
   const playbackSong = asShared || !editable ? undefined : song;
   const [focusWithin, setFocusWithin] = useState(false);
@@ -331,7 +315,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   const { reveal } = viewer;
   const [shifted, setShifted] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const invite = records.find((x) => x.id === id);
+  const ownLink = records.some((item) => item.id === id);
 
   function settle() {
     if (!framing) return;
@@ -350,23 +334,13 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
     const instance = player(canvas.current!, audio, (value) => {
       setTime(value);
       if (value === null) reveal();
-    }, {
-      wish: setWish,
-      send: () => {
-        if (!relay.current || !socket.current?.connected) return false;
-        socket.current.emit('wish');
-        return true;
-      }
-    });
+    }, { wish: setWish });
     engine.current = instance;
-    const localRecords = historyItems();
-    setRecords(localRecords);
+    setRecords(historyItems());
     let cancelled = false;
     if (id)
       read(id)
         .then(async (entry) => {
-          // The host already chose to enter from the creation or history panel.
-          const host = entry.kind === 'room' && localRecords.some((item) => item.id === id);
           // 卡片代码加载失败时退回原有封面，烟花仍可观看。
           // 背景照片取不到时显示湖畔，烟花照常。
           const scenery = async () => {
@@ -376,9 +350,9 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
             return photo;
           };
           // 画窗照片取不到时，窗里仍是远处的夜空。
-          const picture = !host && entry.card?.photo ? readPhoto(id, '/card').then(openPicture).catch(() => undefined) : undefined;
+          const picture = entry.card?.photo ? readPhoto(id, '/card').then(openPicture).catch(() => undefined) : undefined;
           const [ready, photo, framed] = await Promise.all([
-            !host && entry.card && loadGift().catch(() => null),
+            entry.card && loadGift().catch(() => null),
             scenery(),
             picture
           ]);
@@ -386,14 +360,13 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
             if (framed) URL.revokeObjectURL(framed.url);
             return;
           }
-          if (host) setCover(false);
           if (ready) {
             setReceived(entry.card);
             setPicture(framed);
             setGift('sealed');
           }
           setSealed(entry.card);
-          setKind(entry.kind);
+          setLoaded(true);
           setBackdropPhoto(photo);
           setShow(entry.show);
         })
@@ -457,67 +430,16 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
     return focus && (kept ? focus : { ...focus, ...focus.before });
   }, [kept]);
   useEffect(() => {
-    relay.current = together;
-  }, [together]);
-  useEffect(() => {
     engine.current?.ambience(home && !panel && !gifted && !muted && fx);
   }, [home, panel, gifted, muted, fx]);
   useEffect(() => {
     audio.settings(!muted && fx, !muted && music);
   }, [audio, muted, fx, music]);
 
-  useEffect(() => {
-    if (!together) return;
-    const client = io('/fireworks', { path: '/im', auth: { id, key: invite?.key }, forceNew: true });
-    socket.current = client;
-    let offset = 0,
-      started = 0,
-      wished = 0;
-    client.on('state', (state: State) => {
-      offset = Date.now() - state.now;
-      setOffline(false);
-      setRoom(state);
-      if (state.start && state.start !== started) {
-        started = state.start;
-        wished = state.wished ?? 0;
-        const elapsed = pairedTime(state.now, started, wishAt, wished);
-        setKept(false);
-        if (elapsed < duration) engine.current?.play(elapsed);
-        else setTime(duration);
-        setPanel(null);
-        // 正在重看卡片时开场，直接回到夜空。
-        setGift((now) => now && (now === 'gone' ? now : 'leaving'));
-      } else if (state.start && state.wished && state.wished !== wished) {
-        // 两个人谁先松手都算，服务端只认第一次。
-        wished = state.wished;
-        engine.current?.grant(pairedTime(state.now, started, wishAt, wished));
-      }
-    });
-    client.on('shot', (s: Shot) => engine.current?.fire(s, Math.max(0, (Date.now() - offset - s.at) / 1000)));
-    client.on('disconnect', () => {
-      started = 0;
-      setOffline(true);
-      engine.current?.stop();
-    });
-    client.on('connect_error', () => setOffline(true));
-    client.on('ended', (reason: string, alone?: boolean) => {
-      engine.current?.stop();
-      setFailure(reason);
-      setCanSolo(!!alone);
-      setPanel(null);
-      setCover(true);
-    });
-    return () => {
-      client.removeAllListeners();
-      client.disconnect();
-      socket.current = null;
-    };
-  }, [id, together, invite?.key, duration, wishAt]);
-
   function preview(shared = false, segment?: Segment, draftShow = show, lead = 0) {
     const model = staging(draftShow);
     const range = segment === undefined ? undefined : clipRange(model, segment);
-    if (kind === 'show') {
+    if (!editable) {
       setFocusWithin(false);
       // 带卡片的链接在拆封时已请求过，推近途中再改变尺寸会跳位。
       if (!gift) viewer.enter();
@@ -543,7 +465,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
     );
   }
   function unwrap() {
-    if (kind === 'show') viewer.enter();
+    if (!editable) viewer.enter();
     const context = audio.unlock();
     return muted || !fx ? undefined : context;
   }
@@ -566,22 +488,11 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   }
   function watch(button?: HTMLElement) {
     setGift('leaving');
-    if (kind === 'room') audio.unlock();
-    else {
-      const from = kept ? 0 : resume.current;
-      preview(editable ? trialShared.current : true, undefined, show, alive && !from ? 0.75 : 0);
-      if (from) engine.current?.seek(from);
-      else if (alive) kindle(button);
-    }
+    const from = kept ? 0 : resume.current;
+    preview(editable ? trialShared.current : true, undefined, show, alive && !from ? 0.75 : 0);
+    if (from) engine.current?.seek(from);
+    else if (alive) kindle(button);
     setCover(false);
-  }
-  function watchAlone() {
-    setSolo(true);
-    setFailure('');
-    setCover(false);
-    setGift((now) => now && 'gone');
-    viewer.enter();
-    preview(true);
   }
   function clearAll() {
     confirm({
@@ -634,19 +545,16 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
     } else turn(cardSettings ? 'card' : 'main');
   }
   function fire(x: number, y: number) {
-    if (!engine.current || cover || wrapped || paused || offline || panel || Date.now() - last.current < 175) return;
+    if (!engine.current || cover || wrapped || paused || panel || Date.now() - last.current < 175) return;
     audio.unlock();
     last.current = Date.now();
     const [wx, wy] = engine.current.toWorld(x, y);
-    const point = { x: wx, y: wy, color: show.color };
-    if (together) socket.current?.volatile.emit('shot', point);
-    else engine.current?.fire({ ...point, at: 0, seed: Math.random() });
+    engine.current.fire({ x: wx, y: wy, color: show.color, at: 0, seed: Math.random() });
   }
   async function create() {
     setBusy(true);
     try {
       const item = await publish(
-        'room',
         show,
         draft.snapshot(),
         {
@@ -672,7 +580,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
   function remove(item: LinkRecord) {
     confirm({
       title: '删除分享记录？',
-      content: '删除后链接立即失效，正在进行的双人观看也会结束。',
+      content: '删除后链接立即失效。',
       okText: '确认删除',
       cancelText: '取消',
       okButtonProps: { danger: true },
@@ -693,9 +601,9 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
     reset();
     open('show');
   }
-  const again = { label: kind === 'room' ? '一起看' : kept ? '再看一次' : '看烟花', run: watch };
+  const again = { label: kept ? '再看一次' : '看烟花', run: watch };
   // 收到的卡片看完以后先请对方回赠，自己完整预览过的作品接着去分享。
-  const onward = !kept || invite ? undefined : received ? { label: '回赠一张', run: sendBack } : editable ? { label: '去分享', run: shareNow } : undefined;
+  const onward = !kept || ownLink ? undefined : received ? { label: '回赠一张', run: sendBack } : editable ? { label: '去分享', run: shareNow } : undefined;
   const cardActions = onward ? { action: onward, second: again } : { action: again };
   const mute = (
     <Button
@@ -757,13 +665,6 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
       }}
     />
   );
-  function pairStatus() {
-    if (offline) return '正在重连…';
-    if (!room) return '连接中…';
-    if (!paired) return '等待对方加入';
-    if (finished) return '观看结束';
-    return host ? '对方已加入' : '等待对方开场';
-  }
   const title = panel ? titles[panel] : '';
   const clear = (
     <Button
@@ -794,12 +695,11 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
       }}
       onPointerDown={reveal}
     >
-      {!together &&
-        (finished ? (
-          <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
-        ) : (
-          pause
-        ))}
+      {finished ? (
+        <Button variant="ghost" aria-label="再看一次" icon={<Icon name="redo" />} onClick={() => preview(asShared)} />
+      ) : (
+        pause
+      )}
       <input
         type="range"
         aria-label="播放进度"
@@ -807,7 +707,6 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
         max={duration}
         step={0.1}
         value={Math.max(0, time ?? 0)}
-        disabled={together}
         onChange={(e) => {
           reveal();
           engine.current?.seek(e.currentTarget.valueAsNumber, playbackSong);
@@ -816,9 +715,9 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
       <time>{seconds(Math.max(0, time ?? 0))}</time>
       <Button
         variant="ghost"
-        title={together ? '录制当前画面' : '从头录制'}
+        title="从头录制"
         icon={<Icon name="video-camera" />}
-        onClick={() => void recording.start(together, !muted && (fx || music), playbackSong)}
+        onClick={() => void recording.start(!muted && (fx || music), playbackSong)}
       >
         录制
       </Button>
@@ -969,8 +868,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
             primaryAction={mute}
             inlineIcons
             right={[
-              // 双人播放由房主控制进度，中途离开会丢掉这一场，等候时再看。
-              !together && seeAgain,
+              seeAgain,
               !finished && clear,
               home ? settings : center,
               editable && !home && (
@@ -1000,18 +898,13 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
               <p role="alert">{failure}</p>
               <div className={styles.row}>
                 <Button onClick={() => location.reload()}>重试</Button>
-                {canSolo && (
-                  <Button variant="primary" onClick={watchAlone}>
-                    先自己看
-                  </Button>
-                )}
               </div>
             </div>
-          ) : !kind ? (
+          ) : !loaded ? (
             <p role="status">准备中…</p>
           ) : (
             <div className={styles.card}>
-              <h1 className="text-heading font-medium">{kind === 'show' ? '为你，放一场烟花' : '一起看烟花'}</h1>
+              <h1 className="text-heading font-medium">为你，放一场烟花</h1>
               <div className={styles.row}>
                 <Button
                   size="lg"
@@ -1019,12 +912,11 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                   variant="primary"
                   icon={<Icon name="caret-right-filled" />}
                   onClick={() => {
-                    if (kind === 'show') preview(true);
-                    else audio.unlock();
+                    preview(true);
                     setCover(false);
                   }}
                 >
-                  {kind === 'show' ? '开始观看' : '一起看'}
+                  开始观看
                 </Button>
                 {mute}
               </div>
@@ -1033,10 +925,9 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
         </div>
       ) : (
         <>
-          {together && time !== null && time < 0 && <div className={styles.count}>{Math.ceil(-time)}</div>}
           <div className={styles.bottom} hidden={recording.capturing || !!recording.result}>
             {caption && <p className={styles.hint}>{caption}</p>}
-            {received && !invite && finished && gift === 'gone' && (
+            {received && !ownLink && finished && gift === 'gone' && (
               <div className={styles.create}>
                 <Button
                   data-pill=""
@@ -1072,49 +963,6 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                 )}
                 {timeline}
               </div>
-            )}
-            {together && !playing && (
-              <>
-                <p role="status" className={styles.hint}>
-                  {pairStatus()}
-                </p>
-                <div className={styles.dock}>
-                  <Link href="/games/fireworks" replace className={buttonClassName({ variant: 'ghost' })}>
-                    离开
-                  </Link>
-                  {host && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        aria-label="邀请"
-                        title="邀请"
-                        icon={<Icon name="share" />}
-                        onClick={() => open('invite')}
-                      />
-                      <Button
-                        variant="primary"
-                        disabled={!paired}
-                        onClick={() => {
-                          audio.unlock();
-                          socket.current?.emit('start');
-                        }}
-                      >
-                        {finished ? '重播' : '开始'}
-                      </Button>
-                    </>
-                  )}
-                  {!invite && !finished && (
-                    <Button variant="primary" onClick={watchAlone}>
-                      先自己看
-                    </Button>
-                  )}
-                  {seeAgain}
-                  {mute}
-                  {viewer.fullscreen && (
-                    <Button variant="ghost" aria-label="退出全屏" icon={<Icon name="fullscreen-exit" />} onClick={viewer.exit} />
-                  )}
-                </div>
-              </>
             )}
           </div>
         </>
@@ -1300,7 +1148,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                 </div>
               )}
               <small>
-                对方先拆卡片，再等你一起看，也可以先自己看。链接 30 天内有效。
+                对方拆开卡片就能看烟花。链接 30 天内有效。
                 {show.outlines.length > 0 && '仅分享粒子，人物仍可被认出。'}
                 {song && '音乐只分享节拍。'}
                 {(show.backdrop?.scene === 'photo' || draft.picture) && '照片会随链接上传，持有链接的人可以看到。'}
@@ -1328,17 +1176,12 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
           {panel === 'copy' && record && (
             <>
               <p>
-                {record.kind === 'room' ? '双人邀请' : '专属祝福'} · {new Date(record.expires).toLocaleDateString()} 到期
+                专属祝福 · {new Date(record.expires).toLocaleDateString()} 到期
               </p>
-              <Invitation id={record.id} />
-              <Button variant={record.kind === 'room' ? undefined : 'primary'} icon={<Icon name="qrcode" />} onClick={() => showCode(record, 'copy')}>
+              <ShareLink id={record.id} />
+              <Button variant="primary" icon={<Icon name="qrcode" />} onClick={() => showCode(record, 'copy')}>
                 二维码
               </Button>
-              {record.kind === 'room' && (
-                <Button variant="primary" onClick={() => location.assign(link(record.id))}>
-                  等待对方
-                </Button>
-              )}
             </>
           )}
           {panel === 'history' && (
@@ -1348,7 +1191,7 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                 <div key={item.id} className={styles.section}>
                   <div className={styles.between}>
                     <Link href={link(item.id)}>
-                      {item.kind === 'room' ? '双人同看' : '查看祝福'} · {new Date(item.expires).toLocaleDateString()} 到期
+                      查看祝福 · {new Date(item.expires).toLocaleDateString()} 到期
                     </Link>
                     <Button
                       size="sm"
@@ -1359,12 +1202,11 @@ function Stage({ id, source, reply, saved, editNow, restart }: StageProps) {
                       onClick={() => remove(item)}
                     />
                   </div>
-                  <Invitation id={item.id} code={() => showCode(item, 'history')} />
+                  <ShareLink id={item.id} code={() => showCode(item, 'history')} />
                 </div>
               ))}
             </>
           )}
-          {panel === 'invite' && <Invitation id={id} code={invite && (() => showCode(invite, 'invite'))} />}
           {panel === 'code' && record && <ShareCode record={record} />}
           {error && <p role="alert">{error}</p>}
         </div>

@@ -104,7 +104,7 @@ function burst(c: Pen, x: number, y: number, r: number, colors: string[], alpha:
 
 const FONT = '"Yuanti SC","PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",sans-serif';
 export type CodeLook = Pick<Look, 'gift' | 'palette'>;
-export async function paintPoster({ url, kind, expires, look }: { url: string; kind: 'show' | 'room'; expires: number; look?: CodeLook }) {
+export async function paintPoster({ url, expires, look }: { url: string; expires: number; look?: CodeLook }) {
   const [W, H] = codeSize, c = surface(W, H);
   const [, bg1, bg2, bg3, accent, foil, sheet, ink, , extra] = palettes[look?.palette ?? 'strawberry'];
   const motif = look ? motifs[look.gift] : 'heart', flag = extra.flag2 ?? foil;
@@ -152,7 +152,7 @@ export async function paintPoster({ url, kind, expires, look }: { url: string; k
   c.textBaseline = 'middle';
   c.fillStyle = dark;
   c.font = `800 62px ${FONT}`;
-  c.fillText(kind === 'room' ? '扫码一起看烟花' : '扫码拆礼物', W / 2, y + 812);
+  c.fillText('扫码拆礼物', W / 2, y + 812);
   c.globalAlpha = 0.72;
   c.font = `500 30px ${FONT}`;
   const day = new Date(expires);
