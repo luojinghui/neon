@@ -2,7 +2,7 @@ import { drawSky, drawTrail } from './sky';
 import type { Trail } from './journey';
 import { canvasFont } from '../canvasFont';
 import { diveTargetAhead, WORLD, type FailureCause, type GameEvent, type GameState, type Hazard } from './engine';
-import { mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
+import { mixColor, mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
 
 interface Particle {
   x: number;
@@ -31,27 +31,10 @@ interface FloatingPop {
   y: number;
   vy: number;
   text: string;
-  subtext?: string;
   color: string;
   life: number;
   maxLife: number;
   scale: number;
-}
-
-interface AmbientMote {
-  x: number;
-  y: number;
-  r: number;
-  speedX: number;
-  speedY: number;
-  phase: number;
-}
-
-interface StarDot {
-  x: number;
-  y: number;
-  r: number;
-  phase: number;
 }
 
 /** 站点换景的渐变时长（秒）。 */
@@ -72,36 +55,16 @@ export class StickFxLayer {
   private sceneFrom: StickScene | null = null;
   private sceneTo: StickScene | null = null;
   private sceneT = 1;
+  get weatherStrength() {
+    return this.weather && !this.reducedMotion ? this.sceneT : 0;
+  }
   private sceneNow: StickScene | null = null;
   particles: Particle[] = [];
   ripples: Ripple[] = [];
   pops: FloatingPop[] = [];
-  private motes: AmbientMote[] = [];
-  private stars: StarDot[] = [];
   /** 重开前的最后一帧，盖在新画面上淡出。 */
   private lastFrame: HTMLCanvasElement | null = null;
   private fade = 0;
-
-  constructor() {
-    for (let i = 0; i < 24; i++) {
-      this.motes.push({
-        x: Math.random(),
-        y: Math.random() * 0.78,
-        r: 1.2 + Math.random() * 2.2,
-        speedX: -0.012 - Math.random() * 0.018,
-        speedY: 0.004 + Math.random() * 0.009,
-        phase: Math.random() * Math.PI * 2
-      });
-    }
-    for (let i = 0; i < 42; i++) {
-      this.stars.push({
-        x: Math.random(),
-        y: Math.random() * 0.48,
-        r: 0.7 + Math.random() * 1.4,
-        phase: Math.random() * Math.PI * 2
-      });
-    }
-  }
 
   reset() {
     this.particles = [];
@@ -146,15 +109,14 @@ export class StickFxLayer {
   consumeEvents(events: GameEvent[], theme: StickScene) {
     for (const ev of events) {
       if (ev.type === 'stick-land') {
-        this.spawnBurst(ev.x, ev.y, ev.isBullseye ? 10 : 6, theme.pillarRim, 'circle', 95);
+        this.spawnBurst(ev.x, ev.y, ev.isBullseye ? 0 : 3, theme.pillarRim, 'circle', 95);
       } else if (ev.type === 'bullseye') {
-        this.spawnBurst(ev.x, ev.y - 4, 16, theme.bullseyeColor, 'heart', 170);
-        this.spawnBurst(ev.x, ev.y - 4, 10, '#fff5f5', 'star', 135);
+        this.spawnBurst(ev.x, ev.y - 4, 5, theme.bullseyeColor, 'heart', 170);
         this.ripples.push({
           x: ev.x,
           y: ev.y,
           radius: 6,
-          maxRadius: 68,
+          maxRadius: 34,
           alpha: 0.9,
           color: theme.bullseyeColor
         });
@@ -163,7 +125,6 @@ export class StickFxLayer {
           y: ev.y - 26,
           vy: -68,
           text: `+${ev.points}`,
-          subtext: ev.combo > 1 ? `×${ev.combo}` : undefined,
           color: theme.bullseyeColor,
           life: 0,
           maxLife: 0.95,
@@ -181,7 +142,7 @@ export class StickFxLayer {
           scale: 0.95
         });
       } else if (ev.type === 'coin') {
-        this.spawnBurst(ev.x, ev.y, 12, theme.coinFill, 'star', 145);
+        this.spawnBurst(ev.x, ev.y, 4, theme.coinFill, 'star', 145);
         this.ripples.push({
           x: ev.x,
           y: ev.y,
@@ -211,10 +172,10 @@ export class StickFxLayer {
       } else if (ev.type === 'hazard-pass') {
         this.spawnBurst(ev.x, ev.y - 14, 6, theme.hazardEdge, 'circle', 60);
       } else if (ev.type === 'shield-ready') {
-        this.spawnBurst(ev.x, ev.y - 16, 14, theme.coinFill, 'star', 150);
+        this.spawnBurst(ev.x, ev.y - 16, 4, theme.coinFill, 'star', 150);
         this.addRipple(ev.x, ev.y - 16, 10, 58, theme.coinFill);
       } else if (ev.type === 'rescue') {
-        this.spawnBurst(ev.x, ev.y, 20, theme.coinFill, 'star', 190);
+        this.spawnBurst(ev.x, ev.y, 7, theme.coinFill, 'star', 190);
         this.addRipple(ev.x, ev.y, 14, 96, theme.coinFill);
         this.addRipple(ev.x, ev.y, 6, 60, theme.coinRim);
         this.pops.push({
@@ -228,14 +189,14 @@ export class StickFxLayer {
           scale: 1
         });
       } else if (ev.type === 'station') {
-        this.spawnBurst(ev.x, ev.y - 30, 18, theme.coinFill, 'star', 210);
-        this.spawnBurst(ev.x, ev.y - 30, 12, theme.pillarRim, 'circle', 150);
+        this.spawnBurst(ev.x, ev.y - 30, 6, theme.coinFill, 'star', 210);
       }
     }
   }
 
   /** 护盾救回途中的星光尾迹。 */
   trail(x: number, y: number, color: string) {
+    if (this.reducedMotion) return;
     this.particles.push({
       x: x + (Math.random() - 0.5) * 14,
       y: y + (Math.random() - 0.5) * 14,
@@ -262,6 +223,7 @@ export class StickFxLayer {
     shape: Particle['shape'],
     speed: number
   ) {
+    if (this.reducedMotion) return;
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
       const mag = speed * (0.45 + Math.random() * 0.75);
@@ -294,13 +256,6 @@ export class StickFxLayer {
       } else {
         this.sceneNow = mixScenes(this.sceneFrom, this.sceneTo, this.sceneT);
       }
-    }
-
-    for (const m of this.motes) {
-      m.x += m.speedX * clamped;
-      m.y += m.speedY * clamped;
-      if (m.x < -0.05) m.x = 1.05;
-      if (m.y > 0.85) m.y = -0.05;
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -337,13 +292,6 @@ export class StickFxLayer {
     }
   }
 
-  getMotes() {
-    return this.motes;
-  }
-
-  getStars() {
-    return this.stars;
-  }
 }
 
 function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
@@ -372,32 +320,23 @@ function drawTinyHeart(ctx: CanvasRenderingContext2D, x: number, y: number, size
   ctx.restore();
 }
 
-function drawParallaxHills(
-  ctx: CanvasRenderingContext2D,
-  viewW: number,
-  cameraX: number,
-  color: string,
-  baseY: number,
-  amp: number,
-  freq: number,
-  parallax: number,
-  seed: number
-) {
-  ctx.fillStyle = color;
+// Continuous profiles in world space keep the distant ridges still while
+// the camera slides. Small harmonics break up the edges of the foothills.
+function drawRidge(ctx: CanvasRenderingContext2D, width: number, camera: number,
+  color: string | CanvasGradient, baseline: number, distance: number) {
+  const step = 4;
+  const shift = camera * (.035 + distance * .035);
   ctx.beginPath();
-  ctx.moveTo(0, WORLD.height);
-  const step = 28;
-  const offset = cameraX * parallax;
-  for (let x = 0; x <= viewW + step; x += step) {
-    const wx = x + offset;
-    const y =
-      baseY +
-      Math.sin(wx * freq + seed) * amp +
-      Math.cos(wx * freq * 0.48 - seed * 1.7) * (amp * 0.55);
-    ctx.lineTo(x, y);
+  ctx.moveTo(-step, WORLD.height);
+  for (let x = -step - shift % step; x <= width + step; x += step) {
+    const u = (x + shift) * (.012 + distance * .002) + 8.5 * distance;
+    const crest = 21 * Math.sin(u) + 12 * Math.cos(u * 1.8) + 6 * Math.sin(3.4 * u)
+      + 2.6 * Math.cos(8.2 * u) + 1.3 * Math.sin(17 * u) + .7 * Math.cos(29 * u);
+    ctx.lineTo(x, baseline + crest * .76);
   }
-  ctx.lineTo(viewW + step, WORLD.height);
+  ctx.lineTo(width + step, WORLD.height);
   ctx.closePath();
+  ctx.fillStyle = color;
   ctx.fill();
 }
 
@@ -1058,70 +997,68 @@ export function renderStickScene(
   // 1. Sky Gradient
   const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD.height);
   skyGrad.addColorStop(0, theme.sky[0]);
-  skyGrad.addColorStop(0.54, theme.sky[1]);
-  skyGrad.addColorStop(1, theme.sky[2]);
+  skyGrad.addColorStop(.41, theme.sky[1]);
+  skyGrad.addColorStop(.615, theme.sky[2]);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-16, -16, viewW + 32, WORLD.height + 32);
 
-  // 2. Stars
+  // Sparse, still stars. No second layer of particles over the weather.
   if (theme.starsAlpha > 0) {
-    for (const s of fx.getStars()) {
-      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(state.time * 1.4 + s.phase));
-      ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * 0.72 * theme.starsAlpha).toFixed(3)})`;
+    ctx.save();
+    ctx.fillStyle = theme.celestial.color;
+    for (let i = 0; i < Math.min(40, viewW / 29); i++) {
+      ctx.globalAlpha = theme.starsAlpha * (.16 + .23 * ((i * .37) % 1));
       ctx.beginPath();
-      ctx.arc(s.x * viewW, s.y * WORLD.height, s.r, 0, Math.PI * 2);
+      ctx.arc(viewW * ((i * .618 + .07) % 1), 43 + ((i * 87.51) % 186), .6 + (i % 3) * .28, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
-  // 3. Aurora Ribbons (aurora theme)
   if (theme.auroraRibbons && theme.auroraAlpha > 0) {
-    theme.auroraRibbons.forEach((ribbonColor, idx) => {
-      ctx.save();
-      ctx.globalAlpha = theme.auroraAlpha;
-      ctx.fillStyle = ribbonColor;
-      ctx.beginPath();
-      const baseY = 140 + idx * 65;
-      const steps = Math.ceil(viewW / 40) + 1;
-      for (let i = 0; i <= steps; i++) {
-        const x = i * 40;
-        const wave = Math.sin(x * 0.008 + state.time * (0.55 + idx * 0.25) + idx * 2) * 34;
-        ctx.lineTo(x, baseY + wave);
-      }
-      for (let i = steps; i >= 0; i--) {
-        const x = i * 40;
-        const wave = Math.sin(x * 0.008 + state.time * (0.55 + idx * 0.25) + idx * 2) * 34;
-        ctx.lineTo(x, baseY + wave + 56);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    });
+    ctx.save();
+    const drift = fx.weather && !fx.reducedMotion ? 12 * Math.sin(state.time * .27) : 0;
+    const light = ctx.createLinearGradient(0, 105 + drift, 58, 357 + drift);
+    light.addColorStop(0, 'transparent');
+    light.addColorStop(.4, theme.auroraRibbons[1]);
+    light.addColorStop(.72, theme.auroraRibbons[0]);
+    light.addColorStop(1, 'transparent');
+    ctx.globalAlpha = theme.auroraAlpha * .72;
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, viewW, WORLD.platformTop);
+    ctx.restore();
   }
 
   // 4. Celestial Body (Sun / Moon)
   const celX = viewW * theme.celestial.xRatio;
   const celY = WORLD.height * theme.celestial.yRatio;
+  const halo = theme.celestial.radius * 4.2;
   const glowGrad = ctx.createRadialGradient(
     celX,
     celY,
     theme.celestial.radius * 0.4,
     celX,
     celY,
-    theme.celestial.radius * 2.5
+    halo
   );
   glowGrad.addColorStop(0, theme.celestial.glow);
-  glowGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  glowGrad.addColorStop(.33, mixColor(theme.celestial.glow, undefined, .72));
+  const clearGlow = mixColor(theme.celestial.glow, undefined, 1);
+  glowGrad.addColorStop(1, clearGlow);
   ctx.fillStyle = glowGrad;
   ctx.beginPath();
-  ctx.arc(celX, celY, theme.celestial.radius * 2.5, 0, Math.PI * 2);
+  ctx.arc(celX, celY, halo, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(celX, celY, theme.celestial.radius, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = theme.celestial.color;
+  const disk = ctx.createLinearGradient(0, celY - theme.celestial.radius, 0, celY + theme.celestial.radius);
+  disk.addColorStop(0, theme.celestial.color);
+  disk.addColorStop(.27, theme.celestial.color);
+  disk.addColorStop(1, theme.celestial.glow);
+  ctx.fillStyle = disk;
   ctx.fillRect(
     celX - theme.celestial.radius,
     celY - theme.celestial.radius,
@@ -1138,14 +1075,35 @@ export function renderStickScene(
   }
   ctx.restore();
 
-  // 5. Parallax Hills
-  drawParallaxHills(ctx, viewW, state.cameraX, theme.hills[0], 455, 36, 0.0055, 0.08, 1.2);
-  drawParallaxHills(ctx, viewW, state.cameraX, theme.hills[1], 505, 26, 0.0085, 0.16, 3.7);
+  drawSky(ctx, state, viewW, theme, fx.weatherStrength, fx.reducedMotion, fx.finish, fx.celebration);
+
+  // Leave a lit horizon behind the hero and a dark valley beneath the bridge.
+  ctx.save();
+  ctx.globalAlpha = .5;
+  drawRidge(ctx, viewW, state.cameraX, theme.hills[0], 397, 0);
+  const middle = ctx.createLinearGradient(0, 426, 0, 568);
+  middle.addColorStop(0, theme.hills[0]);
+  middle.addColorStop(1, theme.hills[1]);
+  ctx.globalAlpha = .84;
+  drawRidge(ctx, viewW, state.cameraX, middle, 451, 1);
+  const haze = ctx.createRadialGradient(celX, 408, 0, celX, 408, 210);
+  haze.addColorStop(0, theme.celestial.glow);
+  haze.addColorStop(1, clearGlow);
+  ctx.globalAlpha = .43;
+  ctx.fillStyle = haze;
+  ctx.fillRect(celX - 210, 198, 420, 420);
+  ctx.restore();
+  drawRidge(ctx, viewW, state.cameraX, theme.hills[1], 546, 2);
+  const valley = ctx.createLinearGradient(0, 519, 0, WORLD.height);
+  valley.addColorStop(0, 'transparent');
+  valley.addColorStop(1, theme.pillarTop);
+  ctx.fillStyle = valley;
+  ctx.fillRect(0, 519, viewW, WORLD.height - 519);
 
   // 6. Cyber Synthwave Grid (cyber theme)
   if (theme.gridAlpha > 0) {
     ctx.save();
-    ctx.globalAlpha = theme.gridAlpha;
+    ctx.globalAlpha = theme.gridAlpha * .4;
     ctx.strokeStyle = 'rgba(0, 245, 212, 0.14)';
     ctx.lineWidth = 1;
     const horizon = WORLD.platformTop - 22;
@@ -1168,18 +1126,6 @@ export function renderStickScene(
     }
     ctx.restore();
   }
-
-  // 7. Ambient Drifting Motes
-  ctx.fillStyle = theme.ambientColor;
-  if (fx.weather && !fx.reducedMotion) for (const m of fx.getMotes()) {
-    const mx = m.x * viewW;
-    const my = m.y * WORLD.height + Math.sin(state.time * 1.8 + m.phase) * 8;
-    ctx.beginPath();
-    ctx.arc(mx, my, m.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  drawSky(ctx, state, viewW, theme.id, fx.weather, fx.reducedMotion, fx.finish, fx.celebration);
 
   // ---- WORLD SPACE ----
   ctx.save();
@@ -1286,8 +1232,8 @@ export function renderStickScene(
 
     ctx.save();
     if (coin.gate) {
-      ctx.strokeStyle = '#b6f6ff';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(201,245,255,.86)';
+      ctx.lineWidth = 1.35;
       for (const r of [16, 21]) {
         ctx.beginPath();
         ctx.arc(coin.x, bobY, r, 0, Math.PI * 2);
@@ -1455,11 +1401,6 @@ export function renderStickScene(
     ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
     ctx.shadowBlur = 6;
     ctx.fillText(pop.text, pop.x, pop.y);
-    if (pop.subtext) {
-      ctx.font = canvasFont(13, 600);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(pop.subtext, pop.x, pop.y - 20);
-    }
     ctx.restore();
   }
 

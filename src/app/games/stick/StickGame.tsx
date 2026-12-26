@@ -312,10 +312,9 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
             if (celebrate) fx.celebration = 1.25;
             if (ev.type === 'path' && ev.step === 3) fx.finish = 2;
             const meter = celebrate ? '★★★' : '★'.repeat(data.total % 3) + '☆'.repeat(3 - data.total % 3);
-            const label = ev.type === 'path'
-              ? ev.step === 3 ? '星鲸现身' : '星雨小径 · ' + ev.step + '/3'
-              : (ev.combo === 2 ? '二连多亮一颗 ' : '') + meter;
-            setNote({ label: unlock ? label + ' · 解锁' + trails[unlock] : label });
+            if (unlock) setNote({ label: '解锁足迹 · ' + trails[unlock] });
+            else if (ev.type === 'bullseye') setNote({ label: (ev.combo === 2 ? '二连赠星　' : '') + meter });
+            else if (ev.step === 0) setNote({ label: '星雨小径' });
             if (unlock) void syncProgress();
           }
           switch (ev.type) {

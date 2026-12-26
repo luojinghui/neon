@@ -1,127 +1,153 @@
 import type { GameState } from './engine';
-import type { StickThemeId } from './themes';
+import type { StickScene } from './themes';
 import type { Trail } from './journey';
 
 type Brush = CanvasRenderingContext2D;
 
-// Decorative coordinates are functions of time only. Never consume map randomness.
-function meteor(ctx: Brush, x: number, y: number, length: number) {
-  const glow = ctx.createLinearGradient(x, y, x + length, y - length * .48);
-  glow.addColorStop(0, '#fffde0');
-  glow.addColorStop(1, 'rgba(140,230,255,0)');
-  ctx.strokeStyle = glow;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + length, y - length * .48);
-  ctx.stroke();
+// The landscape and weather never consume the game generator's random stream.
+function sample(i: number) {
+  const h = Math.imul(i ^ (i >>> 16), 0x45d9f3b);
+  return (Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0) / 4294967296;
 }
 
-function whale(ctx: Brush, x: number, y: number, size: number, alpha: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size, size);
-  ctx.rotate(-.18);
-  ctx.globalAlpha = alpha;
-  const body = ctx.createLinearGradient(0, -32, 0, 32);
-  body.addColorStop(0, '#75bfff');
-  body.addColorStop(1, '#f3ffff');
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(-75, 0);
-  ctx.bezierCurveTo(-12, -12, 26, -53, 74, -21);
-  ctx.bezierCurveTo(111, 14, 29, 62, -75, 7);
-  ctx.quadraticCurveTo(-88, 18, -112, 11);
-  ctx.quadraticCurveTo(-98, -1, -84, 1);
-  ctx.quadraticCurveTo(-101, -9, -100, -27);
-  ctx.quadraticCurveTo(-76, -18, -75, 0);
-  ctx.fill();
-  ctx.fillStyle = '#579dec';
-  ctx.beginPath();
-  ctx.moveTo(20, 12);
-  ctx.quadraticCurveTo(7, 39, -26, 43);
-  ctx.quadraticCurveTo(-20, 22, 6, 8);
-  ctx.fill();
-  ctx.fillStyle = '#24395f';
-  ctx.beginPath();
-  ctx.arc(53, 5, 2.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// A seamless, low-resolution veil of cirrus. Generate once, then move the
+// whole layer at a uniform speed. Fine structure fades towards both edges.
+let veil: HTMLCanvasElement | undefined;
+function clouds() {
+  if (veil) return veil;
+  const tile = document.createElement('canvas');
+  tile.width = 512;
+  tile.height = 128;
+  const ctx = tile.getContext('2d')!;
+  const pixels = ctx.createImageData(tile.width, tile.height);
+  function field(x: number, y: number, period: number) {
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const u = smooth(x - i);
+    const v = smooth(y - j);
+    const a = i % period;
+    const b = (i + 1) % period;
+    return mix(
+      mix(sample(a + j * 137), sample(b + j * 137), u),
+      mix(sample(a + (j + 1) * 137), sample(b + (j + 1) * 137), u), v);
+  }
+  for (let y = 0; y < tile.height; y++) {
+    const edge = Math.sin(y * Math.PI / tile.height);
+    for (let x = 0; x < tile.width; x++) {
+      const u = x / tile.width;
+      const v = y / tile.height + .1 * field(u * 6, y / 35, 6);
+      let density = 0;
+      for (let k = 1; k <= 16; k *= 2) {
+        density += field(u * 4 * k, v * 6 * k, 4 * k) / k;
+      }
+      const p = (x + y * tile.width) * 4;
+      pixels.data[p] = 255;
+      pixels.data[p + 1] = 237;
+      pixels.data[p + 2] = 218;
+      pixels.data[p + 3] = Math.max(0, density - .94) * 380 * edge * edge;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  veil = tile;
+  return tile;
 }
 
-export function drawSky(ctx: Brush, s: GameState, width: number, theme: StickThemeId,
-  weather: boolean, reduced: boolean, finish: number, celebration: number) {
-  const t = s.time;
-  const inPath = s.pathStep >= 0 || finish > 0;
-  const gate = s.coins.some(c => c.gate);
-  ctx.save();
-  if (inPath || gate) {
-    const center = width * .5;
-    if (inPath) {
-      const haze = ctx.createLinearGradient(0, 160, 0, 472);
-      haze.addColorStop(0, 'rgba(32,61,115,0)');
-      haze.addColorStop(.56, 'rgba(35,42,105,.54)');
-      haze.addColorStop(1, 'rgba(76,175,221,0)');
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, 160, width, 312);
-    }
-    if (s.pathStep >= 1 || finish > 0) {
-      whale(ctx, center, 310 - (reduced ? 0 : finish > 0 ? 38 * Math.sin(finish * Math.PI / 2) : 5 * Math.sin(t)),
-        Math.min(1, width / 310), finish > 0 ? .97 : .5);
-    }
-    ctx.strokeStyle = '#bdeafa';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([3, 6]);
+function precipitation(ctx: Brush, width: number, t: number, snow: boolean, strength: number) {
+  // Layer the drops by distance. Start and fade them inside the sky,
+  // leaving the HUD, bridge, coins and foreground free of moving textures.
+  const count = Math.min(32, Math.ceil(width / (snow ? 30 : 24)));
+  ctx.fillStyle = ctx.strokeStyle = '#e2f4ff';
+  for (let i = 0; i < count; i++) {
+    const depth = sample(i + 37);
+    const speed = snow ? 12 + depth * 16 : 155 + depth * 85;
+    const f = (sample(i + 108) + t * speed / 325) % 1;
+    const x = width * sample(i + 213) + (snow ? Math.sin(i + t * .55) * 7 : -f * 31);
+    const y = 102 + f * 325;
+    ctx.globalAlpha = strength * (.08 + depth * .26) * Math.sin(Math.PI * f);
     ctx.beginPath();
-    ctx.moveTo(center - 58, 373);
-    ctx.lineTo(center, 359);
-    ctx.lineTo(center + 58, 373);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = finish > 0 || i < s.pathStep ? '#ffdb7f' : '#374771';
-      ctx.beginPath();
-      ctx.arc(center + (i - 1) * 58, i === 1 ? 359 : 373, 5, 0, 2 * Math.PI);
+    if (snow) {
+      ctx.arc(x, y, .55 + depth * .95, 0, Math.PI * 2);
       ctx.fill();
+    } else {
+      ctx.lineWidth = .55 + depth * .45;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - .8, y + 5 + depth * 5);
       ctx.stroke();
     }
   }
-  if (weather && !reduced) {
-    ctx.globalAlpha = s.hazards.length || s.rescue || s.teachWait ? .18 : .56;
-    if (inPath) {
-      for (let i = 0; i < 7; i++) {
-        const f = (t * .53 + i * .37) % 1;
-        meteor(ctx, width * ((i * .43) % 1) + 165 - f * 380, 105 + f * 210, 98);
-      }
-    } else if (theme === 'aurora' || theme === 'cyber') {
-      const snow = theme === 'aurora';
-      ctx.fillStyle = ctx.strokeStyle = '#d2f2ff';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = 0; i < 55; i++) {
-        const x = (i * .618 % 1) * width + (snow ? Math.sin(i + t) * 9 : 0);
-        const y = (i * 73 + t * (snow ? 26 + i % 16 : 235)) % 445;
-        if (snow) {
-          ctx.moveTo(x, y);
-          ctx.arc(x, y, .8 + i % 3 * .45, 0, 2 * Math.PI);
-        } else {
-          ctx.moveTo(x, y);
-          ctx.lineTo(x, y + 12);
-        }
-      }
-      if (snow) ctx.fill(); else ctx.stroke();
+}
+
+function meteor(ctx: Brush, x: number, y: number, f: number) {
+  const head = x - f * 120;
+  const top = y + f * 51;
+  const glow = ctx.createLinearGradient(head, top, head + 50, top - 21);
+  glow.addColorStop(0, '#fff6da');
+  glow.addColorStop(1, 'rgba(255,237,210,0)');
+  ctx.globalAlpha = Math.sin(f * Math.PI) * .85;
+  ctx.strokeStyle = glow;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(head, top);
+  ctx.lineTo(head + 50, top - 21);
+  ctx.stroke();
+}
+
+// Three stars take the place of the large illustration. The light follows
+// the same three checkpoints and remains readable without motion or weather.
+function pathStars(ctx: Brush, width: number, lit: number, fade: number, lightSky: boolean) {
+  ctx.save();
+  ctx.translate(width * .30, 284);
+  ctx.scale(Math.min(1, width / 360), 1);
+  const points = [[-47, 12], [-2, -8], [40, -1]];
+  const ink = lightSky ? '#754440' : '#fff2c9';
+  ctx.strokeStyle = ctx.fillStyle = ink;
+  ctx.globalAlpha = .32 * fade;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.stroke();
+  points.forEach(([x, y], i) => {
+    ctx.globalAlpha = (i < lit ? 1 : .5) * fade;
+    ctx.beginPath();
+    if (i < lit) {
+      ctx.shadowColor = ink;
+      ctx.shadowBlur = 6;
+      ctx.moveTo(x, y - 6);
+      ctx.quadraticCurveTo(x + .6, y - .7, x + 5, y);
+      ctx.quadraticCurveTo(x + .6, y + .7, x, y + 6);
+      ctx.quadraticCurveTo(x - .6, y + .7, x - 5, y);
+      ctx.quadraticCurveTo(x - .6, y - .7, x, y - 6);
     } else {
-      ctx.fillStyle = 'rgba(255,245,230,.23)';
-      for (let i = 0; i < 6; i++) {
-        ctx.beginPath();
-        ctx.ellipse(((t * (4 + i) + i * 137) % (width + 210)) - 105, 142 + i * 36, 50 + i * 9, 4 + i, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.arc(x, y, 1.9, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+export function drawSky(ctx: Brush, s: GameState, width: number, theme: StickScene,
+  weather: number, reduced: boolean, finish: number, celebration: number) {
+  const path = s.pathStep >= 0 || finish > 0;
+  const active = weather > 0 && !s.hazards.length && !s.teachWait && !s.rescue;
+  ctx.save();
+  if (active && !path) {
+    if (theme.id === 'aurora' || theme.id === 'cyber') {
+      precipitation(ctx, width, s.time, theme.id === 'aurora', weather);
+    } else {
+      const tile = clouds();
+      ctx.globalAlpha = .22 * weather;
+      const shift = (s.time * 3.6) % 700;
+      for (let x = -shift; x < width; x += 700) ctx.drawImage(tile, x, 228, 700, 167);
     }
   }
-  if (celebration > 0 && !reduced && !inPath) {
-    ctx.globalAlpha = Math.min(1, celebration * 3);
-    meteor(ctx, (width + 220) * (celebration / 1.25) - 80, 350 - celebration * 182, 210);
+  if (path) {
+    pathStars(ctx, width, finish > 0 ? 3 : s.pathStep, finish > 0 && !reduced ? Math.min(1, finish * 2) : 1, theme.hudInk === 'dark');
+    if (active && finish > 1) meteor(ctx, width * .49, 235, 2 - finish);
+  } else if (celebration > 0 && !reduced) {
+    meteor(ctx, width * .52, 244, 1 - celebration / 1.25);
   }
   ctx.restore();
 }
@@ -131,23 +157,27 @@ export function drawTrail(ctx: Brush, id: Trail, x: number, y: number, flip: num
   ctx.save();
   ctx.translate(x - 7, y - flip * 4);
   ctx.scale(1, flip);
+  const alpha = ctx.globalAlpha;
   if (id === 'sand') {
     ctx.fillStyle = '#ffe79c';
-    for (let i = 0; i < 10; i++) {
-      const f = (i * .1 + t * 2) % 1;
-      ctx.globalAlpha *= 1 - f;
-      ctx.fillRect(-50 * f, -f * (7 + Math.sin(i * 32) * 6), 3, 3);
-      ctx.globalAlpha = 1;
+    for (let i = 0; i < 5; i++) {
+      const f = (i / 5 + t * 1.4) % 1;
+      ctx.globalAlpha = alpha * (1 - f);
+      ctx.beginPath();
+      ctx.arc(-36 * f, -f * (6 + Math.sin(i * 32) * 4), 1.5, 0, Math.PI * 2);
+      ctx.fill();
     }
   } else {
-    ctx.strokeStyle = '#9eeeff';
-    ctx.lineWidth = 2;
+    const glint = ctx.createLinearGradient(0, 0, -42, 0);
+    glint.addColorStop(0, '#a2ecff');
+    glint.addColorStop(1, 'rgba(142,218,255,0)');
+    ctx.fillStyle = glint;
+    const end = -5 + Math.sin(t * 6) * 2;
     ctx.beginPath();
-    for (const side of [-1, 1]) {
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(-24, -10, -36, 5, -48, -5 + side * 6 + Math.sin(t * 9) * 3);
-    }
-    ctx.stroke();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-12, -6, -22, 2, -42, end - 3);
+    ctx.bezierCurveTo(-25, 5, -10, -2, 0, 0);
+    ctx.fill();
   }
   ctx.restore();
 }
