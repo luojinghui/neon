@@ -62,6 +62,16 @@ test('敌人先出预警圈，时间到了才出现', () => {
   assert.ok(engine.enemies.length > 0);
 });
 
+test('普通击杀保留计分与掉落，不产生飘字和扩散环', () => {
+  const engine = create();
+  isolate(engine);
+  engine.damageEnemy(addEnemy(engine, 'chaser', 200), 1000, false);
+  assert.equal(engine.score, 50);
+  assert.equal(engine.pickups[0].kind, 'shard');
+  assert.equal(engine.texts.length, 0);
+  assert.equal(engine.shockwaves.length, 0);
+});
+
 test('冲刺撞伤敌人、撞碎子弹且不掉血', () => {
   const engine = create();
   isolate(engine);
@@ -108,6 +118,7 @@ test('震荡波自动反弹近身子弹', () => {
   for (const dx of [50, 60, 70]) addEnemyBullet(engine, dx, 0);
   advance(engine, 0.05);
   assert.equal(reflected, 3);
+  assert.equal(engine.bullets.filter(b => b.friendly && b.tone === 'beam').length, 3);
   assert.equal(engine.player.hp, 5);
 });
 
@@ -275,7 +286,7 @@ test('会躲的电脑能打过前两个 Boss，状态始终有限', () => {
       if (input.dash) engine.triggerDash(input.moveX, input.moveY);
       engine.step(1 / 60, input);
       assert.ok(Number.isFinite(engine.player.x + engine.player.y + engine.score + engine.camX));
-      assert.ok(engine.bullets.length < 400 && engine.particles.length <= 240);
+      assert.ok(engine.bullets.length < 400 && engine.particles.length <= 96);
     }
     reached = Math.max(reached, engine.wave);
   }

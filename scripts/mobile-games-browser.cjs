@@ -25,7 +25,16 @@ async function check() {
         else await page.locator('[data-console="' + id + '"]').waitFor();
         if (id === 'pool') await page.locator('canvas').first().waitFor();
         if (id === 'arena') {
-          await button(page, '冲刺闪避').tap();
+          const dash = button(page, '冲刺闪避');
+          const skills = page.getByRole('list', { name: '自动技能' });
+          assert.equal(await skills.count(), 0);
+          assert.ok((await dash.boundingBox()).width >= 72);
+          await dash.tap();
+          await button(page, '暂停游戏').tap();
+          await skills.getByText('震荡波 1 级').waitFor();
+          assert.equal(await dash.count(), 0);
+          await button(page, '继续行动').tap();
+          await dash.waitFor();
         } else if (id === 'orbit') {
           await page.locator('canvas').tap();
         }

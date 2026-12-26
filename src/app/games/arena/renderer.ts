@@ -8,7 +8,7 @@ const VIEW_AREA = 440000;
 const TILE = 100;
 const CLIFF = 90;
 /** 主角画得比判定圈大一点，小屏更醒目，擦弹也更宽容。 */
-const AGENT_ZOOM = 1.2;
+const AGENT_ZOOM = 1.44;
 
 export interface JoystickVisual {
   active: boolean;
@@ -60,17 +60,22 @@ function drawEnemyBody(ctx: Ctx, kind: Exclude<EnemyKind, 'boss'>, r: number, to
   traceEnemy(ctx, kind, r);
   // 发光只在预渲染时算一次，运行时直接贴图
   ctx.shadowColor = tone;
-  ctx.shadowBlur = 16 * ctx.getTransform().a;
-  ctx.fillStyle = flash ? TONES.white : SCENE.hull;
+  ctx.shadowBlur = 9 * ctx.getTransform().a;
+  ctx.fillStyle = flash ? SCENE.hostileCore : SCENE.hostileHull;
   ctx.fill();
   ctx.shadowBlur = 0;
-  if (flash) return;
+  if (flash) {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = tone;
+    ctx.stroke();
+    return;
+  }
   ctx.save();
   ctx.clip();
   const shade = ctx.createLinearGradient(-r, -r, r, r);
   shade.addColorStop(0, tone);
-  shade.addColorStop(1, SCENE.hullLight);
-  ctx.globalAlpha = 0.72;
+  shade.addColorStop(1, SCENE.hostileHull);
+  ctx.globalAlpha = 0.54;
   ctx.fillStyle = shade;
   ctx.fillRect(-r * 2, -r * 2, r * 4, r * 4);
   ctx.restore();
@@ -78,8 +83,8 @@ function drawEnemyBody(ctx: Ctx, kind: Exclude<EnemyKind, 'boss'>, r: number, to
   ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  ctx.fillStyle = TONES.white;
-  ctx.strokeStyle = TONES.white;
+  ctx.fillStyle = SCENE.hostileCore;
+  ctx.strokeStyle = SCENE.hostileCore;
   ctx.lineWidth = 2;
   ctx.beginPath();
   if (kind === 'chaser') ctx.arc(r * 0.35, 0, 2.8, 0, TAU);
@@ -91,9 +96,12 @@ function drawEnemyBody(ctx: Ctx, kind: Exclude<EnemyKind, 'boss'>, r: number, to
     ctx.fillRect(-r * 0.45, -r * 0.3, r * 0.2, r * 0.6);
   } else if (kind === 'spinner') ctx.arc(0, 0, r * 0.3, 0, TAU);
   else if (kind === 'splitter') {
-    ctx.fillRect(-r * 0.85, -1.4, r * 1.7, 2.8);
-    ctx.arc(r * 0.3, r * 0.45, 2.6, 0, TAU);
-    ctx.arc(r * 0.3, -r * 0.45, 2.6, 0, TAU);
+    ctx.moveTo(-r * 0.85, 0);
+    ctx.lineTo(-r * 0.18, -r * 0.2);
+    ctx.lineTo(r * 0.12, r * 0.22);
+    ctx.lineTo(r * 0.85, -r * 0.12);
+    ctx.stroke();
+    return;
   } else ctx.arc(0, 0, 2.4, 0, TAU);
   ctx.fill();
 }
@@ -181,53 +189,18 @@ export class ArenaRenderer {
     const mid = ARENA_SIZE / 2;
     return layer(ARENA_SIZE * px, ARENA_SIZE * px, ctx => {
       ctx.scale(px, px);
-      for (let y = 0; y < ARENA_SIZE; y += TILE) for (let x = 0; x < ARENA_SIZE; x += TILE) {
-        ctx.fillStyle = this.scene.floor[(x / TILE * 7 + y / TILE * 3) % 3];
-        ctx.fillRect(x, y, TILE, TILE);
-        // 上沿受光、下沿落影，地板看起来是一块块拼起来的
-        ctx.globalAlpha = 0.22;
-        ctx.fillStyle = this.scene.floorLight;
-        ctx.fillRect(x + 3, y + 3, TILE - 6, 1.5);
-        ctx.fillRect(x + 3, y + 3, 1.5, TILE - 6);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = this.scene.seam;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x, y, TILE, TILE);
-      }
-      // 少量格栅与灯条打破重复感，位置由坐标算出，每次重画都一样
-      for (let y = 0; y < ARENA_SIZE; y += TILE) for (let x = 0; x < ARENA_SIZE; x += TILE) {
-        const kind = (x * 13 + y * 29) / TILE % 17;
-        ctx.save();
-        ctx.translate(x + TILE / 2, y + TILE / 2);
-        if (kind === 3) {
-          ctx.fillStyle = this.scene.seam;
-          for (let i = -28; i <= 28; i += 11) ctx.fillRect(-30, i - 2.5, 60, 5);
-        } else if (kind === 8 || kind === 12) {
-          if (kind === 12) ctx.rotate(Math.PI / 2);
-          ctx.fillStyle = kind === 8 ? this.scene.railA : this.scene.railB;
-          for (const [grow, alpha] of [[8, 0.05], [3, 0.09], [0, 0.26]]) {
-            ctx.globalAlpha = alpha;
-            ctx.fillRect(-26 - grow, -1.5 - grow, 52 + grow * 2, 3 + grow * 2);
-          }
-        } else if (kind === 15) {
-          ctx.strokeStyle = this.scene.floorLight;
-          ctx.globalAlpha = 0.35;
-          ctx.lineWidth = 2;
-          ctx.strokeRect(-24, -24, 48, 48);
-          ctx.strokeRect(-14, -14, 28, 28);
-        }
-        ctx.restore();
-      }
+      ctx.fillStyle = this.scene.floor;
+      ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
       ctx.globalCompositeOperation = 'lighter';
       const light = ctx.createRadialGradient(mid, mid, 40, mid, mid, mid * 1.15);
       light.addColorStop(0, this.scene.centerLight);
       light.addColorStop(1, 'transparent');
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.22;
       ctx.fillStyle = light;
       ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
 
       ctx.strokeStyle = this.scene.grid;
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.14;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let i = TILE; i < ARENA_SIZE; i += TILE) {
@@ -238,29 +211,16 @@ export class ArenaRenderer {
       }
       ctx.stroke();
 
-      // 中心徽记
-      ctx.strokeStyle = this.scene.railA;
-      ctx.globalAlpha = 0.26;
-      ctx.lineWidth = 3;
-      for (const [radius, dash] of [[168, []], [150, [26, 14]], [84, []]] as Array<[number, number[]]>) {
-        ctx.setLineDash(dash);
-        ctx.beginPath();
-        ctx.arc(mid, mid, radius, 0, TAU);
-        ctx.stroke();
+      // 保留微弱的定位点，移动时仍能感知速度和方向。
+      ctx.fillStyle = this.scene.floorLight;
+      ctx.globalAlpha = 0.36;
+      for (let y = TILE; y < ARENA_SIZE; y += TILE) for (let x = TILE; x < ARENA_SIZE; x += TILE) {
+        ctx.fillRect(x - 1.8, y - 1.8, 3.6, 3.6);
       }
-      ctx.setLineDash([]);
-      ctx.strokeStyle = this.scene.railB;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(mid - 30, mid + 38);
-      ctx.lineTo(mid - 30, mid - 38);
-      ctx.lineTo(mid + 30, mid + 38);
-      ctx.lineTo(mid + 30, mid - 38);
-      ctx.stroke();
 
       // 四角警示斜纹，靠近边界时有感知
       ctx.lineWidth = 9;
-      ctx.globalAlpha = 0.2;
+      ctx.globalAlpha = 0.12;
       for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         ctx.save();
         ctx.translate(sx * ARENA_SIZE, sy * ARENA_SIZE);
@@ -316,7 +276,8 @@ export class ArenaRenderer {
   }
 
   private sprite(size: number, draw: (ctx: Ctx) => void): Sprite {
-    const px = this.spritePx;
+    // 贴图会旋转、放大，低像素密度屏也保留轮廓和面罩细节。
+    const px = Math.max(1.5, this.spritePx * 1.25);
     return {
       size,
       image: layer(size * px, size * px, ctx => {
@@ -345,24 +306,24 @@ export class ArenaRenderer {
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, friendly ? 18 : 17);
         g.addColorStop(0, TONES[tone]);
         g.addColorStop(1, `${TONES[tone]}00`);
-        ctx.globalAlpha = 0.55;
+        ctx.globalAlpha = friendly ? 0.16 : 0.72;
         ctx.fillStyle = g;
         ctx.fillRect(-24, -24, 48, 48);
         ctx.globalAlpha = 1;
         if (friendly) {
           ctx.lineCap = 'round';
-          for (const [color, width] of [[TONES[tone], 6], [TONES.white, 2.6]] as const) {
+          for (const [color, width] of [[TONES[tone], 4], [TONES.white, 1.4]] as const) {
             ctx.strokeStyle = color;
             ctx.lineWidth = width;
             ctx.beginPath();
-            ctx.moveTo(-9, 0);
-            ctx.lineTo(7, 0);
+            ctx.moveTo(-7, 0);
+            ctx.lineTo(5, 0);
             ctx.stroke();
           }
           return;
         }
         // 敌弹是白心红环的圆球，和细长的己方子弹一眼分开
-        for (const [color, r] of [[SCENE.shadow, 8.5], [TONES[tone], 7.5], [TONES.white, 3.6]] as const) {
+        for (const [color, r] of [[SCENE.shadow, 10], [TONES[tone], 8], [TONES.white, 3.8]] as const) {
           ctx.fillStyle = color;
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, TAU);
@@ -378,6 +339,11 @@ export class ArenaRenderer {
     this.agent ??= this.sprite(80, ctx => {
       const tone = TONES.player;
       ctx.lineJoin = ctx.lineCap = 'round';
+      // 整体暗边隔开敌群和爆炸，高亮的双肩和面罩始终保留。
+      ctx.fillStyle = SCENE.shadow;
+      polygon(ctx, [[-20, -11], [-11, -21], [6, -22], [14, -6], [18, 0], [31, 0],
+        [31, 10], [13, 10], [6, 22], [-11, 21], [-20, 11]]);
+      ctx.fill();
       // 枪与双臂
       ctx.strokeStyle = tone;
       ctx.lineWidth = 5;
@@ -400,11 +366,11 @@ export class ArenaRenderer {
       ctx.lineTo(24, 5);
       ctx.stroke();
       // 背后推进器
-      ctx.fillStyle = TONES.chaser;
+      ctx.fillStyle = tone;
       for (const side of [-1, 1]) ctx.fillRect(-17, side * 6 - 2.5, 7, 5);
       // 躯干与肩甲
       ctx.shadowColor = tone;
-      ctx.shadowBlur = 12 * ctx.getTransform().a;
+      ctx.shadowBlur = 3 * ctx.getTransform().a;
       ctx.fillStyle = SCENE.hullLight;
       ctx.strokeStyle = tone;
       ctx.lineWidth = 2.4;
@@ -413,8 +379,9 @@ export class ArenaRenderer {
       ctx.stroke();
       for (const side of [-1, 1]) {
         polygon(ctx, [[7, side * 10], [4, side * 19], [-8, side * 18], [-9, side * 9]]);
-        ctx.fillStyle = tone;
+        ctx.fillStyle = TONES.white;
         ctx.fill();
+        ctx.stroke();
       }
       ctx.shadowBlur = 0;
       // 头盔用深色，只有前方一条面罩发亮，不会看成一只眼睛
@@ -422,7 +389,7 @@ export class ArenaRenderer {
       ctx.fillStyle = SCENE.hull;
       ctx.fill();
       ctx.strokeStyle = TONES.white;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
       ctx.strokeStyle = tone;
       ctx.lineWidth = 3;
@@ -498,7 +465,7 @@ export class ArenaRenderer {
     ctx.restore();
   }
 
-  draw(engine: ArenaEngine, options: { reducedMotion: boolean; joystick: JoystickVisual | null }) {
+  draw(engine: ArenaEngine, options: { reducedMotion: boolean; joystick: JoystickVisual | null; markPlayer?: boolean }) {
     const { ctx, scale, width, height, dpr } = this;
     const shake = options.reducedMotion ? 0 : engine.shakeAmount * 0.7;
     // 用两条不同频率的正弦代替随机抖动，晃得干脆又不糊
@@ -517,10 +484,10 @@ export class ArenaRenderer {
 
     this.drawGround(left, top, viewW, viewH);
 
-    for (const f of engine.slowFields) this.drawSlowField(f, engine.time);
+    for (const f of engine.slowFields) this.drawSlowField(f);
     for (const z of engine.zones) {
       const progress = 1 - z.timer / z.duration;
-      ctx.fillStyle = TONES.danger;
+      ctx.fillStyle = SCENE.warning;
       ctx.globalAlpha = 0.14;
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius, 0, TAU);
@@ -529,10 +496,9 @@ export class ArenaRenderer {
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius * progress, 0, TAU);
       ctx.fill();
-      this.ring(z.x, z.y, z.radius, TONES.danger, 3, 0.95);
-      this.ring(z.x, z.y, z.radius - 8, TONES.white, 1.5, 0.35);
+      this.ring(z.x, z.y, z.radius, SCENE.warning, 3, 0.95);
     }
-    for (const portal of engine.portals) if (inView(portal.x, portal.y, 120)) this.drawPortal(portal, engine.time);
+    for (const portal of engine.portals) if (inView(portal.x, portal.y, 120)) this.drawPortal(portal);
     this.drawTelegraphs(engine);
 
     // 影子统一画在实体下面，角色和敌人像是悬在地板上
@@ -542,7 +508,10 @@ export class ArenaRenderer {
 
     for (const pk of engine.pickups) this.drawPickup(pk);
     for (const t of engine.turrets) this.drawTurret(t);
-    this.drawPlayer(engine, options.reducedMotion);
+    for (const beam of engine.beams) this.drawBeam(beam);
+    for (const b of engine.bullets) {
+      if (b.friendly && inView(b.x, b.y, 24)) this.stamp(this.shotSprite(b.tone, true), b.x, b.y, Math.atan2(b.vy, b.vx), 0.68, b.radius / 5);
+    }
     for (const e of engine.enemies) {
       if (!inView(e.x, e.y, 80)) continue;
       if (e.kind === 'boss') {
@@ -550,26 +519,14 @@ export class ArenaRenderer {
         continue;
       }
       const lift = Math.sin(engine.time * 5 + e.id) * 1.5 - 3;
-      if (e.state === 'windup') this.drawGlow(e.kind as Tone, e.x, e.y, e.radius * 2.6, 0.55);
+      if (e.state === 'windup') this.drawGlow('danger', e.x, e.y, e.radius * 2.6, 0.6);
       this.stamp(this.enemySprite(e.kind, e.radius, e.hitFlash > 0.45), e.x, e.y + lift, e.angle, e.stun > 0 ? 0.65 : 1);
-      if (e.hp < e.maxHp) {
-        const w = e.radius * 1.7;
-        ctx.fillStyle = SCENE.shadow;
-        ctx.fillRect(e.x - w / 2 - 1, e.y - e.radius - 16, w + 2, 5);
-        ctx.fillStyle = TONES[e.kind === 'mini' ? 'splitter' : e.kind];
-        ctx.fillRect(e.x - w / 2, e.y - e.radius - 15, w * Math.max(0, e.hp / e.maxHp), 3);
-      }
-    }
-    if (engine.target && engine.phase === 'playing') this.drawLock(engine.target.x, engine.target.y - 3, engine.target.radius + 9);
-    for (const beam of engine.beams) this.drawBeam(beam);
-    for (const b of engine.bullets) {
-      if (inView(b.x, b.y, 24)) this.stamp(this.shotSprite(b.tone, b.friendly), b.x, b.y, Math.atan2(b.vy, b.vx), 1, b.radius / (b.friendly ? 5 : 6));
     }
 
     ctx.globalCompositeOperation = 'lighter';
     for (const wave of engine.shockwaves) {
       const alpha = Math.max(0, wave.life / wave.maxLife);
-      this.ring(wave.x, wave.y, wave.radius, TONES[wave.tone], 2 + alpha * 9, alpha * 0.75);
+      this.ring(wave.x, wave.y, wave.radius, TONES[wave.tone], 1 + alpha * 5, alpha * 0.45);
     }
     ctx.lineCap = 'round';
     for (const pt of engine.particles) {
@@ -599,6 +556,12 @@ export class ArenaRenderer {
       ctx.fillText(text.text, text.x, text.y);
     }
 
+    // 玩家与敌弹置于特效上层，密集齐射时始终看得清来弹和自己的位置。
+    this.drawPlayer(engine, options.reducedMotion);
+    for (const b of engine.bullets) {
+      if (!b.friendly && inView(b.x, b.y, 24)) this.stamp(this.shotSprite('danger', false), b.x, b.y, 0, 1, b.radius / 6);
+    }
+
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     if (this.vignette) ctx.drawImage(this.vignette, 0, 0, width, height);
@@ -609,6 +572,14 @@ export class ArenaRenderer {
       ctx.globalAlpha = 1;
     }
     if (engine.phase === 'playing') this.drawEdgeArrows(engine, left, top);
+    if (options.markPlayer && engine.phase === 'playing') {
+      const x = (engine.player.x - left) * scale, y = (engine.player.y - top) * scale - 48 * scale;
+      ctx.fillStyle = TONES.player;
+      ctx.font = canvasFont(14, 600);
+      ctx.fillText('我', x, y - 21);
+      polygon(ctx, [[x - 5, y - 10], [x + 5, y - 10], [x, y - 4]]);
+      ctx.fill();
+    }
     if (options.joystick?.active) this.drawJoystick(options.joystick);
   }
 
@@ -674,68 +645,46 @@ export class ArenaRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawSlowField(f: ArenaEngine['slowFields'][number], time: number) {
+  private drawSlowField(f: ArenaEngine['slowFields'][number]) {
     const { ctx } = this;
     const fade = Math.min(1, f.life / 0.6, (f.maxLife - f.life) / 0.2);
-    this.drawGlow('slow', f.x, f.y, f.radius * 1.15, 0.16 * fade);
-    ctx.globalAlpha = 0.13 * fade;
+    ctx.globalAlpha = 0.08 * fade;
     ctx.fillStyle = TONES.slow;
     ctx.beginPath();
     ctx.arc(f.x, f.y, f.radius, 0, TAU);
     ctx.fill();
-    this.ring(f.x, f.y, f.radius, TONES.slow, 3, 0.9 * fade);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU;
-      this.ring(f.x, f.y, f.radius - 10, TONES.white, 3, 0.4 * fade, a, a + 0.03);
-    }
-    ctx.globalAlpha = 0.6 * fade;
-    ctx.strokeStyle = TONES.slow;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (const [speed, length] of [[0.4, 0.42], [2.6, 0.66]]) {
-      ctx.moveTo(f.x, f.y);
-      ctx.lineTo(f.x + Math.cos(time * speed) * f.radius * length, f.y + Math.sin(time * speed) * f.radius * length);
-    }
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+    this.ring(f.x, f.y, f.radius, TONES.slow, 1.8, 0.38 * fade);
   }
 
-  private drawPortal(portal: ArenaEngine['portals'][number], time: number) {
+  private drawPortal(portal: ArenaEngine['portals'][number]) {
     const progress = 1 - portal.timer / portal.duration;
-    const boss = portal.kind === 'boss';
-    const tone: Tone = portal.kind === 'mini' ? 'splitter' : portal.kind;
-    const r = boss ? 74 : 26;
-    this.drawGlow(tone, portal.x, portal.y, r * 1.9, 0.25 + progress * 0.45);
-    this.ring(portal.x, portal.y, r, TONES[tone], 2.5, 0.8);
-    this.ring(portal.x, portal.y, r * (2.1 - progress * 1.1), TONES[tone], 2, progress);
-    for (let i = 0; i < 4; i++) {
-      const a = time * 3 + (i * TAU) / 4;
-      this.ring(portal.x, portal.y, r + 7, TONES[tone], 4, 0.9, a, a + 0.5);
-    }
-    if (portal.kind !== 'boss') this.stamp(this.enemySprite(portal.kind, 16, false), portal.x, portal.y, -Math.PI / 2, 0.2 + progress * 0.5, 0.4 + progress * 0.5);
+    const r = portal.kind === 'boss' ? 66 : 23;
+    this.ctx.setLineDash([6, 6]);
+    this.ring(portal.x, portal.y, r * (1.35 - progress * 0.35), TONES.chaser, 2.4, 0.3 + progress * 0.55);
+    this.ctx.setLineDash([]);
   }
 
   private drawTelegraphs(engine: ArenaEngine) {
     const { ctx } = this;
     for (const e of engine.enemies) {
       if (e.state !== 'windup') continue;
-      if (e.kind === 'charger') this.lane(e.x, e.y, e.attackAngle, 320, e.radius, 1 - e.stateTimer / 0.7, TONES.danger);
+      if (e.kind === 'charger') this.lane(e.x, e.y, e.attackAngle, 320, e.radius, 1 - e.stateTimer / 0.7, SCENE.warning);
       else if (e.kind === 'sniper') {
         const locked = e.stateTimer <= 0.22;
         const x2 = e.x + Math.cos(e.attackAngle) * 720, y2 = e.y + Math.sin(e.attackAngle) * 720;
-        ctx.strokeStyle = TONES.danger;
+        ctx.strokeStyle = SCENE.warning;
         if (locked) this.line(e.x, e.y, x2, y2, 12, 0.22);
-        this.line(e.x, e.y, x2, y2, locked ? 3 : 1.6, locked ? 1 : 0.6);
+        this.line(e.x, e.y, x2, y2, locked ? 3.5 : 2, locked ? 1 : 0.72);
       }
     }
     const boss = engine.boss;
     if (!boss || boss.phase !== 'windup') return;
     const { x, y, radius } = boss.body;
     const progress = 1 - boss.timer / boss.duration;
-    ctx.strokeStyle = TONES.danger;
-    if (boss.pattern === 'charge') this.lane(x, y, boss.angle, 470, radius, progress, TONES.danger);
+    ctx.strokeStyle = SCENE.warning;
+    if (boss.pattern === 'charge') this.lane(x, y, boss.angle, 470, radius, progress, SCENE.warning);
     else if (boss.pattern === 'fan') {
-      ctx.fillStyle = TONES.danger;
+      ctx.fillStyle = SCENE.warning;
       ctx.globalAlpha = 0.1 + progress * 0.12;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -759,7 +708,7 @@ export class ArenaRenderer {
       }
       ctx.globalAlpha = 1;
     }
-    this.ring(x, y, radius + 14, TONES.danger, 5, 0.9, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
+    this.ring(x, y, radius + 14, SCENE.warning, 5, 0.9, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
   }
 
   private line(x1: number, y1: number, x2: number, y2: number, width: number, alpha: number) {
@@ -798,18 +747,19 @@ export class ArenaRenderer {
 
   private drawTurret(t: ArenaEngine['turrets'][number]) {
     const { ctx } = this;
-    this.drawGlow('heal', t.x, t.y, 36, 0.3);
-    this.ring(t.x, t.y, 19, TONES.heal, 2.5, 0.8, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0, t.life / t.maxLife));
+    // 圆形底座与短炮管，区别于棱角分明的敌人和十字补给。
     ctx.save();
     ctx.translate(t.x, t.y - 3);
-    ctx.fillStyle = SCENE.hull;
-    ctx.strokeStyle = TONES.heal;
-    ctx.lineWidth = 2.4;
-    star(ctx, 3, 13, 12, 0);
+    ctx.globalAlpha = Math.min(1, t.life * 2);
+    ctx.fillStyle = SCENE.hullLight;
+    ctx.strokeStyle = TONES.slow;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, TAU);
     ctx.fill();
     ctx.stroke();
     ctx.rotate(t.angle);
-    ctx.fillStyle = TONES.heal;
+    ctx.fillStyle = TONES.beam;
     ctx.fillRect(2, -3, 17, 6);
     ctx.fillStyle = TONES.white;
     ctx.beginPath();
@@ -824,16 +774,17 @@ export class ArenaRenderer {
     if (engine.phase === 'gameover') return;
     const sprite = this.agentSprite();
     const over = engine.overdriveTimer > 0;
-    this.drawGlow(over ? 'gold' : 'player', p.x, p.y, over ? 190 : 150, over ? 0.3 : 0.2);
+    this.drawGlow('player', p.x, p.y, over ? 120 : 86, over ? 0.45 : 0.28);
     for (const image of engine.afterimages) this.stamp(sprite, image.x, image.y - 3, image.angle, (image.life / image.maxLife) * 0.4, AGENT_ZOOM);
 
     // 脚下的环就是冲刺冷却，不用挪开视线看按钮
     const ready = p.dashCooldown <= 0;
-    this.ring(p.x, p.y + 4, 25, TONES.player, 2, 0.2);
-    this.ring(p.x, p.y + 4, 25, over ? TONES.gold : TONES.player, ready ? 2.6 : 2, ready ? 0.85 : 0.55, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - p.dashCooldown / p.dashMaxCooldown));
+    this.ring(p.x, p.y, 35, SCENE.shadow, 5, 0.65);
+    this.ring(p.x, p.y, 35, TONES.player, 2, 0.2);
+    this.ring(p.x, p.y, 35, TONES.player, ready ? 2.8 : 2, ready ? 0.85 : 0.55, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - p.dashCooldown / p.dashMaxCooldown));
 
     const blink = p.invulnTimer > 0 && p.dashTimer <= 0 && engine.clearTimer <= 0;
-    const alpha = blink ? (still ? 0.6 : 0.45 + 0.4 * Math.sin(engine.time * 30)) : 1;
+    const alpha = blink ? (still ? 0.85 : 0.86 + 0.13 * Math.sin(engine.time * 24)) : 1;
     if (p.dashTimer > 0) {
       const a = Math.atan2(p.dashDirY, p.dashDirX);
       this.drawGlow('player', p.x, p.y, 60, 0.8);
@@ -841,13 +792,6 @@ export class ArenaRenderer {
       this.ring(p.x, p.y, 34, TONES.white, 4, 0.8, a - 0.8, a + 0.8);
     }
     this.stamp(sprite, p.x, p.y - 3, p.aimAngle, alpha, AGENT_ZOOM);
-  }
-
-  private drawLock(x: number, y: number, r: number) {
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + (i * Math.PI) / 2;
-      this.ring(x, y, r, TONES.player, 2, 0.75, a - 0.22, a + 0.22);
-    }
   }
 
   private drawBeam(beam: ArenaEngine['beams'][number]) {
@@ -858,7 +802,7 @@ export class ArenaRenderer {
     ctx.rotate(beam.angle);
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    for (const [color, w, a] of [[TONES.beam, 1.5, 0.2], [TONES.beam, 0.8, 0.5], [TONES.white, 0.3, 0.95]] as const) {
+    for (const [color, w, a] of [[TONES.beam, 1.2, 0.1], [TONES.beam, 0.6, 0.36], [TONES.white, 0.16, 0.65]] as const) {
       ctx.globalAlpha = a * alpha;
       ctx.strokeStyle = color;
       ctx.lineWidth = beam.width * w * (0.35 + alpha * 0.65);
@@ -873,7 +817,7 @@ export class ArenaRenderer {
   private drawBoss(boss: BossState, time: number) {
     const { ctx } = this;
     const { x, y, radius: r, angle, hitFlash } = boss.body;
-    const tone = boss.enraged ? TONES.danger : TONES.boss;
+    const tone = boss.phase === 'windup' ? SCENE.warning : boss.enraged ? TONES.danger : TONES.boss;
     this.drawGlow(boss.enraged ? 'danger' : 'boss', x, y, r * 2.7, 0.42 + Math.sin(time * 5) * 0.08);
     ctx.save();
     ctx.translate(x, y - 6);
@@ -893,7 +837,7 @@ export class ArenaRenderer {
     plate(SCENE.hull, 4);
     ctx.rotate(-angle * 2.4);
     star(ctx, boss.type === 1 ? 3 : 4, r * 0.72, r * 0.5);
-    plate(SCENE.hullLight, 2.5);
+    plate(SCENE.hostileHull, 2.5);
     ctx.restore();
 
     // 眼睛始终盯着蓄力方向
@@ -920,7 +864,8 @@ export class ArenaRenderer {
     for (const e of engine.enemies) {
       const sx = (e.x - left) * scale, sy = (e.y - top) * scale;
       if (sx > -6 && sx < width + 6 && sy > -6 && sy < height + 6) continue;
-      if (++shown > 8) break;
+      if (engine.enemies.length > 4 && e.kind !== 'boss' && e.state !== 'windup') continue;
+      if (++shown > 4) break;
       const angle = Math.atan2(sy - midY, sx - midX);
       const reach = Math.min(halfW / Math.max(1e-4, Math.abs(Math.cos(angle))), halfH / Math.max(1e-4, Math.abs(Math.sin(angle))));
       ctx.save();
@@ -937,14 +882,13 @@ export class ArenaRenderer {
   private drawJoystick(j: JoystickVisual) {
     const { ctx } = this;
     ctx.fillStyle = SCENE.shadow;
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.18;
     ctx.beginPath();
     ctx.arc(j.originX, j.originY, j.radius, 0, TAU);
     ctx.fill();
     this.ring(j.originX, j.originY, j.radius, TONES.player, 2, 0.55);
-    this.drawGlow('player', j.knobX, j.knobY, 40, 0.5);
     ctx.fillStyle = TONES.player;
-    ctx.globalAlpha = 0.9;
+    ctx.globalAlpha = 0.48;
     ctx.beginPath();
     ctx.arc(j.knobX, j.knobY, 20, 0, TAU);
     ctx.fill();

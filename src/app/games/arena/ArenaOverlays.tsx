@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { GameScorePayload } from '../types';
-import { STAR_HITS, isBossWave, type ArenaSnapshot, type UpgradeId } from './engine';
+import { STAR_HITS, isBossWave, type ArenaSnapshot, type ItemId, type UpgradeId } from './engine';
 import { Glyph } from './glyphs';
 import { LevelPicker, Stars } from './LevelPicker';
 import styles from './arena.module.css';
@@ -49,6 +49,8 @@ export function StartOverlay({ record, level, onSelect, onStart }: {
   </div>;
 }
 
+const ITEM_NAMES: Record<ItemId, string> = { pulse: '震荡波', slow: '时间力场', beam: '贯穿光束', turret: '全息炮台' };
+
 export function PauseOverlay({ snap, onResume, onRetry, onLevels }: {
   snap: ArenaSnapshot;
   onResume: () => void;
@@ -59,6 +61,11 @@ export function PauseOverlay({ snap, onResume, onRetry, onLevels }: {
     <div className={styles.panel}>
       <h2 className={styles.title}>已暂停</h2>
       <p className={styles.sub}>第 {snap.wave} 关 · {snap.score.toLocaleString()} 分</p>
+      <ul className={styles.skills} aria-label="自动技能">
+        {snap.items.map(item => <li key={item.id}>
+          <Glyph name={item.id} />{ITEM_NAMES[item.id]} {item.level} 级
+        </li>)}
+      </ul>
       <div className={styles.actions}>
         <Button variant="primary" size="lg" onClick={onResume}>继续行动</Button>
         <Button variant="outline" size="lg" onClick={onRetry}>重打本关</Button>
@@ -75,6 +82,7 @@ export function UpgradeOverlay({ snap, onSelect }: { snap: ArenaSnapshot; onSele
         {snap.stars ? <Stars value={snap.stars} size={22} /> : null}
         <h2 className={styles.title}>{snap.stars ? `第 ${snap.wave} 关通过，选一项强化` : '选一项强化'}</h2>
       </div>
+      {snap.stars ? <p className={styles.sub}>{snap.score.toLocaleString()} 分</p> : null}
       <ul className={styles.cards}>
         {snap.choices.map((option, index) => <li key={option.id} className={styles.cardSlot} data-tone={upgradeTone(option.id)}>
           <Button variant="ghost" data-ui-surface className={styles.cardButton} aria-keyshortcuts={String(index + 1)} onClick={() => onSelect(option.id)}>
@@ -106,7 +114,7 @@ export function ClearOverlay({ snap, onNext, onRetry, onLevels }: {
       <Stars value={snap.stars} size={44} className={styles.bigStars} />
       <h2 className={styles.title}>第 {snap.wave} 关通过</h2>
       <p className={styles.sub}>
-        {snap.hits ? `受伤 ${snap.hits} 次` : '毫发无伤'}{snap.stars < 3 ? `，三星最多 ${STAR_HITS[0]} 次` : ''}
+        {snap.score.toLocaleString()} 分 · {snap.hits ? `受伤 ${snap.hits} 次` : '毫发无伤'}{snap.stars < 3 ? `，三星最多 ${STAR_HITS[0]} 次` : ''}
       </p>
       <div className={styles.actions}>
         <Button variant="primary" size="lg" onClick={onNext}>下一关</Button>

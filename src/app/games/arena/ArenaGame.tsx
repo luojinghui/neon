@@ -7,7 +7,7 @@ import { useStoredState } from '@/app/soul/games/shared';
 import type { EmbeddedGameProps } from '../types';
 import { botInput } from './bot';
 import { ArenaEngine, chapterOf, saveCheckpoint, type ArenaSnapshot, type UpgradeId } from './engine';
-import { ArenaHud, SkillRow } from './ArenaHud';
+import { ArenaHud, type GuideStep } from './ArenaHud';
 import { ClearOverlay, PauseOverlay, ResultOverlay, StartOverlay, UpgradeOverlay, type ArenaRecord } from './ArenaOverlays';
 import { CooldownRing, Glyph } from './glyphs';
 import { ArenaRenderer, type JoystickVisual } from './renderer';
@@ -32,11 +32,13 @@ function startDemo(engine: ArenaEngine) {
 
 export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }: EmbeddedGameProps = {}) {
   const [record, setRecord] = useStoredState<ArenaRecord>(STORAGE_KEY, { best: 0, bestWave: 1, upgrades: [], stars: {}, games: 0 });
-  const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true });
+  const [prefs, setPrefs] = useStoredState('soul-game-arena-prefs', { sound: true, guided: false });
   const [engine] = useState(() => new ArenaEngine());
   const [demo] = useState(() => new ArenaEngine());
   const [audio] = useState(() => new ArenaAudio());
   const [snap, setSnap] = useState<ArenaSnapshot>(() => engine.getSnapshot());
+  const [guide, setGuide] = useState<GuideStep | null>(null);
+  const intro = useRef<{ step: GuideStep; elapsed: number; dashed: boolean } | null>(null);
   const [newBest, setNewBest] = useState(false);
   /** 开始界面选中的关卡，默认停在最新解锁的一关。 */
   const [level, setLevel] = useState(record.bestWave);
@@ -143,9 +145,14 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
     setNewBest(false);
     // 重玩旧关也带着全部强化，之前练起来的火力一直有效
     engine.start(target, recordRef.current.upgrades);
+    const firstRun = target === 1 && !prefs.guided && recordRef.current.bestWave === 1
+      && !recordRef.current.best && !recordRef.current.games;
+    intro.current = firstRun ? { step: 'move', elapsed: 0, dashed: false } : null;
+    setGuide(intro.current?.step ?? null);
+    if (firstRun) setPrefs(current => ({ ...current, guided: true }));
     (document.activeElement as HTMLElement | null)?.blur();
     sync();
-  }, [engine, keepBest, releaseInput, sync]);
+  }, [engine, keepBest, prefs.guided, releaseInput, setPrefs, sync]);
 
   const next = useCallback(() => {
     if (now() - endedAtRef.current < CHOICE_GUARD * 1000) return;
@@ -173,7 +180,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
 
   const dash = useCallback(() => {
     const { moveX, moveY } = readMove();
-    engine.triggerDash(moveX, moveY);
+    if (engine.triggerDash(moveX, moveY) && intro.current) intro.current.dashed = true;
   }, [engine, readMove]);
 
   const select = useCallback((id: UpgradeId) => {
@@ -287,7 +294,26 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
       if (!pausedRef.current) {
         // 从暂停或选卡回来时先慢半拍，给手指归位的时间
         const ease = Math.min(1, 0.25 + Math.max(0, time - resumedAtRef.current) / 700);
-        engine.step(dt * ease, readMove());
+        const move = readMove();
+        const hint = intro.current;
+        // 仅首次开局留出找自己的时间。移动或冲刺立即开始，暂停时不计时。
+        if (hint && engine.phase === 'playing') {
+          hint.elapsed += dt;
+          const step = hint.step;
+          if (step === 'move' && (move.moveX || move.moveY || hint.dashed || hint.elapsed >= 3)) {
+            hint.step = 'fire';
+          } else if (step === 'fire' && hint.elapsed >= 3.5) {
+            if (hint.dashed) intro.current = null;
+            else hint.step = 'dash';
+          } else if (step === 'dash' && (hint.dashed || hint.elapsed >= 3.5)) {
+            intro.current = null;
+          }
+          if (step !== intro.current?.step) {
+            hint.elapsed = 0;
+            setGuide(intro.current?.step ?? null);
+          }
+        }
+        if (intro.current?.step !== 'move' || engine.phase !== 'playing') engine.step(dt * ease, move);
         sinceSync += dt;
         if (sinceSync >= 0.08 && engine.phase === 'playing') {
           sinceSync = 0;
@@ -295,7 +321,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
         }
       }
       renderer.setChapter(chapterOf(engine.wave));
-      renderer.draw(engine, { reducedMotion: reduced.matches, joystick: stickRef.current });
+      renderer.draw(engine, { reducedMotion: reduced.matches, joystick: stickRef.current, markPlayer: intro.current?.step === 'move' });
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -344,7 +370,6 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
   };
 
   const { phase } = snap;
-  const inRun = phase === 'playing' || phase === 'paused' || phase === 'upgrade' || phase === 'cleared';
 
   return <div ref={rootRef} className={styles.root} data-layout={embedded ? 'embedded' : 'page'}>
     {/* 战场固定夜色，局部主题让 HUD 在亮色页面里也保持同一套霓虹配色 */}
@@ -353,20 +378,20 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd} onContextMenu={event => event.preventDefault()} />
 
-      {inRun ? <ArenaHud snap={snap} /> : null}
-
+      {phase === 'playing' ? <ArenaHud snap={snap} guide={guide} /> : null}
       {phase === 'playing' ? <div className={styles.controls}>
-        <SkillRow items={snap.items} />
         <div className={styles.dashSlot}>
           {/* 按下即冲，不等抬手；阻止 mousedown 默认行为，免得焦点留在按钮上把空格吃掉 */}
-          <Button variant="ghost" data-ui-surface className={styles.dashButton} aria-label="冲刺闪避"
+          <Button variant="ghost" data-ui-surface className={styles.dashButton} aria-label="冲刺闪避" aria-keyshortcuts="Space Shift"
             onPointerDown={event => { if (!event.button) dash(); }}
             onMouseDown={event => event.preventDefault()}
             onClick={event => { if (event.detail === 0) dash(); }}>
-            <span className={styles.dash} data-ready={snap.dashRatio >= 1 || undefined}>
+            <span className={styles.dash} data-ready={snap.dashRatio >= 1 || undefined} data-hint={guide === 'dash' || undefined}>
               <CooldownRing ratio={snap.dashRatio} className={styles.ring} />
               <Glyph name="dash" />
-              <kbd className={styles.mouseOnly} aria-hidden="true">空格</kbd>
+              <span className={styles.dashLabel} aria-hidden="true">
+                <span className={styles.touchOnly}>冲刺</span><span className={styles.mouseOnly}>空格</span>
+              </span>
             </span>
           </Button>
         </div>
@@ -382,7 +407,7 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
       {/* 开打后只留暂停，声音开关收在开始和暂停界面，战场上少一个按钮 */}
       {phase !== 'upgrade' && phase !== 'cleared' ? <div className={styles.corner}>
         {phase === 'playing'
-          ? <Button variant="ghost" iconOnly aria-label="暂停游戏" onClick={() => setPause(true)}><Icon name="pause" /></Button>
+          ? <Button variant="ghost" iconOnly size="lg" aria-label="暂停游戏" aria-keyshortcuts="P" onClick={() => setPause(true)}><Icon name="pause" /></Button>
           : <Button variant="ghost" iconOnly aria-label={prefs.sound ? '关闭音效' : '开启音效'}
             onClick={() => setPrefs(current => ({ ...current, sound: !current.sound }))}>
             <Icon name={prefs.sound ? 'sound' : 'sound-muted'} />

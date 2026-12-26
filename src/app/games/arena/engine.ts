@@ -770,7 +770,7 @@ export class ArenaEngine {
     for (let i = 0; i < p.multishot; i++) {
       const angle = p.aimAngle + (i - (p.multishot - 1) / 2) * 0.13;
       this.shoot(p.x + Math.cos(angle) * 22, p.y + Math.sin(angle) * 22, angle, 680, {
-        friendly: true, tone: over ? 'gold' : 'player', damage, pierceLeft: p.pierce + (over ? 1 : 0)
+        friendly: true, tone: over ? 'beam' : 'player', damage, pierceLeft: p.pierce + (over ? 1 : 0)
       });
     }
     p.fireCooldown = p.fireInterval * (over ? 0.55 : 1);
@@ -819,7 +819,7 @@ export class ArenaEngine {
         const a = p.aimAngle + Math.PI + (i - (slot.level - 1) / 2) * 1.3;
         const x = clamp(p.x + Math.cos(a) * 46, 30, ARENA_SIZE - 30), y = clamp(p.y + Math.sin(a) * 46, 30, ARENA_SIZE - 30);
         this.turrets.push({ x, y, angle: p.aimAngle, life: 7, maxLife: 7, shootTimer: 0.2 + i * 0.1, level: slot.level });
-        this.burst(x, y, 6, 'heal', 120);
+        this.burst(x, y, 6, 'beam', 120);
       }
       this.callbacks.onTurret?.();
     }
@@ -835,7 +835,7 @@ export class ArenaEngine {
       const target = this.findNearestEnemy(b.x, b.y, 640);
       const angle = target ? Math.atan2(target.y - b.y, target.x - b.x) : Math.atan2(b.y - p.y, b.x - p.x);
       b.friendly = true;
-      b.tone = 'gold';
+      b.tone = 'beam';
       b.damage = p.bulletDamage * 2.5;
       b.pierceLeft = 1;
       b.life = 1.6;
@@ -905,7 +905,7 @@ export class ArenaEngine {
       if (t.shootTimer > 0) continue;
       t.shootTimer = 0.34 - t.level * 0.04;
       this.shoot(t.x + Math.cos(t.angle) * 16, t.y + Math.sin(t.angle) * 16, t.angle, 620, {
-        friendly: true, tone: 'heal', radius: 4.5, damage: this.player.bulletDamage * 0.7 * skillPower(t.level)
+        friendly: true, tone: 'beam', radius: 4.5, damage: this.player.bulletDamage * 0.7 * skillPower(t.level)
       });
     }
   }
@@ -1291,8 +1291,6 @@ export class ArenaEngine {
     const tone: Tone = e.kind === 'mini' ? 'splitter' : e.kind;
     this.score += gained;
     this.burst(e.x, e.y, 14, tone, 260);
-    this.wavefront(e.x, e.y, e.radius * 3, 0.26, tone);
-    this.say(e.x, e.y - 12, `+${gained}`, this.combo >= 8 ? 'gold' : 'white', 12 + this.combo * 0.5);
     this.dropShards(e.x, e.y, stats.shards);
     // 按本关人数折算，敌人再多也平均只掉一两颗，站着不动耗不过去
     if (this.player.hp < this.player.maxHp && this.random() < Math.min(0.07, 1.5 / this.waveQuota)) {
@@ -1393,7 +1391,7 @@ export class ArenaEngine {
         this.pickups.splice(i, 1);
         if (item.kind === 'heal') {
           p.hp = Math.min(p.maxHp, p.hp + 1);
-          this.say(p.x, p.y - 28, '+1 生命', 'heal', 14);
+          this.say(p.x, p.y - 55, '+1 生命', 'heal', 14);
           this.burst(p.x, p.y, 10, 'heal', 150);
           this.callbacks.onHeal?.();
         } else {
@@ -1414,8 +1412,7 @@ export class ArenaEngine {
     if (this.overdriveCharge < OVERDRIVE_COST || this.clearTimer > 0) return;
     this.overdriveCharge = 0;
     this.overdriveTimer = OVERDRIVE_TIME;
-    this.say(this.player.x, this.player.y - 34, '过载！', 'gold', 20);
-    this.wavefront(this.player.x, this.player.y, 170, 0.4, 'gold');
+    this.wavefront(this.player.x, this.player.y, 170, 0.4, 'player');
     this.callbacks.onOverdrive?.();
   }
 
@@ -1475,10 +1472,10 @@ export class ArenaEngine {
   }
 
   private burst(x: number, y: number, count: number, tone: Tone, speed: number) {
-    const limit = this.reducedFx ? 60 : 240;
-    const amount = this.reducedFx ? Math.ceil(count / 4) : count;
+    const limit = this.reducedFx ? 32 : 96;
+    const amount = Math.ceil(count * (this.reducedFx ? 0.15 : 0.4));
     for (let i = 0; i < amount && this.particles.length < limit; i++) {
-      const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.8), life = 0.24 + Math.random() * 0.34;
+      const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.8), life = 0.14 + Math.random() * 0.2;
       this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, size: 1.6 + Math.random() * 2.2, life, maxLife: life, tone });
     }
   }

@@ -1,24 +1,23 @@
 import type { Tone } from './engine';
 
 /**
- * 战场是固定的霓虹夜色，敌我和危险全靠颜色区分，不能随页面皮肤或明暗变化，
- * 所以 canvas 单独用这一份色板；HUD 和弹层仍然走主题变量。
+ * Canvas 的阵营色不随外层主题变化。青白为玩家，蓝为友方，红为敌人，
+ * 橙色为攻击预警。形状和明暗同时表明身份，HUD 和弹层仍走主题变量。
  */
 export const TONES: Record<Tone, string> = {
-  player: '#4df3ff',
-  gold: '#ffd84d',
-  // 敌弹与所有落点、冲撞预警共用这一个红，看到红就躲
-  danger: '#ff3d5e',
-  heal: '#4dffa3',
-  slow: '#6f8cff',
-  beam: '#ff7bf2',
+  player: '#62f6ff',
+  gold: '#ffd568',
+  danger: '#ff304b',
+  heal: '#55ffa6',
+  slow: '#539aff',
+  beam: '#75c0ff',
   white: '#ffffff',
-  chaser: '#ff4fa8',
-  sniper: '#b48cff',
-  charger: '#ffab2e',
-  spinner: '#c8ff4a',
-  splitter: '#ff8763',
-  boss: '#ff3f8f'
+  chaser: '#ff526a',
+  sniper: '#ff6577',
+  charger: '#ff6161',
+  spinner: '#ff4c64',
+  splitter: '#ff5865',
+  boss: '#ff405d'
 };
 
 export const SCENE = {
@@ -26,12 +25,14 @@ export const SCENE = {
   skyGlow: '#1d1147',
   city: ['#0d0b24', '#120f30', '#0a0820'],
   windows: ['#4df3ff', '#ff4fa8', '#ffd84d', '#7d6bff'],
-  floor: ['#14133a', '#121132', '#171543'],
+  floor: '#0b1022',
+  hostileHull: '#47132b',
+  hostileCore: '#ffbfbb',
+  warning: '#ff883e',
   floorLight: '#5a4fd6',
   centerLight: '#33207c',
   edgeA: '#17556f',
   edgeB: '#6b1c5c',
-  seam: '#070616',
   grid: '#5146c9',
   railA: '#4df3ff',
   railB: '#ff4fa8',
