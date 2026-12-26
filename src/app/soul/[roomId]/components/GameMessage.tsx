@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { Input } from '@/components/ui/input';
 
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,7 @@ function RpsResult({ message }: { message: ChatMessage }) {
 }
 
 export function GameMessage({ message }: { message: ChatMessage }) {
+  const router = useRouter();
   const game = message.game;
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<GameChoice | null>(null);
@@ -81,7 +83,8 @@ export function GameMessage({ message }: { message: ChatMessage }) {
   if (game.kind === 'imposter') return <ImposterMessageCard message={message} />;
   if (game.kind === 'score') {
     const meta = getGameMeta(game.game);
-    const rankedGameId = isRankedGame(game.game) ? game.game : null;
+    const race = game.game === 'stick' && game.raceTime;
+    const rankedGameId = !race && isRankedGame(game.game) ? game.game : null;
     const isPool = game.game === 'pool';
     const badge = isPool
       ? game.mode === 'pvp' ? '双人' : '人机'
@@ -89,7 +92,7 @@ export function GameMessage({ message }: { message: ChatMessage }) {
         ? `第 ${game.rank} 名`
         : '';
 
-    const headline = game.game === 'meow'
+    const headline = race ? (race / 100).toFixed(2) + ' 秒' : game.game === 'meow'
       ? `第 ${game.level} 关`
       : game.game === 'pool'
         ? game.winnerName
@@ -97,7 +100,7 @@ export function GameMessage({ message }: { message: ChatMessage }) {
           : game.outcome === 'win' ? '获胜' : '完赛'
         : `${game.score} 分`;
 
-    const subline = game.game === 'meow'
+    const subline = race ? '十桥追影 · 7 天有效' : game.game === 'meow'
       ? formatTime(game.seconds)
       : game.game === 'pool'
         ? game.scoreText || ''
@@ -135,9 +138,13 @@ export function GameMessage({ message }: { message: ChatMessage }) {
             size="sm"
             variant="primary"
             className="flex-1"
-            onClick={() => openSoulGame(game.game)}
+            onClick={() => {
+              if (race) {
+                router.push('/games/stick?' + new URLSearchParams({ room: message.roomId, challenge: message.id }));
+              } else openSoulGame(game.game);
+            }}
           >
-            {isPool ? '来一局' : message.isLocal ? '再玩' : '挑战'}
+            {race ? '开始追影' : isPool ? '来一局' : message.isLocal ? '再玩' : '挑战'}
           </Button>
           {rankedGameId ? (
             <Button

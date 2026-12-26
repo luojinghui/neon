@@ -231,9 +231,9 @@ export function generateNextStage(currentPlatform, bridges, nextId, rng = Math.r
 /**
  * Create a fresh initial game state.
  * @param {() => number} [rng]
- * @param {{ teachFlip?: boolean }} [opts] teachFlip：还没学会翻身，第一次遇到星币时停下来教
+ * @param {{ teachFlip?: boolean, explore?: boolean }} [opts] teachFlip：还没学会翻身，第一次遇到星币时停下来教
  */
-export function createInitialState(rng = Math.random, { teachFlip = false } = {}) {
+export function createInitialState(rng = Math.random, { teachFlip = false, explore = false } = {}) {
   const first = createPlatform(WORLD.anchorLeft, WORLD.initialPlatformWidth, { id: 1 });
   const { platform: second, coins, hazards } = generateNextStage(first, 0, 2, rng);
 
@@ -244,6 +244,7 @@ export function createInitialState(rng = Math.random, { teachFlip = false } = {}
     combo: 0,
     maxCombo: 0,
     perfectCount: 0,
+    explore, gateStation: 0, pathStep: -1, missedGate: false,
     /** 已走过的桥数，决定站点和难度。 */
     bridges: 0,
     station: 1,
@@ -467,6 +468,32 @@ function failRun(state, type, x, y, bonked) {
   state.phase = 'dying';
 }
 
+export function lightsForPerfect(combo) {
+  return combo === 2 ? 2 : 1;
+}
+
+// Reuse an existing coin so neither the random sequence nor the walking speed changes.
+function advancePath(state, upcoming) {
+  const gate = state.coins.find(coin => coin.gate);
+  if (gate?.collected) {
+    state.pathStep = 0;
+    state.missedGate = false;
+    state.events.push({ type: 'path', step: 0 });
+  } else if (gate) {
+    state.missedGate = true;
+  } else if (state.pathStep >= 0) {
+    state.pathStep++;
+    state.events.push({ type: 'path', step: state.pathStep });
+    if (state.pathStep === 3) state.pathStep = -1;
+  }
+  const index = state.bridges % STATION_LENGTH + 1;
+  if (!state.teachFlip && index >= 3 && index <= 6 && state.gateStation !== state.station &&
+      upcoming.coins.length && !upcoming.hazards.length && !upcoming.platform.moveRange) {
+    upcoming.coins[0].gate = true;
+    state.gateStation = state.station;
+  }
+}
+
 function reachPlatform(state, rng) {
   state.hero.inverted = false;
   state.hero.bonked = false;
@@ -476,6 +503,7 @@ function reachPlatform(state, rng) {
   state.bridges += 1;
   const landed = state.platforms[state.currentIndex];
   const upcoming = generateNextStage(landed, state.bridges, state.nextPlatformId++, rng);
+  if (state.explore) advancePath(state, upcoming);
   state.platforms.push(upcoming.platform);
   state.coins = upcoming.coins;
   state.hazards = upcoming.hazards;

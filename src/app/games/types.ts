@@ -6,7 +6,7 @@ export type PartyGameId = 'imposter' | 'draw' | 'rps' | 'dice';
 export type GameScorePayload =
   | { kind: 'score'; game: 'meow'; level: number; seconds: number; rank?: number }
   | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
-  | { kind: 'score'; game: 'stick'; score: number; rank?: number }
+  | { kind: 'score'; game: 'stick'; score: number; race?: import('./stick/race').Replay; rank?: number }
   | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
   | { kind: 'score'; game: 'arena'; score: number; rank?: number }
   | {
@@ -63,6 +63,7 @@ export interface SubmitScoreResponse {
 export interface ShareableRoom {
   id: string;
   kind: 'planet' | 'direct';
+  self?: boolean;
   name: string;
   avatarUrl: string;
   onlineCount: number;

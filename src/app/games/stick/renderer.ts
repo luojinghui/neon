@@ -1,3 +1,5 @@
+import { drawSky, drawTrail } from './sky';
+import type { Trail } from './journey';
 import { canvasFont } from '../canvasFont';
 import { diveTargetAhead, WORLD, type FailureCause, type GameEvent, type GameState, type Hazard } from './engine';
 import { mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
@@ -53,12 +55,17 @@ interface StarDot {
 }
 
 /** 站点换景的渐变时长（秒）。 */
-const SCENE_FADE = 1.6;
+const SCENE_FADE = .8;
 /** 重开时旧画面淡出的时长（秒）。 */
 const RESTART_FADE = 0.3;
 
 export class StickFxLayer {
   reducedMotion = false;
+  weather = true;
+  footprint: Trail = 'none';
+  ghost: { state: GameState; skin: HeroSkin; trail: Trail } | null = null;
+  finish = 0;
+  celebration = 0;
   /** 镜头构图，见 frameCamera。zoom 为 0 表示下一帧直接就位。 */
   view = { zoom: 0, offset: 0 };
   private theme: StickTheme | null = null;
@@ -101,6 +108,7 @@ export class StickFxLayer {
     this.ripples = [];
     this.pops = [];
     this.view.zoom = 0;
+    this.finish = this.celebration = 0;
   }
 
   /** 记下当前画面，接下来的重开就能淡入而不是硬切。 */
@@ -276,8 +284,10 @@ export class StickFxLayer {
     const clamped = Math.min(Math.max(dt, 0), 0.05);
     this.fade = Math.max(0, this.fade - clamped / RESTART_FADE);
 
+    this.finish = Math.max(0, this.finish - clamped);
+    this.celebration = Math.max(0, this.celebration - clamped);
     if (this.sceneFrom && this.sceneTo) {
-      this.sceneT = Math.min(1, this.sceneT + clamped / SCENE_FADE);
+      this.sceneT = this.reducedMotion ? 1 : Math.min(1, this.sceneT + clamped / SCENE_FADE);
       if (this.sceneT >= 1) {
         this.sceneNow = this.sceneTo;
         this.sceneFrom = null;
@@ -1161,13 +1171,15 @@ export function renderStickScene(
 
   // 7. Ambient Drifting Motes
   ctx.fillStyle = theme.ambientColor;
-  for (const m of fx.getMotes()) {
+  if (fx.weather && !fx.reducedMotion) for (const m of fx.getMotes()) {
     const mx = m.x * viewW;
     const my = m.y * WORLD.height + Math.sin(state.time * 1.8 + m.phase) * 8;
     ctx.beginPath();
     ctx.arc(mx, my, m.r, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  drawSky(ctx, state, viewW, theme.id, fx.weather, fx.reducedMotion, fx.finish, fx.celebration);
 
   // ---- WORLD SPACE ----
   ctx.save();
@@ -1273,6 +1285,15 @@ export function renderStickScene(
     const bobY = coin.y + Math.sin(state.time * 3.8 + coin.bobPhase) * 3.2;
 
     ctx.save();
+    if (coin.gate) {
+      ctx.strokeStyle = '#b6f6ff';
+      ctx.lineWidth = 2;
+      for (const r of [16, 21]) {
+        ctx.beginPath();
+        ctx.arc(coin.x, bobY, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
     // Delicate vertical light filament connecting coin to bridge height
     ctx.strokeStyle = theme.coinGlow;
     ctx.lineWidth = 1;
@@ -1340,9 +1361,38 @@ export function renderStickScene(
     ctx.restore();
   }
 
+  const ghost = fx.ghost;
+  if (ghost && ghost.state.bridges === state.bridges && state.bridges < 10) {
+    const g = ghost.state;
+    const origin = (s: GameState) => s.platforms[s.currentIndex].x + s.platforms[s.currentIndex].w;
+    const offset = origin(state) - origin(g);
+    ctx.save();
+    ctx.translate(offset, 0);
+    ctx.globalAlpha = .38;
+    if (g.stick.length && g.phase !== 'sliding') {
+      ctx.save();
+      ctx.translate(g.stick.originX, WORLD.platformTop);
+      ctx.rotate(g.stick.angle);
+      ctx.strokeStyle = '#b1f6ff';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -g.stick.length);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (Math.abs(g.hero.x + offset - state.hero.x) > 13 || g.hero.inverted !== state.hero.inverted) {
+      drawHero(ctx, { ...g.hero, walking: g.phase === 'walking', time: g.time, aura: '#b1f6ff' }, ghost.skin, '#b1f6ff');
+      if (!fx.reducedMotion && g.phase === 'walking') drawTrail(ctx, ghost.trail, g.hero.x, g.hero.y, g.hero.flipAnim, g.time);
+    }
+    ctx.restore();
+  }
+
   // 11. Hero
   const { hero } = state;
   const alive = state.phase !== 'dying' && state.phase !== 'gameover';
+  if (!fx.reducedMotion && state.phase === 'walking') drawTrail(ctx, fx.footprint, hero.x, hero.y, hero.flipAnim, state.time);
   const shieldY = hero.y - 16 * hero.flipAnim;
   drawHero(ctx, {
     x: hero.x,
@@ -1414,7 +1464,7 @@ export function renderStickScene(
   }
 
   // 15. 场景内的说明：开局演示、翻身教学、失误标记
-  if (state.phase === 'idle' && state.bridges === 0) drawBuildDemo(ctx, state, labels, theme, fx.reducedMotion);
+  if (state.explore && state.phase === 'idle' && state.bridges === 0) drawBuildDemo(ctx, state, labels, theme, fx.reducedMotion);
   else if (state.teachWait) drawFlipLesson(ctx, state, labels, theme, fx.reducedMotion);
   else if (state.phase === 'gameover') drawFailure(ctx, state, labels, theme, skin);
 

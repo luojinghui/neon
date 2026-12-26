@@ -223,3 +223,50 @@ test('the admin list covers ranked players, removed scores and unranked saves', 
   assert.deepEqual(of('blocks'), []);
   await repo.writeQueue;
 });
+
+test('stick light counters merge across offline devices without replaying rewards on retry', async t => {
+  const repo = new GameScoreRepository({ dataFile: path.join(makeTempDir(t), 'scores.json') });
+  const a = '11111111-1111-4111-8111-111111111111';
+  const b = '22222222-2222-4222-8222-222222222222';
+  const sync = (id, n, path) => repo.syncProgress(alice, { stick: { lights: { [id]: n }, path } }).progress.stick;
+  sync(a, 2, 2);
+  sync(b, 1, 0);
+  sync(b, 1, 1);
+  const data = sync(a, 1, 0);
+  assert.deepEqual(data.lights, { [a]: 2, [b]: 1 });
+  assert.equal(data.path, 2);
+  await repo.writeQueue;
+});
+
+test('only DM participants can load verified stick inputs until expiry or recall', async t => {
+  const { newRace, advance, raceInput, ended, centis, COURSE, TTL } = require('../../app/games/stick/race.js');
+  const run = newRace();
+  while (!ended(run)) {
+    const s = run.state;
+    if (s.phase === 'idle') {
+      const p = s.platforms[s.currentIndex + 1];
+      raceInput(run, 1);
+      advance(run, run.tick + Math.round((p.x + p.w / 2 - s.stick.originX) * 120 / 335));
+      raceInput(run, 0);
+    }
+    advance(run, run.tick + 1);
+  }
+  const race = { course: COURSE, tick: run.tick, time: centis(run), inputs: run.inputs };
+  const repo = new RoomRepository({ dataFile: path.join(makeTempDir(t), 'chat.json'),
+    resolveProfile: ({publicKey}) => [alice, bob, carol].find(u => u.publicKey === publicKey) });
+  const { id } = repo.openDirect(alice, bob.publicKey);
+  const input = { kind: 'score', game: 'stick', score: 0, race };
+  assert.throws(() => repo.createGame(repo.createRoom({ name: '公开星', tags: [] }, alice).id, alice, input));
+  assert.throws(() => repo.createGame(id, alice, { ...input, race: { ...race, time: 2 } }));
+  const card = repo.createGame(id, alice, input);
+  assert.equal(card.game.raceTime, race.time);
+  assert.ok(!JSON.stringify(card).includes('inputs'));
+  assert.deepEqual(repo.readStickRace(id, card.id, bob).race.inputs, race.inputs);
+  assert.throws(() => repo.readStickRace(id, card.id, carol));
+  repo.recallMessage(id, card.id, alice);
+  assert.throws(() => repo.readStickRace(id, card.id, bob));
+  const next = repo.createGame(id, bob, input);
+  repo.expireStickRaces(next.timestamp + TTL);
+  assert.throws(() => repo.readStickRace(id, next.id, alice));
+  await repo.writeQueue;
+});

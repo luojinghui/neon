@@ -81,3 +81,10 @@ export async function shareGameToRooms(roomIds: string[], game: GameScorePayload
 export function isRankedGame(id: GameId): id is RankedGameId {
   return id === 'meow' || id === 'blocks' || id === 'stick' || id === 'orbit' || id === 'arena';
 }
+
+export async function fetchChallenge(room: string, message: string, signal: AbortSignal) {
+  const response = await fetch('/api/games/stick/challenge/' + encodeURIComponent(room) + '/' + encodeURIComponent(message), {
+    headers: await authHeaders(), cache: 'no-store', signal
+  });
+  return parseJson<{ race: import('./stick/race').Replay; name: string; expires: number }>(response);
+}

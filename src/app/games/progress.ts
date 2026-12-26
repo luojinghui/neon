@@ -55,7 +55,7 @@ export function readProgress(uuid = player()): Progress {
     orbit: read('soul-game-orbit'),
     blocks: read('soul-game-blocks'),
     pool: read('neon:pool-record'),
-    stick: { best: Number(readGameValue('neon:stick-best', uuid)), coins: Number(readGameValue('neon:stick-coins', uuid)) }
+    stick: { ...read('neon:stick-journey'), best: Number(readGameValue('neon:stick-best', uuid)), coins: Number(readGameValue('neon:stick-coins', uuid)) }
   }, {});
 }
 
@@ -64,6 +64,8 @@ function cacheProgress(uuid: string, progress: Progress) {
     writeGameValue('soul-game-' + game, JSON.stringify(progress[game]), uuid);
   }
   writeGameValue('neon:pool-record', JSON.stringify(progress.pool), uuid);
+  const { lights, path, combo } = progress.stick;
+  writeGameValue('neon:stick-journey', JSON.stringify({ lights, path, combo }), uuid);
   writeGameValue('neon:stick-best', String(progress.stick.best), uuid);
   writeGameValue('neon:stick-coins', String(progress.stick.coins), uuid);
 }

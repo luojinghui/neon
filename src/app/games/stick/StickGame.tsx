@@ -10,6 +10,8 @@ import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
 import { GameLeaderboardModal } from '../components/GameLeaderboardModal';
 import type { EmbeddedGameProps } from '../types';
+import { StickRace } from './StickRace';
+import { hasTrail, journey, recordJourney, trails, type Trail } from './journey';
 import { stickAudio } from './audio';
 import {
   cancelGrowing,
@@ -90,14 +92,24 @@ function readSkin(coins: number): HeroSkinId {
 
 /** 学会翻身之前，每局第一次遇到星币都停下来教。 */
 function newRun() {
-  return createInitialState(Math.random, { teachFlip: readInt(STORAGE_KEYS.flipLearned) === 0 });
+  return createInitialState(Math.random, { explore: true, teachFlip: readInt(STORAGE_KEYS.flipLearned) === 0 });
 }
 
 function buzz(pattern: number | number[]) {
   try { navigator.vibrate?.(pattern); } catch { /* 部分浏览器在无手势时会抛错 */ }
 }
 
-export function StickGame({ mode = 'standalone', paused = false, onShareScore, onStatusChange }: EmbeddedGameProps = {}) {
+export function StickGame(props: EmbeddedGameProps = {}) {
+  const [race, setRace] = useState(() => !props.mode || props.mode === 'standalone'
+    ? new URLSearchParams(location.search).has('challenge') : false);
+  if (race) return <StickRace {...props} onExit={() => {
+    if (location.pathname === '/games/stick' && location.search) history.replaceState(history.state, '', location.pathname);
+    setRace(false);
+  }} />;
+  return <Classic {...props} onRace={() => setRace(true)} />;
+}
+
+function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, onStatusChange }: EmbeddedGameProps & { onRace: () => void }) {
   const embedded = mode === 'embedded';
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [initialState] = useState(newRun);
@@ -114,6 +126,27 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
   const [styleOpen, setStyleOpen] = useState(false);
   const [totalCoins, setTotalCoins] = useState(() => readInt(STORAGE_KEYS.coins, 0));
   const [bestScore, setBestScore] = useState(() => readInt(STORAGE_KEYS.best, 0));
+  const [progress, setProgress] = useState(journey);
+  const [weather, setWeather] = useState(() => readGameValue('neon:stick-weather') !== 'off');
+  const [trail, setTrail] = useState<Trail>(() => {
+    const choice = readGameValue('neon:stick-trail') as Trail;
+    return hasTrail(choice, progress) && Object.hasOwn(trails, choice) ? choice : 'none';
+  });
+  const [note, setNote] = useState<{ label: string } | null>(null);
+  const earned = useRef<Trail[]>([]);
+  const chooseTrail = (id: Trail) => {
+    setTrail(id);
+    writeGameValue('neon:stick-trail', id);
+  };
+  useEffect(() => {
+    fx.weather = weather;
+    fx.footprint = trail;
+  }, [fx, weather, trail]);
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), 1700);
+    return () => window.clearTimeout(timer);
+  }, [note]);
   const [themeId, setThemeId] = useState(readTheme);
   const [skinId, setSkinId] = useState<HeroSkinId>(() => readSkin(totalCoins));
   const [muted, setMuted] = useState(() => readChoice(STORAGE_KEYS.muted, '0', ['0', '1']) === '1');
@@ -221,6 +254,8 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
     unlockedRef.current = null;
     resumeHoldRef.current = 0;
     setSummary(null);
+    earned.current = [];
+    setNote(null);
     setBanner(null);
     setClimbNote(false);
     syncHud();
@@ -270,6 +305,19 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
         fx.consumeEvents(events, fx.getScene());
 
         for (const ev of events) {
+          if (ev.type === 'bullseye' || ev.type === 'path') {
+            const { data, unlock, celebrate } = recordJourney(ev);
+            setProgress(data);
+            if (unlock) earned.current.push(unlock);
+            if (celebrate) fx.celebration = 1.25;
+            if (ev.type === 'path' && ev.step === 3) fx.finish = 2;
+            const meter = celebrate ? '★★★' : '★'.repeat(data.total % 3) + '☆'.repeat(3 - data.total % 3);
+            const label = ev.type === 'path'
+              ? ev.step === 3 ? '星鲸现身' : '星雨小径 · ' + ev.step + '/3'
+              : (ev.combo === 2 ? '二连多亮一颗 ' : '') + meter;
+            setNote({ label: unlock ? label + ' · 解锁' + trails[unlock] : label });
+            if (unlock) void syncProgress();
+          }
           switch (ev.type) {
             case 'grow-start':
               stickAudio.startGrow();
@@ -457,7 +505,10 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
         boundaryPadding={12}
         width="min(320px, calc(100vw - 24px))"
         content={
-          <StickWardrobe theme={themeId} skin={skinId} coins={totalCoins} onTheme={chooseTheme} onSkin={chooseSkin} />
+          <StickWardrobe progress={progress} weather={weather} onWeather={v => {
+            setWeather(v);
+            writeGameValue('neon:stick-weather', v ? 'on' : 'off');
+          }} trail={trail} onTrail={chooseTrail} theme={themeId} skin={skinId} coins={totalCoins} onTheme={chooseTheme} onSkin={chooseSkin} />
         }
       >
         <Button size="sm" variant="ghost" iconOnly aria-label="场景与角色" aria-expanded={styleOpen} title="场景与角色">
@@ -498,6 +549,13 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
 
           <StickHud hud={hud} best={bestScore} summary={hud.phase === 'gameover' ? summary : null} />
 
+          {hud.bridges === 0 && hud.phase === 'idle' && !hud.score ? (
+            <div className={styles.raceEntry} onPointerDown={e => e.stopPropagation()}>
+              <Button size="sm" onClick={onRace} icon={<Icon name="trophy" />}>好友竞速</Button>
+            </div>
+          ) : null}
+          {note && !summary && !hint && !banner && hud.hazard === 'none' && !hud.teaching
+            ? <div className={styles.journeyNote} role="status"><span className={styles.pill}>{note.label}</span></div> : null}
           {banner && hud.phase !== 'gameover' ? (
             <div key={banner.station} className={styles.banner} role="status">
               <span className={styles.bannerTitle}>第 {banner.station} 站</span>
@@ -516,6 +574,11 @@ export function StickGame({ mode = 'standalone', paused = false, onShareScore, o
 
           {hud.phase === 'gameover' && summary ? (
             <StickResult
+              progress={progress}
+              earned={earned.current}
+              trail={trail}
+              onTrail={chooseTrail}
+              onRace={onRace}
               hud={hud}
               summary={summary}
               skinId={skinId}

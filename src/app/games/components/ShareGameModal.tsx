@@ -14,6 +14,7 @@ import type { GameScorePayload, ShareableRoom } from '../types';
 import styles from './game-overlays.module.css';
 
 export function formatScoreSummary(payload: GameScorePayload): string {
+  if (payload.game === 'stick' && payload.race) return '十桥 ' + (payload.race.time / 100).toFixed(2) + ' 秒';
   if (payload.game === 'meow') return `第 ${payload.level} 关 · ${formatTime(payload.seconds)}`;
   if (payload.game === 'pool') {
     if (payload.scoreText) return payload.scoreText;
@@ -30,6 +31,7 @@ interface ShareGameModalProps {
 }
 
 export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: ShareGameModalProps) {
+  const race = payload?.game === 'stick' && !!payload.race;
   const [rooms, setRooms] = useState<ShareableRoom[]>([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -47,6 +49,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
     fetchShareableRooms()
       .then((list) => {
         if (!active) return;
+        if (race) list = list.filter(room => room.kind === 'direct' && !room.self);
         const ordered = defaultRoomId
           ? [...list].sort((a, b) => (a.id === defaultRoomId ? -1 : b.id === defaultRoomId ? 1 : 0))
           : list;
@@ -64,7 +67,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
     return () => {
       active = false;
     };
-  }, [open, defaultRoomId]);
+  }, [open, defaultRoomId, race]);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -75,6 +78,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
   const toggle = (roomId: string) => {
     setSelected((prev) => {
       if (prev.includes(roomId)) return prev.filter((id) => id !== roomId);
+      if (race) return [roomId];
       if (prev.length >= 8) return prev;
       return [...prev, roomId];
     });
@@ -100,7 +104,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
   return (
     <Modal
       open={open && Boolean(payload)}
-      title="分享战绩"
+      title={race ? '发起十桥挑战' : '分享战绩'}
       onCancel={onClose}
       footer={null}
       centered
@@ -122,6 +126,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
             <span className={styles.previewMetric}>{formatScoreSummary(payload)}</span>
           </div>
 
+          {race && <p className="text-caption text-foreground-secondary">仅单聊好友可追影 · 轨迹保留 7 天，撤回后失效</p>}
           {rooms.length > 5 ? (
             <Input
               value={query}
@@ -133,13 +138,13 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
             />
           ) : null}
 
-          <div className={styles.roomList} role="listbox" aria-label="选择聊天室" aria-multiselectable="true">
+          <div className={styles.roomList} role="listbox" aria-label="选择聊天室" aria-multiselectable={!race}>
             {loading ? (
               <div className={styles.emptyState}>
                 <Icon name="loading" />
               </div>
             ) : filtered.length === 0 ? (
-              <div className={styles.emptyState}>暂无可分享的聊天室</div>
+              <div className={styles.emptyState}>{race ? '暂无可挑战的单聊好友' : '暂无可分享的聊天室'}</div>
             ) : (
               filtered.map((room) => {
                 const isSelected = selected.includes(room.id);
@@ -186,7 +191,7 @@ export function ShareGameModal({ open, payload, defaultRoomId = '', onClose }: S
             <Button
               variant="primary"
               loading={sending}
-              disabled={selected.length === 0 || sending}
+              disabled={selected.length === 0 || sending || loading || !rooms.some(room => selected.includes(room.id))}
               icon={<Icon name="send" size="sm" />}
               onClick={() => void handleSend()}
             >

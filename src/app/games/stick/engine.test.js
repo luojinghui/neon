@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   bullseyePoints,
+  lightsForPerfect,
   cancelGrowing,
   createInitialState,
   createPlatform,
@@ -18,6 +19,7 @@ import {
   toggleInvert,
   WORLD
 } from './engine.js';
+import { newRace, raceInput, advance, ended, centis, verifyRace, COURSE } from './race.js';
 
 function makeRng(values) {
   let i = 0;
@@ -488,4 +490,72 @@ test('every generated stage is reachable and hazards always leave time to flip b
     }
   }
   assert.ok(hazards > 1000);
+});
+
+
+test('ordinary landings and new runs reset the pair bonus, never the light balance', () => {
+  const gains = [1, 2, 3, 4, 1, 2].map(lightsForPerfect);
+  assert.deepEqual(gains, [1, 2, 1, 1, 1, 2]);
+  assert.equal((1 + gains[0] + gains[1]) % 3, 1);
+  assert.equal([1, 1, 1].map(lightsForPerfect).reduce((a, b) => a + b), 3);
+});
+
+test('one optional path reuses existing coins and returns after three bridges without changing scoring', () => {
+  function walk(explore, take) {
+    const rng = () => .5;
+    const s = createInitialState(rng, { explore });
+    const steps = [], gates = [];
+    for (let i = 1; i <= 10; i++) {
+      const p = s.platforms[s.currentIndex + 1];
+      if (s.coins.some(c => c.gate)) gates.push(i);
+      startGrowing(s);
+      s.stick.length = p.x + p.w / 2 - s.stick.originX;
+      releaseStick(s);
+      const events = advanceUntil(s, s => s.phase === 'walking', 300, .016, rng);
+      if (take && i === 3) {
+        toggleInvert(s);
+        events.push(...advanceUntil(s, s => s.coins[0].collected, 300, .016, rng));
+        toggleInvert(s);
+      }
+      events.push(...advanceUntil(s, s => s.phase === 'idle', 400, .016, rng));
+      for (const ev of events) if (ev.type === 'path') steps.push(ev.step);
+    }
+    return { steps, gates, missed: s.missedGate, path: s.pathStep, results: [s.score, s.runCoins, s.bridges, s.time, s.platforms] };
+  }
+  const hit = walk(true, true);
+  assert.deepEqual(hit.gates, [3]);
+  assert.deepEqual(hit.steps, [0, 1, 2, 3]);
+  assert.equal(hit.path, -1);
+  assert.deepEqual(hit.results, walk(false, true).results);
+  assert.equal(walk(true, false).missed, true);
+});
+
+test('ten-bridge replay agrees across 30/60/120 Hz, includes rescues and rejects changed results', () => {
+  const run = newRace();
+  while (!ended(run)) {
+    const s = run.state;
+    if (s.phase === 'idle') {
+      raceInput(run, 1);
+      const next = s.platforms[s.currentIndex + 1];
+      const length = s.bridges === 5 ? 51 : next.x + next.w / 2 - s.stick.originX;
+      advance(run, run.tick + Math.round(length * 120 / WORLD.stickGrowSpeed));
+      raceInput(run, 0);
+    }
+    advance(run, run.tick + 1);
+  }
+  assert.equal(run.splits.length, 10);
+  assert.equal(run.penalties, 1);
+  assert.equal(centis(run), Math.round(run.tick * 100 / 120) + 300);
+  const payload = { course: COURSE, inputs: run.inputs, tick: run.tick, time: centis(run) };
+  assert.deepEqual(verifyRace(payload).splits, run.splits);
+  for (const hz of [30, 60, 120]) {
+    const replay = newRace();
+    while (!ended(replay)) advance(replay, replay.tick + 120 / hz, payload.inputs);
+    assert.deepEqual(replay.splits, run.splits);
+    assert.equal(replay.state.score, run.state.score);
+  }
+  for (const patch of [{time: 1}, {tick: run.tick - 1}, {course: 'old'}, {inputs: []},
+    {inputs: [[0,1], ...run.inputs]}, {inputs: [...run.inputs, [run.tick,1]]}]) {
+    assert.equal(verifyRace({ ...payload, ...patch }), null);
+  }
 });

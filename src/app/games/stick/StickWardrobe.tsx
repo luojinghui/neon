@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Switch } from '@/components/ui/switch';
+import { hasTrail, trails, type Journey, type Trail } from './journey';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { renderHeroPreview } from './renderer';
@@ -27,13 +29,19 @@ const SCENES: ReadonlyArray<{ id: StickThemeChoice; name: string; background: st
   }))
 ];
 
-export function StickWardrobe({ theme, skin, coins, onTheme, onSkin }: {
+export function StickWardrobe({ progress, weather, trail, onTrail, onWeather, theme, skin, coins, onTheme, onSkin }: {
+  weather: boolean;
+  onWeather: (v: boolean) => void;
+  progress: Journey;
+  trail: Trail;
+  onTrail: (id: Trail) => void;
   theme: StickThemeChoice;
   skin: HeroSkinId;
   coins: number;
   onTheme: (id: StickThemeChoice) => void;
   onSkin: (id: HeroSkinId) => void;
 }) {
+  const [preview, setPreview] = useState(trail);
   return (
     <div className={styles.stylePanel}>
       <div className={styles.styleSection} role="group" aria-label="场景">
@@ -103,6 +111,24 @@ export function StickWardrobe({ theme, skin, coins, onTheme, onSkin }: {
           })}
         </div>
       </div>
+      <section className={styles.styleSection} aria-label="足迹">
+        <div className={styles.styleLabel}>足迹<span>最长连击 {progress.combo}</span></div>
+        <div className="flex gap-2">
+          {(Object.keys(trails) as Trail[]).map(id => <Button key={id} size="sm" className="flex-1"
+            variant={preview === id ? 'primary' : 'outline'} aria-pressed={preview === id}
+            onClick={() => setPreview(id)}>
+            {!hasTrail(id, progress) && <Icon name="lock" size="sm" />}{trails[id]}
+          </Button>)}
+        </div>
+        <div className="flex min-h-8 items-center justify-between gap-2 text-caption">
+          {hasTrail(preview, progress) ? <>
+            <span>{preview === 'whale' ? '≈ 淡蓝鲸尾' : preview === 'sand' ? '✦ 暖金星砂' : '不显示足迹'}</span>
+            {preview === trail ? '使用中' : <Button size="sm" onClick={() => onTrail(preview)}>换上</Button>}
+          </> : preview === 'sand' ? '完美点星 ' + progress.total + '/3 · 跨局保留，二连多亮一颗'
+            : progress.path ? '走完星雨小径的三座桥' : '翻到桥下，接住双环星币'}
+        </div>
+      </section>
+      <div className={styles.styleLabel}>动态天气<Switch checked={weather} aria-label="动态天气" onChange={onWeather} /></div>
     </div>
   );
 }

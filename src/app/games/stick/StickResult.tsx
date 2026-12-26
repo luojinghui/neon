@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { EmbeddedGameProps } from '../types';
+import { trails, type Journey, type Trail } from './journey';
 import { failureLabel } from './renderer';
 import { HeroPreview } from './StickWardrobe';
 import type { HudSnapshot } from './StickHud';
@@ -16,7 +17,12 @@ export interface RunSummary {
 }
 
 /** 贴底的结算栏。分数在顶部 HUD，失误原因画在场景里，这里只放其余数据和操作。 */
-export function StickResult({ hud, summary, skinId, onWear, onRestart, onShareScore }: {
+export function StickResult({ progress, earned, trail, onTrail, onRace, hud, summary, skinId, onWear, onRestart, onShareScore }: {
+  progress: Journey;
+  earned: Trail[];
+  trail: Trail;
+  onTrail: (id: Trail) => void;
+  onRace: () => void;
   hud: HudSnapshot;
   summary: RunSummary;
   skinId: string;
@@ -31,7 +37,7 @@ export function StickResult({ hud, summary, skinId, onWear, onRestart, onShareSc
   const { unlocked } = summary;
 
   return (
-    <section ref={panel} className={styles.result} data-unlocked={unlocked ? true : undefined} tabIndex={-1} aria-label="本局结算">
+    <section ref={panel} className={styles.result} data-unlocked={unlocked || earned.length ? true : undefined} tabIndex={-1} aria-label="本局结算">
       {hud.failure ? <p className="sr-only">{failureLabel(hud.failure.cause, hud.failure.miss)}</p> : null}
 
       {/* 点画面空白处就重开，按钮和分享弹窗里的点击不能传到画面上 */}
@@ -47,14 +53,25 @@ export function StickResult({ hud, summary, skinId, onWear, onRestart, onShareSc
         </div>
       ) : null}
 
+      <div className={styles.reward} onPointerDown={e => e.stopPropagation()}>
+        {earned.length ? <>
+          <span>解锁{earned.length === 1 ? '足迹' : ' 2 件'}</span>
+          {earned.map(id => <Button size="sm" key={id} aria-pressed={trail === id} onClick={() => onTrail(id)}>
+            {trails[id]} · {trail === id ? '已换上' : '换上'}
+          </Button>)}
+        </> : <>
+          <span>{progress.total >= 3 ? '下一次流星' : '星砂'} {progress.total % 3}/3</span>
+          <span>{hud.missedGate && !progress.path ? '翻到桥下接住双环星币' : '进度保留 · 二连多亮一颗'}</span>
+        </>}
+      </div>
       <dl className={styles.stats}>
         <div>
           <dt>星币</dt>
           <dd>{hud.runCoins}</dd>
         </div>
         <div>
-          <dt>最长连击</dt>
-          <dd>{hud.maxCombo}</dd>
+          <dt>本局完美</dt>
+          <dd>{hud.perfectCount}</dd>
         </div>
         <div>
           <dt>过桥</dt>
@@ -66,6 +83,7 @@ export function StickResult({ hud, summary, skinId, onWear, onRestart, onShareSc
         <Button variant="primary" size="lg" className={styles.restartBtn} icon={<Icon name="reload" />} onClick={onRestart}>
           再来一局
         </Button>
+        <Button size="lg" onClick={onRace}>好友竞速</Button>
         <ShareResultButton payload={{ kind: 'score', game: 'stick', score: hud.score }} onShareScore={onShareScore} size="lg" />
       </div>
     </section>

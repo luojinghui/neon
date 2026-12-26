@@ -57,6 +57,20 @@ function createGameRouter({
   const router = express.Router();
   router.use(express.json({ limit: '192kb' }));
 
+  repository.expireStickRaces();
+  setInterval(() => repository.expireStickRaces(), 60 * 60 * 1000).unref();
+
+  router.get('/stick/challenge/:room/:id', (req, res) => {
+    try {
+      const user = resolveRequestUser(req);
+      if (!user) return res.status(401).json({ error: '无法读取身份' });
+      const replay = repository.readStickRace(req.params.room, req.params.id, user);
+      return res.set('Cache-Control', 'private, no-store').json(replay);
+    } catch (error) {
+      return sendError(res, error);
+    }
+  });
+
   router.post('/progress', async (req, res) => {
     try {
       const user = resolveRequestUser(req);
@@ -94,6 +108,7 @@ function createGameRouter({
         .map((direct) => ({
           id: direct.id,
           kind: 'direct',
+          self: direct.self,
           name: direct.peer.name,
           avatarUrl: direct.peer.avatarUrl || '',
           onlineCount: 0,
@@ -168,7 +183,11 @@ function createGameRouter({
 
       // Ensure ranked score is recorded and attach authoritative global rank
       let rank;
-      if (RANKED_GAMES.includes(rawGame.game)) {
+      const challenge = rawGame.game === 'stick' && rawGame.race;
+      if (challenge && (targetRooms.length !== 1 || targetRooms[0].kind !== 'direct')) {
+        return res.status(400).json({ error: '请选择一位单聊好友' });
+      }
+      if (!challenge && RANKED_GAMES.includes(rawGame.game)) {
         const submitted = scoreRepository.submitScore(user, rawGame.game, rawGame);
         rank = submitted.rank;
       }

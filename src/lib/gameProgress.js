@@ -8,7 +8,16 @@ function mergeProgress(a, b) {
   let unlocked = 1;
   let arena = { bestWave: 1, upgrades: [] };
   const stars = {};
+  // One monotonically increasing counter per installation. Retries merge by max,
+  // independent offline devices add up without retaining every bridge forever.
+  /** @type {Record<string, number>} */
+  const lights = {};
   for (const data of [a, b]) {
+    for (const [id, n] of Object.entries(data?.stick?.lights || {})) {
+      if (/^[a-f0-9-]{36}$/i.test(id) && count(n) && (lights[id] || Object.keys(lights).length < 128)) {
+        lights[id] = Math.max(lights[id] || 0, n);
+      }
+    }
     for (const [key, time] of Object.entries(data?.meow?.best || {})) {
       const level = count(Number(key), 9999);
       if (!level || !count(time, 86400)) continue;
@@ -41,7 +50,7 @@ function mergeProgress(a, b) {
       tier: Math.max(max('orbit', 'tier', 5), Math.min(5, 1 + Math.floor(orbit.best / 320)))
     },
     blocks: scores('blocks'),
-    stick: { best: max('stick', 'best'), coins: max('stick', 'coins') },
+    stick: { best: max('stick', 'best'), coins: max('stick', 'coins'), lights, path: max('stick', 'path', 2), combo: max('stick', 'combo') },
     pool: {
       aiWins: max('pool', 'aiWins'), aiLosses: max('pool', 'aiLosses'), pvpGames: max('pool', 'pvpGames'),
       bestRun: max('pool', 'bestRun'), totalPots: max('pool', 'totalPots')

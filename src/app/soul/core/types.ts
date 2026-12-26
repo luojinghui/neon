@@ -195,7 +195,7 @@ export type ChatGame =
     }
   | { kind: 'score'; game: 'meow'; level: number; seconds: number; rank?: number }
   | { kind: 'score'; game: 'blocks'; score: number; rank?: number }
-  | { kind: 'score'; game: 'stick'; score: number; rank?: number }
+  | { kind: 'score'; game: 'stick'; score: number; raceTime?: number; rank?: number }
   | { kind: 'score'; game: 'orbit'; score: number; rank?: number }
   | { kind: 'score'; game: 'arena'; score: number; rank?: number }
   | { kind: 'score'; game: 'pool'; mode: 'ai' | 'pvp'; outcome: 'win' | 'loss'; winnerName?: string; scoreText?: string }

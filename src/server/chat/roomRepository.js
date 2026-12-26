@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { TTL, verifyRace } = require('../../app/games/stick/race.js');
 const { Bottles } = require('./bottles');
 const { PublicTopics } = require('./publicTopics');
 const { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } = require('crypto');
@@ -1096,6 +1097,28 @@ class RoomRepository {
     return { id: source.id, senderName: source.senderName, content: Array.from(content).slice(0, 160).join(''), type: source.type };
   }
 
+  expireStickRaces(now = Date.now()) {
+    let changed = false;
+    for (const messages of this.messages.values()) {
+      for (const message of messages) {
+        if (message._gamePrivate?.race && message.timestamp + TTL <= now) {
+          delete message._gamePrivate.race;
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.persist();
+  }
+
+  readStickRace(roomId, id, user) {
+    const room = this.requireDirectParticipant(roomId, user);
+    const record = this.getStoredMessage(roomId, id);
+    if (room.removed?.length || !record?._gamePrivate?.race || record.timestamp + TTL <= Date.now()) {
+      throw new RoomRepositoryError('挑战已失效或被撤回', 'RACE_GONE');
+    }
+    return { race: record._gamePrivate.race, name: record.senderName, expires: record.timestamp + TTL };
+  }
+
   createGame(roomId, user, input, options = {}) {
     const room = this.getRoomOrThrow(roomId);
     if (room.kind === 'direct') {
@@ -1121,7 +1144,17 @@ class RoomRepository {
         break;
       }
       case 'score':
-        game = this.normalizeScore(input);
+        if (input.game === 'stick' && input.race) {
+          if (room.kind !== 'direct' || room.removed?.length || room.scope === 'self') {
+            throw new RoomRepositoryError('请选择好友单聊', 'RACE_DIRECT_ONLY');
+          }
+          const race = verifyRace(input.race);
+          if (!race) throw new RoomRepositoryError('无法复现十桥成绩，请重新挑战', 'RACE_INVALID');
+          privateState.race = race;
+          game = { kind: 'score', game: 'stick', score: 0, raceTime: race.time };
+        } else {
+          game = this.normalizeScore(input);
+        }
         break;
       case 'imposter': {
         const created = createImposter(sender, input);
@@ -1326,6 +1359,7 @@ class RoomRepository {
     if (game?.kind === 'score') {
       if (game.game === 'meow') return `🐱 一只猫一格 · 通关第 ${game.level} 关`;
       if (game.game === 'blocks') return `🧱 落一块 · ${game.score} 分`;
+      if (game.game === 'stick' && game.raceTime) return `🌉 星桥追影 · 十桥 ${(game.raceTime / 100).toFixed(2)} 秒`;
       if (game.game === 'stick') return `🌉 星桥 · ${game.score} 分`;
       if (game.game === 'orbit') return `🪐 双轨跃迁 · ${game.score} 分`;
       if (game.game === 'arena') return `🎯 霓虹特工 · ${game.score} 分`;
@@ -1396,6 +1430,7 @@ class RoomRepository {
           };
         } else {
           output.game = { kind: 'score', game: game.game, score: game.score, ...rankField };
+          if (game.game === 'stick' && game.raceTime) output.game.raceTime = game.raceTime;
         }
       }
       if (game.kind === 'imposter') output.game = publicImposter(game);

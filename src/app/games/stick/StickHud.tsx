@@ -9,6 +9,9 @@ export interface HudSnapshot {
   runCoins: number;
   combo: number;
   maxCombo: number;
+  perfectCount: number;
+  missedGate: boolean;
+  teaching: boolean;
   bridges: number;
   station: number;
   energy: number;
@@ -28,6 +31,9 @@ export function takeHudSnapshot(state: GameState): HudSnapshot {
     runCoins: state.runCoins,
     combo: state.combo,
     maxCombo: state.maxCombo,
+    perfectCount: state.perfectCount,
+    missedGate: state.missedGate,
+    teaching: !!state.teachWait,
     bridges: state.bridges,
     station: state.station,
     energy: state.energy,

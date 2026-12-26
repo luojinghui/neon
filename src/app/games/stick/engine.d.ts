@@ -16,6 +16,7 @@ export interface StarCoin {
   x: number;
   y: number;
   collected: boolean;
+  gate?: boolean;
   bobPhase: number;
 }
 
@@ -38,6 +39,7 @@ export type GamePhase =
   | 'gameover';
 
 export type GameEvent =
+  | { type: 'path'; step: number }
   | { type: 'grow-start' }
   | { type: 'grow-end'; length: number }
   | { type: 'stick-land'; x: number; y: number; landedOnPlatform: boolean; isBullseye: boolean }
@@ -98,6 +100,10 @@ export interface GameState {
   combo: number;
   maxCombo: number;
   perfectCount: number;
+  explore: boolean;
+  gateStation: number;
+  pathStep: number;
+  missedGate: boolean;
   bridges: number;
   station: number;
   energy: number;
@@ -177,7 +183,7 @@ export declare function generateNextStage(
   rng?: () => number
 ): { platform: Platform; coins: StarCoin[]; hazards: Hazard[] };
 
-export declare function createInitialState(rng?: () => number, opts?: { teachFlip?: boolean }): GameState;
+export declare function createInitialState(rng?: () => number, opts?: { teachFlip?: boolean; explore?: boolean }): GameState;
 
 export declare function evaluateStickLanding(state: GameState): {
   tipX: number;
@@ -192,3 +198,5 @@ export declare function toggleInvert(state: GameState): boolean;
 export declare function pressAction(state: GameState): 'grow' | 'flip' | 'queue' | null;
 export declare function releaseAction(state: GameState): boolean;
 export declare function stepGame(state: GameState, dt: number, rng?: () => number): GameEvent[];
+
+export declare function lightsForPerfect(combo: number): number;
