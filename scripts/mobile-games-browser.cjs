@@ -31,8 +31,20 @@ async function check() {
           assert.ok((await dash.boundingBox()).width >= 72);
           await dash.tap();
           await button(page, '暂停游戏').tap();
+          const dock = page.getByRole('region', { name: '游戏暂停' });
+          const field = page.locator('canvas');
+          const checkPause = async () => {
+            const a = await field.boundingBox(), b = await dock.boundingBox();
+            assert.ok(a.y + a.height <= b.y + 1 || a.x + a.width <= b.x + 1, 'pause covers the playfield');
+            assert.equal(await field.evaluate(el => getComputedStyle(el).objectFit), 'contain');
+          };
+          await dock.waitFor();
+          await checkPause();
+          await button(page, '技能').tap();
           await skills.getByText('震荡波 1 级').waitFor();
+          await checkPause();
           assert.equal(await dash.count(), 0);
+          await button(page, '技能').tap();
           await button(page, '继续行动').tap();
           await dash.waitFor();
         } else if (id === 'orbit') {

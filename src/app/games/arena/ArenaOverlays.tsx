@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { ShareResultButton } from '../components/ShareResultButton';
 import type { GameScorePayload } from '../types';
@@ -51,28 +52,34 @@ export function StartOverlay({ record, level, onSelect, onStart }: {
 
 const ITEM_NAMES: Record<ItemId, string> = { pulse: '震荡波', slow: '时间力场', beam: '贯穿光束', turret: '全息炮台' };
 
-export function PauseOverlay({ snap, onResume, onRetry, onLevels }: {
+export function PauseOverlay({ snap, soundButton, onResume, onRetry, onLevels }: {
   snap: ArenaSnapshot;
+  soundButton: ReactNode;
   onResume: () => void;
   onRetry: () => void;
   onLevels: () => void;
 }) {
-  return <div className={styles.overlay}>
-    <div className={styles.panel}>
-      <h2 className={styles.title}>已暂停</h2>
-      <p className={styles.sub}>第 {snap.wave} 关 · {snap.score.toLocaleString()} 分</p>
-      <ul className={styles.skills} aria-label="自动技能">
-        {snap.items.map(item => <li key={item.id}>
-          <Glyph name={item.id} />{ITEM_NAMES[item.id]} {item.level} 级
-        </li>)}
-      </ul>
-      <div className={styles.actions}>
-        <Button variant="primary" size="lg" onClick={onResume}>继续行动</Button>
-        <Button variant="outline" size="lg" onClick={onRetry}>重打本关</Button>
-        <Button variant="ghost" size="lg" onClick={onLevels}>选关</Button>
+  const [expanded, setExpanded] = useState(false);
+  return <section className={styles.pauseDock} aria-label="游戏暂停">
+    <div className={styles.pauseHeader}>
+      <h2>已暂停</h2>
+      <p>第 {snap.wave} 关 · {snap.score.toLocaleString()} 分</p>
+      <div className={styles.pauseTools}>
+        <Button variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>技能</Button>
+        {soundButton}
       </div>
     </div>
-  </div>;
+    {expanded ? <ul className={styles.skills} aria-label="自动技能">
+      {snap.items.map(item => <li key={item.id}>
+        <Glyph name={item.id} />{ITEM_NAMES[item.id]} {item.level} 级
+      </li>)}
+    </ul> : null}
+    <div className={styles.pauseActions}>
+      <Button variant="primary" size="lg" onClick={onResume}>继续行动</Button>
+      <Button variant="outline" size="lg" onClick={onRetry}>重打本关</Button>
+      <Button variant="ghost" size="lg" onClick={onLevels}>选关</Button>
+    </div>
+  </section>;
 }
 
 export function UpgradeOverlay({ snap, onSelect }: { snap: ArenaSnapshot; onSelect: (id: UpgradeId) => void }) {

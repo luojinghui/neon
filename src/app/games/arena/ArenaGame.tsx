@@ -271,12 +271,15 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
     // 先跑几秒，开始界面一出来就是打斗场面；减弱动态效果时停在这一帧
     for (let i = 0; i < 300; i++) demo.step(1 / 60, botInput(demo));
 
-    let raf = 0, last = now(), sinceSync = 0;
+    let raf = 0, last = now(), sinceSync = 0, pauseDrawn = false;
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0, (time - last) / 1000));
       last = time;
-      if (pausedRef.current && !dirty) return;
+      // 暂停时只重画一次以移除摇杆，旋转屏幕时再按新尺寸重画。
+      if (engine.phase === 'paused' && pauseDrawn && !dirty) return;
+      pauseDrawn = engine.phase === 'paused';
+      if (pausedRef.current && !dirty && !pauseDrawn) return;
       dirty = false;
       engine.reducedFx = reduced.matches;
       if (engine.phase === 'idle') {
@@ -370,10 +373,14 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
   };
 
   const { phase } = snap;
+  const soundButton = <Button variant="ghost" iconOnly aria-label={prefs.sound ? '关闭音效' : '开启音效'}
+    onClick={() => setPrefs(current => ({ ...current, sound: !current.sound }))}>
+    <Icon name={prefs.sound ? 'sound' : 'sound-muted'} />
+  </Button>;
 
   return <div ref={rootRef} className={styles.root} data-layout={embedded ? 'embedded' : 'page'}>
     {/* 战场固定夜色，局部主题让 HUD 在亮色页面里也保持同一套霓虹配色 */}
-    <div ref={stageRef} className={`${styles.stage} dark`} data-skin="violet">
+    <div ref={stageRef} className={`${styles.stage} dark`} data-skin="violet" data-paused={phase === 'paused' || undefined}>
       <canvas ref={canvasRef} className={styles.canvas} role="img" aria-label="霓虹特工战场"
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd} onContextMenu={event => event.preventDefault()} />
@@ -398,20 +405,17 @@ export function ArenaGame({ paused = false, onShareScore, onStatusChange, mode }
       </div> : null}
 
       {phase === 'idle' ? <StartOverlay record={record} level={level} onSelect={setLevel} onStart={() => start(level)} /> : null}
-      {phase === 'paused' ? <PauseOverlay snap={snap} onResume={() => setPause(false)} onRetry={() => start(snap.wave)} onLevels={openLevels} /> : null}
+      {phase === 'paused' ? <PauseOverlay snap={snap} soundButton={soundButton} onResume={() => setPause(false)} onRetry={() => start(snap.wave)} onLevels={openLevels} /> : null}
       {phase === 'upgrade' ? <UpgradeOverlay snap={snap} onSelect={select} /> : null}
       {phase === 'cleared' ? <ClearOverlay snap={snap} onNext={next} onRetry={() => start(snap.wave)} onLevels={openLevels} /> : null}
       {phase === 'gameover' ? <ResultOverlay snap={snap} record={record} newBest={newBest}
         onRetry={() => start(snap.wave)} onLevels={openLevels} onShareScore={onShareScore} /> : null}
 
       {/* 开打后只留暂停，声音开关收在开始和暂停界面，战场上少一个按钮 */}
-      {phase !== 'upgrade' && phase !== 'cleared' ? <div className={styles.corner}>
+      {phase === 'playing' || phase === 'idle' || phase === 'gameover' ? <div className={styles.corner}>
         {phase === 'playing'
           ? <Button variant="ghost" iconOnly size="lg" aria-label="暂停游戏" aria-keyshortcuts="P" onClick={() => setPause(true)}><Icon name="pause" /></Button>
-          : <Button variant="ghost" iconOnly aria-label={prefs.sound ? '关闭音效' : '开启音效'}
-            onClick={() => setPrefs(current => ({ ...current, sound: !current.sound }))}>
-            <Icon name={prefs.sound ? 'sound' : 'sound-muted'} />
-          </Button>}
+          : soundButton}
       </div> : null}
     </div>
   </div>;

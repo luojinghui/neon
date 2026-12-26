@@ -107,6 +107,14 @@ test('受击扣一格、清空连击，并有短暂无敌', () => {
   advance(engine, 0.1);
   assert.equal(engine.player.hp, 4);
   assert.equal(engine.streak, 0);
+  advance(engine, 0.7);
+  addEnemyBullet(engine, 6, 0);
+  advance(engine, 0.05);
+  assert.equal(engine.player.hp, 4);
+  advance(engine, 0.3);
+  addEnemyBullet(engine, 6, 0);
+  advance(engine, 0.05);
+  assert.equal(engine.player.hp, 3);
 });
 
 test('震荡波自动反弹近身子弹', () => {
@@ -254,7 +262,7 @@ test('同时蓄力的敌人有上限，后面的关卡才逐步放开', () => {
     engine.player.fireCooldown = 99;
     for (let i = 0; i < 12; i++) addEnemy(engine, 'sniper', Math.cos(i) * 300, Math.sin(i) * 300);
     let most = 0;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 140; i++) {
       engine.step(1 / 60, STILL);
       most = Math.max(most, engine.enemies.filter(e => e.state === 'windup').length);
     }
@@ -262,6 +270,7 @@ test('同时蓄力的敌人有上限，后面的关卡才逐步放开', () => {
   };
   assert.equal(peak(3), 1);
   assert.equal(peak(12), 2);
+  assert.equal(peak(22), 3);
 });
 
 test('原地久留先预警，走位和冲刺都能避开，暂停不推进倒计时', () => {
@@ -272,8 +281,10 @@ test('原地久留先预警，走位和冲刺都能避开，暂停不推进倒�
     advance(engine, 0.5);
     assert.equal(engine.getSnapshot().interference, 'warning');
     const { x, y, timer } = engine.zones[0];
+    const frozenTime = engine.time;
     engine.togglePause();
     advance(engine, 2);
+    assert.equal(engine.time, frozenTime);
     assert.equal(engine.zones[0].timer, timer);
     engine.togglePause();
     if (dash) engine.triggerDash(1, 0);
@@ -308,6 +319,23 @@ test('干扰区只爆炸一次，离开即恢复自动开火，重开清除干�
   assert.equal(engine.getSnapshot().interference, null);
 });
 
+test('第 22 关持续走位时有交错火力，积压的怪物和子弹仍有上限', () => {
+  const engine = create(22, Array(21).fill('move-dash'));
+  // 关闭反击和受伤，测量没有清场时的压力上限。
+  engine.items = [];
+  engine.player.fireCooldown = 99;
+  engine.player.invulnTimer = 99;
+  let enemies = 0, bullets = 0;
+  for (let i = 0; i < 15 * 60; i++) {
+    const angle = i / 60 * 1.4;
+    engine.step(1 / 60, { moveX: Math.sin(angle), moveY: Math.cos(angle) });
+    enemies = Math.max(enemies, engine.enemies.length + engine.portals.length);
+    bullets = Math.max(bullets, engine.bullets.filter(b => !b.friendly).length);
+  }
+  assert.ok(enemies > 12 && enemies <= 20, `敌人峰值 ${enemies}`);
+  assert.ok(bullets > 12 && bullets <= 24, `敌弹峰值 ${bullets}`);
+});
+
 test('高等级装备重玩和第 22 关都不能只靠挂机，怪物与弹幕数量受限', () => {
   const build = ['equip-turret', 'equip-beam', 'equip-slow', 'multishot', 'pierce', 'repair', 'repair', 'repair',
     'fire-rate', 'item-cd', 'item-cd', 'item-cd', 'equip-slow', 'equip-slow', 'equip-turret', 'equip-turret',
@@ -316,8 +344,8 @@ test('高等级装备重玩和第 22 关都不能只靠挂机，怪物与弹幕�
     const engine = create(wave, build);
     for (let i = 0; i < 30 * 60 && engine.phase === 'playing'; i++) {
       engine.step(1 / 60, STILL);
-      assert.ok(engine.enemies.length + engine.portals.length <= (wave === 5 ? 3 : 12));
-      assert.ok(engine.bullets.filter(b => !b.friendly).length <= (wave === 5 ? 24 : 12));
+      assert.ok(engine.enemies.length + engine.portals.length <= (wave === 22 ? 20 : 4));
+      assert.ok(engine.bullets.filter(b => !b.friendly).length <= (wave === 5 ? 32 : 24));
     }
     assert.equal(engine.phase, 'gameover', '第 ' + wave + ' 关');
   }

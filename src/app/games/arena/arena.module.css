@@ -41,6 +41,76 @@
 
 .stage ul { margin: 0; padding: 0; list-style: none; }
 
+/* 暂停栏只占画布外的空间。保留原始视野，缩放由浏览器完成。 */
+.stage[data-paused] {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+}
+.stage[data-paused] .canvas {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.pauseDock {
+  grid-area: 2 / 1;
+  display: grid;
+  align-content: start;
+  justify-content: center;
+  grid-template-columns: minmax(0, 26rem);
+  gap: .5rem;
+  max-height: 45cqh;
+  padding: .5rem .875rem .875rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: hsl(var(--surface));
+  touch-action: pan-y;
+}
+.pauseHeader, .pauseTools { display: flex; align-items: center; }
+.pauseHeader { gap: .625rem; }
+.pauseHeader h2 {
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-semibold);
+}
+.pauseHeader p {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: hsl(var(--foreground-secondary));
+}
+.pauseTools { margin-left: auto; }
+.pauseActions { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: .5rem; }
+@container arena (min-aspect-ratio: 6/5) and (min-width: 32rem) {
+  .pauseDock {
+    grid-area: 1 / 2;
+    width: clamp(9rem, 21cqw, 12rem);
+    min-height: 0;
+    max-height: none;
+    align-content: safe center;
+    gap: 1rem;
+    padding: 1rem;
+  }
+  .pauseHeader { flex-direction: column; gap: .25rem; }
+  .pauseTools { margin-left: 0; }
+  .pauseActions, .pauseDock .skills { grid-template-columns: 1fr; }
+  .pauseDock .skills { justify-items: center; }
+}
+@container arena (min-aspect-ratio: 6/5) and (min-width: 32rem) and (max-height: 24rem) {
+  .pauseDock { width: 11.75rem; padding: .375rem .625rem; gap: .375rem; }
+  .pauseHeader { flex-flow: row wrap; justify-content: center; gap: .25rem .5rem; }
+  .pauseTools { flex-basis: 100%; justify-content: center; }
+  .pauseDock .skills { row-gap: .25rem; }
+  .pauseActions { grid-template-columns: 1fr auto; gap: .25rem; }
+  .pauseActions > :first-child { grid-column: 1 / -1; }
+}
+@container arena (max-width: 22rem) {
+  .pauseDock { padding-inline: .5rem; }
+  .pauseHeader, .pauseActions { gap: .25rem; }
+  .pauseActions { grid-template-columns: 1fr auto auto; }
+}
+
 /* ---- HUD ---- */
 
 .hud {
