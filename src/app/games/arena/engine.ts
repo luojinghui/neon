@@ -20,7 +20,7 @@ export type BossPattern = 'fan' | 'ring' | 'slam' | 'spiral' | 'charge' | 'summo
 export type Tone = 'player' | 'gold' | 'danger' | 'heal' | 'slow' | 'beam' | 'white' | Exclude<EnemyKind, 'mini'>;
 
 /** 顺序固定，HUD 按此映射图标；冷却单位秒。 */
-export const ITEM_COOLDOWN: Record<ItemId, number> = { pulse: 5, slow: 8.5, beam: 5.5, turret: 8.5 };
+export const ITEM_COOLDOWN: Record<ItemId, number> = { pulse: 7, slow: 10, beam: 5.5, turret: 8.5 };
 
 export type UpgradeId =
   | 'fire-rate' | 'damage-up' | 'move-dash' | 'item-cd' | 'multishot' | 'pierce' | 'repair'
@@ -156,7 +156,7 @@ export interface SpawnPortal {
   duration: number;
 }
 
-/** 落点预警：填满后爆炸，只有这一下会伤人。 */
+/** 落点预警填满后只伤害一次。久留原地触发的干扰区会持续到玩家离开。 */
 export interface DangerZone {
   x: number;
   y: number;
@@ -227,6 +227,7 @@ export interface ArenaSnapshot {
   choices: UpgradeOption[];
   /** 清场收尾中，HUD 用来提示本关结束。 */
   clearing: boolean;
+  interference: 'warning' | 'active' | null;
 }
 
 export interface Checkpoint {
@@ -276,8 +277,16 @@ const ENEMY_STATS: Record<Exclude<EnemyKind, 'boss'>, { radius: number; hp: numb
 };
 
 /** 弹幕形状由引擎和预警线共用，画出来的线就是子弹会走的路。 */
-export const ringCount = (boss: BossState) => (boss.enraged ? 12 : 8) + Math.min(3, boss.tier) * 2;
-export const fanAngles = (boss: BossState) => (boss.tier > 1 ? [-0.52, -0.26, 0, 0.26, 0.52] : [-0.3, 0, 0.3]);
+export const ringCount = (boss: BossState) => (boss.enraged ? 10 : 8);
+export const fanAngles = (boss: BossState) => (boss.enraged ? [-0.38, 0, 0.38] : [-0.3, 0, 0.3]);
+export const SPIRAL_ARMS = 2;
+export const AIM_LOCK_TIME = 0.36;
+
+const ATTACK_SPACING = 0.7;
+const BOSS_UNIT_CAP = 3;
+const HOLD_RADIUS = 72;
+const HOLD_DELAY = 2.4;
+const HOLD_WARNING = 1.1;
 
 const BASE_DAMAGE = 22;
 /** 第 28 次强化后其他升级都已满级，只剩伤害可选，血量从这里改按比例增长。 */
@@ -330,6 +339,15 @@ export class ArenaEngine {
   hits = 0;
   stars = 0;
   spawnTimer = 0;
+  private attackDelay = 0;
+  private holdX = 0;
+  private holdY = 0;
+  private holdTime = 0;
+  private holdZone: DangerZone | null = null;
+
+  private get jammed() {
+    return this.holdZone !== null && this.holdZone.timer <= 0;
+  }
   /** 清场到弹出升级卡之间的收尾时间，光屑会在这段时间全部飞回来。 */
   clearTimer = 0;
 
@@ -453,6 +471,10 @@ export class ArenaEngine {
     this.waveSpawned = this.waveKills = this.hits = this.stars = 0;
     this.waveQuota = isBossWave(wave) ? Math.min(20, 4 + wave) : Math.min(160, Math.floor(8 + wave * 3 + wave * wave * 0.25));
     this.spawnTimer = 0.7;
+    this.attackDelay = this.holdTime = 0;
+    this.holdZone = null;
+    this.holdX = this.player.x;
+    this.holdY = this.player.y;
     // 每一关都满血开始，难度只看这一关本身
     this.player.hp = this.player.maxHp;
     this.updateDamage();
@@ -623,6 +645,7 @@ export class ArenaEngine {
     this.updateItems(dt);
     this.updateSpawning(dt);
     this.updateZones(dt);
+    this.updatePressure(dt);
     this.updateTurrets(dt);
     this.updateEnemies(dt);
     this.updateBoss(dt);
@@ -651,6 +674,7 @@ export class ArenaEngine {
   private clearWave() {
     this.bullets = this.bullets.filter(b => b.friendly);
     this.zones = [];
+    this.holdZone = null;
     this.score += this.wave * 150;
     this.clearTimer = 1.1;
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 1.3);
@@ -687,7 +711,7 @@ export class ArenaEngine {
     const target = this.target = this.findNearestEnemy(p.x, p.y, 540);
     if (target) {
       p.aimAngle = this.leadAngle(p.x, p.y, target, 680);
-      if (p.fireCooldown <= 0) this.fire();
+      if (p.fireCooldown <= 0 && !this.jammed) this.fire();
     } else if (Math.hypot(p.vx, p.vy) > 25) {
       p.aimAngle = Math.atan2(p.vy, p.vx);
     }
@@ -750,16 +774,45 @@ export class ArenaEngine {
     return count;
   }
 
-  /** 场上敌弹上限，随关卡逐步放开；Boss 弹幕按招式设计，不在这里截断。 */
   private bulletCap() {
-    return this.boss ? 140 : Math.min(140, 24 + this.wave * 6);
+    return this.boss ? 24 : Math.min(12, 6 + Math.floor(this.wave / 2));
   }
 
-  /** 同时蓄力的敌人上限：危险一个接一个来，不会从四面一起压上。 */
-  private canWindup() {
+  /** 狙击、冲锋和旋转兵共用出手间隔，冲锋结束前仍占用名额。 */
+  private canAttack() {
+    if (this.attackDelay > 0 || this.boss) return false;
+    if (!this.jammed && (this.holdZone || this.holdTime >= HOLD_DELAY)) return false;
+    const limit = this.wave < 9 ? 1 : 2;
     let count = 0;
-    for (const e of this.enemies) if (e.state === 'windup') count++;
-    return count < (this.boss ? Math.min(3, Math.ceil(this.boss.tier / 2)) : Math.min(8, 2 + Math.floor(this.wave / 3)));
+    for (const e of this.enemies) if (e.state !== 'move') count++;
+    return count < limit;
+  }
+
+  /** 久留原地才出现定点预警。落点不追人，移动和冲刺都能躲开。 */
+  private updatePressure(dt: number) {
+    this.attackDelay = Math.max(0, this.attackDelay - dt);
+    if (this.clearTimer > 0) return;
+    const p = this.player;
+    if (dist(p.x, p.y, this.holdX, this.holdY) >= HOLD_RADIUS) {
+      this.holdX = p.x;
+      this.holdY = p.y;
+      this.holdTime = 0;
+    }
+    this.holdTime += dt;
+    if (this.holdTime < HOLD_DELAY || this.zones.length || this.attackDelay > 0) return;
+    if (!this.enemies.length && !this.portals.length && this.waveSpawned >= this.waveQuota) return;
+    if (this.boss && this.boss.phase !== 'rest') return;
+    if (this.enemies.some(e => e.state !== 'move')) return;
+    this.holdZone = { x: p.x, y: p.y, radius: HOLD_RADIUS, timer: HOLD_WARNING, duration: HOLD_WARNING };
+    this.zones.push(this.holdZone);
+    this.holdX = p.x;
+    this.holdY = p.y;
+    this.attackDelay = HOLD_WARNING + 0.45;
+    if (this.boss) {
+      // 每个休息阶段最多一次，不能一直推迟 Boss 的下一招。
+      this.holdTime = 0;
+      this.boss.timer = Math.max(this.boss.timer, this.attackDelay);
+    }
   }
 
   private fire() {
@@ -783,7 +836,7 @@ export class ArenaEngine {
     if (this.clearTimer > 0) return;
     for (const slot of this.items) {
       slot.cooldown = Math.max(0, slot.cooldown - dt);
-      if (slot.cooldown > 0 || !this.useItem(slot)) continue;
+      if (slot.cooldown > 0 || this.jammed || !this.useItem(slot)) continue;
       slot.maxCooldown = ITEM_COOLDOWN[slot.id] * this.player.itemCdMult;
       slot.cooldown = slot.maxCooldown;
     }
@@ -807,7 +860,7 @@ export class ArenaEngine {
     } else if (slot.id === 'slow') {
       const near = this.countNear(210);
       if (near.enemies + near.bullets * 0.5 < 4) return false;
-      const life = 3.6 + slot.level * 0.9;
+      const life = 2.2 + slot.level * 0.5;
       this.slowFields.push({ x: p.x, y: p.y, radius: 180 + slot.level * 30, life, maxLife: life });
       this.wavefront(p.x, p.y, 180 + slot.level * 30, 0.4, 'slow');
       this.callbacks.onSlowField?.();
@@ -827,7 +880,7 @@ export class ArenaEngine {
   }
 
   private firePulse() {
-    const p = this.player, radius = 200;
+    const p = this.player, radius = 112;
     this.wavefront(p.x, p.y, radius, 0.36, 'player');
     let reflected = 0;
     for (const b of this.bullets) {
@@ -850,9 +903,9 @@ export class ArenaEngine {
         const force = 230 + (1 - d / (radius + e.radius)) * 330;
         e.vx = ((e.x - p.x) / (d || 1)) * force;
         e.vy = ((e.y - p.y) / (d || 1)) * force;
-        e.stun = 0.35;
+        e.stun = 0.24;
       }
-      this.damageEnemy(e, p.bulletDamage * 2.5, true);
+      this.damageEnemy(e, p.bulletDamage, true);
     }
     this.score += reflected * 20 * this.combo;
     this.shakeAmount = Math.max(this.shakeAmount, 5);
@@ -880,7 +933,6 @@ export class ArenaEngine {
     if (!angles.length) return false;
     for (const angle of angles) {
       this.beams.push({ x: p.x, y: p.y, angle, length, width, life: 0.4, maxLife: 0.4 });
-      this.bullets = this.bullets.filter(b => b.friendly || rayDistance(b.x, b.y, p.x, p.y, angle, length) > width * 0.6);
       for (const e of [...this.enemies]) {
         if (rayDistance(e.x, e.y, p.x, p.y, angle, length) < width * 0.5 + e.radius) this.damageEnemy(e, p.bulletDamage * 6 * skillPower(count), true);
       }
@@ -902,7 +954,7 @@ export class ArenaEngine {
       const target = this.findNearestEnemy(t.x, t.y, 420);
       if (!target) continue;
       t.angle = this.leadAngle(t.x, t.y, target, 620);
-      if (t.shootTimer > 0) continue;
+      if (t.shootTimer > 0 || this.jammed) continue;
       t.shootTimer = 0.34 - t.level * 0.04;
       this.shoot(t.x + Math.cos(t.angle) * 16, t.y + Math.sin(t.angle) * 16, t.angle, 620, {
         friendly: true, tone: 'beam', radius: 4.5, damage: this.player.bulletDamage * 0.7 * skillPower(t.level)
@@ -927,17 +979,26 @@ export class ArenaEngine {
     if (!this.enemies.length && !this.portals.length) this.spawnTimer = Math.min(this.spawnTimer, 0.25);
     if (this.spawnTimer > 0) return;
     const bossWave = isBossWave(this.wave);
-    const cap = bossWave ? 4 + Math.floor(this.wave / 5) : Math.min(42, 6 + this.wave * 2);
-    const alive = this.enemies.length + this.portals.length;
-    if (alive >= cap) {
-      this.spawnTimer = 0.4;
+    // 分裂兵死亡后会变成两只小怪，生成时就为它们预留位置。
+    const cap = bossWave ? BOSS_UNIT_CAP : Math.min(12, 4 + Math.floor(this.wave / 2));
+    let free = cap - this.enemies.length - this.portals.length;
+    for (const e of this.enemies) if (e.kind === 'splitter') free--;
+    for (const portal of this.portals) if (portal.kind === 'splitter') free--;
+    if (free <= 0) {
+      this.spawnTimer = 0.25;
       return;
     }
-    const group = Math.min(1 + Number(this.wave >= 2) + Number(this.wave >= 6) + Number(this.wave >= 11) + Number(this.wave >= 17), this.waveQuota - this.waveSpawned, cap - alive);
+    const group = Math.min(bossWave || this.wave === 1 ? 1 : this.wave < 9 ? 2 : 3, this.waveQuota - this.waveSpawned);
     const heading = this.random() * Math.PI * 2;
-    for (let i = 0; i < group; i++) this.openPortal(this.rollKind(), heading + i * 0.45);
-    this.waveSpawned += group;
-    this.spawnTimer = (bossWave ? 3.2 : Math.max(0.1, 0.95 - this.wave * 0.07)) * group * (0.8 + this.random() * 0.4);
+    for (let i = 0; i < group && free > 0; i++) {
+      // Boss 战只补追击兵，场上只需要读一种远程预警。
+      let kind: EnemyKind = bossWave ? 'chaser' : this.rollKind();
+      if (kind === 'splitter' && free < 2) kind = 'chaser';
+      this.openPortal(kind, heading + i * 0.45);
+      free -= kind === 'splitter' ? 2 : 1;
+      this.waveSpawned++;
+    }
+    this.spawnTimer = bossWave ? 4 : Math.max(0.52, 1.65 - this.wave * 0.08) * (0.9 + this.random() * 0.2);
   }
 
   private rollKind(): EnemyKind {
@@ -994,7 +1055,7 @@ export class ArenaEngine {
   // ---- 敌人 ----
 
   private slowAt(x: number, y: number) {
-    for (const f of this.slowFields) if (dist(x, y, f.x, f.y) <= f.radius) return 0.3;
+    for (const f of this.slowFields) if (dist(x, y, f.x, f.y) <= f.radius) return 0.55;
     return 1;
   }
 
@@ -1057,6 +1118,20 @@ export class ArenaEngine {
     if (e.kind === 'chaser' || e.kind === 'splitter' || e.kind === 'mini') {
       const base = e.kind === 'chaser' ? 135 : e.kind === 'mini' ? 165 : 92;
       const speed = base + Math.min(85, this.wave * 5);
+      // 最近的两只贴身追击，其余在外围侧移，不形成一圈贴身碰撞。
+      if (d < 200) {
+        let ahead = 0;
+        for (const other of this.enemies) {
+          if (other !== e && dist(other.x, other.y, p.x, p.y) < d) ahead++;
+        }
+        if (ahead >= 2) {
+          const approach = clamp((d - 160) * 4, -speed, speed);
+          const side = e.id % 2 ? 64 : -64;
+          e.angle = toPlayer;
+          this.steer(e, (dx * approach - dy * side) / d, (dy * approach + dx * side) / d, edt * 7);
+          return;
+        }
+      }
       // 追踪者各自偏一点角度包抄，不会叠成一条直线
       const bend = d > 90 ? Math.sin(this.time * 1.4 + e.id * 2.1) * 0.5 : 0;
       e.angle = toPlayer;
@@ -1065,19 +1140,21 @@ export class ArenaEngine {
     }
     if (e.kind === 'spinner') {
       e.angle += edt * 1.9;
-      this.steer(e, (dx / d) * 62, (dy / d) * 62, edt * 3);
+      const approach = clamp(d - 210, -85, 62);
+      this.steer(e, (dx / d) * approach, (dy / d) * approach, edt * 3);
       e.shootTimer -= edt;
       if (e.shootTimer > 0) return;
-      const count = this.wave >= 14 ? 8 : this.wave >= 8 ? 6 : 5;
+      const count = 4;
       // 弹幕已经够密就晚点再放，整圈一起出，不会缺一块
-      if (this.enemyBullets() + count > this.bulletCap()) {
+      if (d > 420 || !this.canAttack() || this.enemyBullets() + count > this.bulletCap()) {
         e.shootTimer = 0.4;
         return;
       }
-      e.shootTimer = Math.max(1.6, 3 - this.wave * 0.08);
+      this.attackDelay = ATTACK_SPACING;
+      e.shootTimer = 3.2;
       for (let k = 0; k < count; k++) {
-        const a = e.angle + (k * Math.PI * 2) / count;
-        this.shoot(e.x + Math.cos(a) * 24, e.y + Math.sin(a) * 24, a, Math.min(200, 160 + this.wave * 3), { friendly: false, tone: 'danger' });
+        const a = toPlayer + (k * Math.PI * 2) / count;
+        this.shoot(e.x + Math.cos(a) * 24, e.y + Math.sin(a) * 24, a, Math.min(200, 160 + this.wave * 3), { friendly: false, tone: 'danger', life: 2.4 });
       }
       return;
     }
@@ -1092,8 +1169,8 @@ export class ArenaEngine {
     }
     if (e.state === 'windup') {
       this.steer(e, 0, 0, edt * 5);
-      // 出手前 0.22 秒锁定方向，此时预警线变实，横移就能躲开
-      if (e.stateTimer > 0.22) e.attackAngle = toPlayer;
+      // 提前锁定方向，此时预警线变实，横移就能躲开
+      if (e.stateTimer > AIM_LOCK_TIME) e.attackAngle = toPlayer;
       e.angle = e.attackAngle;
       if (e.stateTimer > 0) return;
       if (e.kind === 'sniper') {
@@ -1114,9 +1191,11 @@ export class ArenaEngine {
       const dir = d < 260 ? -1 : d > 340 ? 1 : 0;
       this.steer(e, (dx / d) * 115 * dir, (dy / d) * 115 * dir, edt * 5);
     } else {
-      this.steer(e, (dx / d) * 112, (dy / d) * 112, edt * 5);
+      const approach = clamp((d - 185) * 3, -112, 112);
+      this.steer(e, (dx / d) * approach, (dy / d) * approach, edt * 5);
     }
-    if (e.stateTimer <= 0 && d < (e.kind === 'sniper' ? 460 : 300) && this.canWindup()) {
+    if (e.stateTimer <= 0 && d < (e.kind === 'sniper' ? 460 : 300) && this.canAttack()) {
+      this.attackDelay = ATTACK_SPACING;
       e.state = 'windup';
       e.stateTimer = e.kind === 'sniper' ? 0.95 : 0.7;
       e.attackAngle = toPlayer;
@@ -1169,55 +1248,66 @@ export class ArenaEngine {
 
     boss.shotTimer -= dt;
     const fire = (angle: number, speed: number) =>
-      this.shoot(b.x + Math.cos(angle) * b.radius, b.y + Math.sin(angle) * b.radius, angle, speed, { friendly: false, tone: 'danger', radius: 7 });
+      this.shoot(b.x + Math.cos(angle) * b.radius, b.y + Math.sin(angle) * b.radius, angle, speed, { friendly: false, tone: 'danger', radius: 7, life: 2.8 });
     if (boss.shotTimer <= 0) {
-      if (boss.pattern === 'fan' && boss.shots < (boss.enraged ? 3 : 2)) {
+      if (boss.pattern === 'fan' && boss.shots < (boss.enraged ? 2 : 1)) {
         // 隔发错开半格，站定不动躲不掉全部，但缝隙始终够一个身位
         for (const a of fanAngles(boss)) fire(boss.angle + a + (boss.shots % 2 ? 0.13 : 0), 270);
         boss.shotTimer = 0.38;
-      } else if (boss.pattern === 'ring' && boss.shots < (boss.enraged ? 2 : 1)) {
+      } else if (boss.pattern === 'ring' && !boss.shots) {
         const count = ringCount(boss);
-        for (let k = 0; k < count; k++) fire(boss.angle + ((k + boss.shots * 0.5) * Math.PI * 2) / count, 175);
+        for (let k = 0; k < count; k++) fire(boss.angle + (k * Math.PI * 2) / count, 175);
         boss.shotTimer = 0.45;
       } else if (boss.pattern === 'spiral') {
-        const arms = boss.enraged ? 3 : 2;
+        const arms = SPIRAL_ARMS;
         for (let k = 0; k < arms; k++) fire(boss.angle + boss.shots * 0.27 + (k * Math.PI * 2) / arms, 165);
-        boss.shotTimer = boss.tier > 2 ? 0.12 : 0.15;
-      } else if (boss.pattern === 'slam' && boss.shots < (boss.enraged ? 4 : 3) + Number(boss.tier > 2)) {
+        boss.shotTimer = boss.enraged ? 0.24 : 0.32;
+      } else if (boss.pattern === 'slam' && boss.shots < (boss.enraged ? 3 : 2)) {
         const lead = boss.shots % 2 ? 0.45 : 0;
         this.zones.push({
           x: clamp(p.x + p.vx * lead, 40, ARENA_SIZE - 40), y: clamp(p.y + p.vy * lead, 40, ARENA_SIZE - 40),
           radius: 84, timer: 0.95, duration: 0.95
         });
-        boss.shotTimer = 0.34;
+        boss.shotTimer = 0.8;
       } else if (boss.pattern === 'summon' && !boss.shots) {
-        for (let k = 0; k < 3; k++) this.openPortal('chaser', toPlayer + k * 2.1);
+        const free = BOSS_UNIT_CAP - this.enemies.length - this.portals.length;
+        for (let k = 0; k < free; k++) this.openPortal('chaser', toPlayer + k * 0.6);
         boss.shotTimer = 9;
       }
       boss.shots++;
     }
     if (boss.pattern !== 'charge') this.steer(b, 0, 0, dt * 4);
     if (boss.timer > 0) return;
-    if (boss.pattern === 'charge') {
-      const count = boss.tier > 2 ? 10 : 8;
-      for (let k = 0; k < count; k++) fire((k * Math.PI * 2) / count + b.angle, 175);
-      this.shakeAmount = Math.max(this.shakeAmount, 6);
-    }
+    if (boss.pattern === 'charge') this.shakeAmount = Math.max(this.shakeAmount, 4);
     boss.phase = 'rest';
     boss.duration = boss.timer = (boss.enraged ? 0.55 : 1) + Math.max(0, 0.75 - boss.tier * 0.15);
+  }
+
+  private insideZone(z: DangerZone) {
+    return dist(z.x, z.y, this.player.x, this.player.y) < z.radius + PLAYER_RADIUS * 0.4;
   }
 
   private updateZones(dt: number) {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
-      z.timer -= dt;
+      const active = z.timer <= 0;
+      z.timer = Math.max(0, z.timer - dt);
       if (z.timer > 0) continue;
-      this.zones.splice(i, 1);
+      const inside = this.insideZone(z);
+      // 固定在原地，既不追踪玩家，也不反复爆炸。离开后自动武器立即恢复。
+      if (z !== this.holdZone || !inside || this.player.dashTimer > 0) {
+        this.zones.splice(i, 1);
+        if (z === this.holdZone) {
+          this.holdZone = null;
+          this.holdTime = 0;
+        }
+      }
+      if (active) continue;
       this.wavefront(z.x, z.y, z.radius, 0.3, 'danger');
       this.burst(z.x, z.y, 14, 'danger', 240);
       this.shakeAmount = Math.max(this.shakeAmount, 4);
       this.callbacks.onBlast?.();
-      if (dist(z.x, z.y, this.player.x, this.player.y) < z.radius + PLAYER_RADIUS * 0.4) this.hurtPlayer(z.x, z.y);
+      if (inside) this.hurtPlayer(z.x, z.y);
     }
   }
 
@@ -1312,6 +1402,7 @@ export class ArenaEngine {
     this.boss = null;
     this.bullets = this.bullets.filter(b => b.friendly);
     this.zones = [];
+    this.holdZone = null;
     this.portals = [];
     this.waveSpawned = this.waveQuota;
     this.say(e.x, e.y - 20, `+${gained}`, 'gold', 26);
@@ -1337,7 +1428,7 @@ export class ArenaEngine {
     if (p.invulnTimer > 0 || p.dashTimer > 0 || this.clearTimer > 0 || this.phase !== 'playing') return;
     p.hp--;
     this.hits++;
-    p.invulnTimer = 1.2;
+    p.invulnTimer = 0.75;
     this.combo = 1;
     this.streak = 0;
     this.comboTimer = 0;
@@ -1375,8 +1466,11 @@ export class ArenaEngine {
       item.life -= dt;
       item.phase += dt * 4.5;
       const d = dist(item.x, item.y, p.x, p.y) || 1;
-      if (pullAll || d < 150) {
-        const speed = pullAll ? 900 : 260 + (150 - d) * 3.4;
+      // 过载只吸附光屑，补血需要主动靠近。
+      const collectAll = pullAll && item.kind === 'shard';
+      const reach = item.kind === 'heal' ? 55 : 150;
+      if (collectAll || d < reach) {
+        const speed = collectAll ? 900 : 260 + (reach - d) * 3.4;
         const rate = Math.min(1, dt * 9);
         item.vx += (((p.x - item.x) / d) * speed - item.vx) * rate;
         item.vy += (((p.y - item.y) / d) * speed - item.vy) * rate;
@@ -1511,6 +1605,7 @@ export class ArenaEngine {
       boss: boss && { name: boss.name, ratio: clamp(boss.body.hp / boss.body.maxHp, 0, 1), enraged: boss.enraged },
       items: this.items.map(slot => ({ id: slot.id, level: slot.level, ratio: clamp(1 - slot.cooldown / slot.maxCooldown, 0, 1) })),
       choices: this.choices,
+      interference: this.jammed ? 'active' : this.holdZone && this.insideZone(this.holdZone) ? 'warning' : null,
       clearing: this.phase === 'playing' && this.clearTimer > 0
     };
   }

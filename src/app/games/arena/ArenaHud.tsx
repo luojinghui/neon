@@ -34,8 +34,8 @@ export const ArenaHud = memo(function ArenaHud({ snap, guide }: { snap: ArenaSna
       <span><i style={{ transform: `scaleX(${snap.overdrive})` }} /></span>
     </div> : null}
     {milestone > 0 && !clearing ? <div key={milestone} className={styles.combo}>{milestone} 连击</div> : null}
-    {guide ? <div role="status" className={styles.guide}>
-      {guide === 'move' ? <>
+    {snap.interference || guide ? <div role="status" className={styles.guide}>
+      {snap.interference === 'active' ? '走出红圈恢复开火' : snap.interference === 'warning' ? '走出橙圈' : guide === 'move' ? <>
         <span className={styles.touchOnly}>拖动屏幕移动</span>
         <span className={styles.mouseOnly}>WASD 或方向键移动</span>
       </> : guide === 'fire' ? '自动开火，避开红色敌人' : <>

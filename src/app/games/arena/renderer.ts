@@ -1,5 +1,5 @@
 import { canvasFont } from '../canvasFont';
-import { ARENA_SIZE, PLAYER_RADIUS, fanAngles, ringCount, type ArenaEngine, type BossState, type EnemyKind, type Tone } from './engine';
+import { AIM_LOCK_TIME, ARENA_SIZE, PLAYER_RADIUS, SPIRAL_ARMS, fanAngles, ringCount, type ArenaEngine, type BossState, type EnemyKind, type Tone } from './engine';
 import { SCENE, TONES, sceneFor } from './palette';
 
 const TAU = Math.PI * 2;
@@ -487,16 +487,17 @@ export class ArenaRenderer {
     for (const f of engine.slowFields) this.drawSlowField(f);
     for (const z of engine.zones) {
       const progress = 1 - z.timer / z.duration;
-      ctx.fillStyle = SCENE.warning;
+      const color = z.timer > 0 ? SCENE.warning : TONES.danger;
+      ctx.fillStyle = color;
       ctx.globalAlpha = 0.14;
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = z.timer > 0 ? 0.34 : 0.14;
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius * progress, 0, TAU);
       ctx.fill();
-      this.ring(z.x, z.y, z.radius, SCENE.warning, 3, 0.95);
+      this.ring(z.x, z.y, z.radius, color, 3, 0.95);
     }
     for (const portal of engine.portals) if (inView(portal.x, portal.y, 120)) this.drawPortal(portal);
     this.drawTelegraphs(engine);
@@ -670,7 +671,7 @@ export class ArenaRenderer {
       if (e.state !== 'windup') continue;
       if (e.kind === 'charger') this.lane(e.x, e.y, e.attackAngle, 320, e.radius, 1 - e.stateTimer / 0.7, SCENE.warning);
       else if (e.kind === 'sniper') {
-        const locked = e.stateTimer <= 0.22;
+        const locked = e.stateTimer <= AIM_LOCK_TIME;
         const x2 = e.x + Math.cos(e.attackAngle) * 720, y2 = e.y + Math.sin(e.attackAngle) * 720;
         ctx.strokeStyle = SCENE.warning;
         if (locked) this.line(e.x, e.y, x2, y2, 12, 0.22);
@@ -695,7 +696,7 @@ export class ArenaRenderer {
       const count = ringCount(boss);
       for (let k = 0; k < count; k++) this.ray(x, y, boss.angle + (k * TAU) / count, radius, radius + 60 + progress * 190, 2, 0.35 + progress * 0.6);
     } else if (boss.pattern === 'spiral') {
-      const arms = boss.enraged ? 3 : 2;
+      const arms = SPIRAL_ARMS;
       ctx.lineWidth = 4;
       ctx.globalAlpha = 0.35 + progress * 0.6;
       for (let k = 0; k < arms; k++) {

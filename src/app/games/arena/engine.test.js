@@ -135,7 +135,8 @@ test('技能全部会自己释放', () => {
     onPulse: () => fired.add('pulse'), onSlowField: () => fired.add('slow'), onBeam: () => fired.add('beam'), onTurret: () => fired.add('turret')
   });
   isolate(engine);
-  for (let i = 0; i < 6; i++) addEnemy(engine, 'charger', Math.cos(i) * 90, Math.sin(i) * 90).hp = 1e6;
+  // 冲锋兵现在会拉开蓄力距离，改用贴身追击兵触发近防技能。
+  for (let i = 0; i < 6; i++) addEnemy(engine, 'chaser', Math.cos(i) * 150, Math.sin(i) * 150).hp = 1e6;
   advance(engine, 1.4);
   assert.deepEqual([...fired].sort(), ['beam', 'pulse', 'slow', 'turret']);
 });
@@ -259,8 +260,67 @@ test('同时蓄力的敌人有上限，后面的关卡才逐步放开', () => {
     }
     return most;
   };
-  assert.equal(peak(3), 3);
-  assert.equal(peak(12), 6);
+  assert.equal(peak(3), 1);
+  assert.equal(peak(12), 2);
+});
+
+test('原地久留先预警，走位和冲刺都能避开，暂停不推进倒计时', () => {
+  for (const dash of [false, true]) {
+    const engine = create();
+    advance(engine, 2);
+    assert.equal(engine.getSnapshot().interference, null);
+    advance(engine, 0.5);
+    assert.equal(engine.getSnapshot().interference, 'warning');
+    const { x, y, timer } = engine.zones[0];
+    engine.togglePause();
+    advance(engine, 2);
+    assert.equal(engine.zones[0].timer, timer);
+    engine.togglePause();
+    if (dash) engine.triggerDash(1, 0);
+    advance(engine, 0.5, { moveX: 1, moveY: 0 });
+    assert.deepEqual([engine.zones[0].x, engine.zones[0].y], [x, y]);
+    advance(engine, 0.65);
+    assert.equal(engine.zones.length, 0);
+    assert.equal(engine.hits, 0);
+  }
+});
+
+test('干扰区只爆炸一次，离开即恢复自动开火，重开清除干扰', () => {
+  let shots = 0;
+  const engine = create(1, [], { onShoot: () => shots++ });
+  isolate(engine);
+  addEnemy(engine, 'sniper', 320).hp = 1e6;
+  // 仅测试地面干扰，避免狙击蓄力抢占预警。
+  engine.enemies[0].stateTimer = 30;
+  advance(engine, 3.8);
+  assert.equal(engine.getSnapshot().interference, 'active');
+  const before = shots;
+  assert.ok(before > 0);
+  advance(engine, 1.8);
+  assert.equal(shots, before);
+  assert.equal(engine.hits, 1);
+  advance(engine, 0.65, { moveX: 0, moveY: 1 });
+  assert.ok(shots > before);
+  assert.equal(engine.getSnapshot().interference, null);
+  advance(engine, 4);
+  assert.equal(engine.getSnapshot().interference, 'active');
+  engine.start();
+  assert.equal(engine.getSnapshot().interference, null);
+});
+
+test('高等级装备重玩和第 22 关都不能只靠挂机，怪物与弹幕数量受限', () => {
+  const build = ['equip-turret', 'equip-beam', 'equip-slow', 'multishot', 'pierce', 'repair', 'repair', 'repair',
+    'fire-rate', 'item-cd', 'item-cd', 'item-cd', 'equip-slow', 'equip-slow', 'equip-turret', 'equip-turret',
+    'damage-up', 'damage-up', 'damage-up', 'multishot', 'pierce'];
+  for (const wave of [1, 5, 22]) {
+    const engine = create(wave, build);
+    for (let i = 0; i < 30 * 60 && engine.phase === 'playing'; i++) {
+      engine.step(1 / 60, STILL);
+      assert.ok(engine.enemies.length + engine.portals.length <= (wave === 5 ? 3 : 12));
+      assert.ok(engine.bullets.filter(b => !b.friendly).length <= (wave === 5 ? 24 : 12));
+    }
+    assert.equal(engine.phase, 'gameover', '第 ' + wave + ' 关');
+  }
 });
 
 test('五关一章，命名章节之后进入无尽', () => {
