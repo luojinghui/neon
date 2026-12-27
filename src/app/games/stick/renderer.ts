@@ -1,8 +1,10 @@
-import { drawSky, drawTrail } from './sky';
+import { drawVista, drawColumn, drawFourPointStar } from './scenery';
+import { drawFoot, runningFoot } from './trails';
+import { drawSky } from './sky';
 import type { Trail } from './journey';
 import { canvasFont } from '../canvasFont';
 import { diveTargetAhead, WORLD, type FailureCause, type GameEvent, type GameState, type Hazard } from './engine';
-import { mixColor, mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
+import { mixScenes, toScene, type HeroSkin, type StickScene, type StickTheme } from './themes';
 
 interface Particle {
   x: number;
@@ -38,11 +40,20 @@ interface FloatingPop {
 }
 
 /** 站点换景的渐变时长（秒）。 */
-const SCENE_FADE = .8;
+const SCENE_FADE = 0.8;
 /** 重开时旧画面淡出的时长（秒）。 */
 const RESTART_FADE = 0.3;
 
 export class StickFxLayer {
+  closet = 0;
+  look = false;
+  walk = false;
+  column = 0;
+  demo = false;
+  engineHero?: GameState['hero'];
+  jetX = 0;
+  throttle = 0;
+  friend: { bridges: number; skin: HeroSkin } | null = null;
   reducedMotion = false;
   weather = true;
   footprint: Trail = 'none';
@@ -124,7 +135,7 @@ export class StickFxLayer {
           x: ev.x,
           y: ev.y - 26,
           vy: -68,
-          text: `+${ev.points}`,
+          text: (ev.combo > 1 ? ev.combo + ' 连击 ' : '完美 ') + '+' + ev.points,
           color: theme.bullseyeColor,
           life: 0,
           maxLife: 0.95,
@@ -161,7 +172,7 @@ export class StickFxLayer {
           maxLife: 0.8,
           scale: 1.0
         });
-      } else if (ev.type === 'flip') {
+      } else if (ev.type === 'flip' && this.footprint !== 'exhaust') {
         this.spawnBurst(ev.x, ev.y + (ev.inverted ? 10 : -10), 6, theme.pillarRim, 'circle', 80);
       } else if (ev.type === 'bonk') {
         this.spawnBurst(ev.x, ev.y, 14, theme.bullseyeColor, 'star', 165);
@@ -215,14 +226,7 @@ export class StickFxLayer {
     this.ripples.push({ x, y, radius, maxRadius, alpha: 0.9, color });
   }
 
-  private spawnBurst(
-    x: number,
-    y: number,
-    count: number,
-    color: string,
-    shape: Particle['shape'],
-    speed: number
-  ) {
+  private spawnBurst(x: number, y: number, count: number, color: string, shape: Particle['shape'], speed: number) {
     if (this.reducedMotion) return;
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -249,7 +253,7 @@ export class StickFxLayer {
     this.finish = Math.max(0, this.finish - clamped);
     this.celebration = Math.max(0, this.celebration - clamped);
     if (this.sceneFrom && this.sceneTo) {
-      this.sceneT = this.reducedMotion ? 1 : Math.min(1, this.sceneT + clamped / SCENE_FADE);
+      this.sceneT = this.reducedMotion ? 1 : Math.min(1, this.sceneT + clamped / (this.closet ? 0.22 : SCENE_FADE));
       if (this.sceneT >= 1) {
         this.sceneNow = this.sceneTo;
         this.sceneFrom = null;
@@ -291,21 +295,6 @@ export class StickFxLayer {
       pop.vy *= Math.max(0, 1 - clamped * 3.2);
     }
   }
-
-}
-
-function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.42;
-    const a = (i * Math.PI) / 4 - Math.PI / 2;
-    const px = x + Math.cos(a) * rad;
-    const py = y + Math.sin(a) * rad;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
 }
 
 function drawTinyHeart(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
@@ -318,26 +307,6 @@ function drawTinyHeart(ctx: CanvasRenderingContext2D, x: number, y: number, size
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-}
-
-// Continuous profiles in world space keep the distant ridges still while
-// the camera slides. Small harmonics break up the edges of the foothills.
-function drawRidge(ctx: CanvasRenderingContext2D, width: number, camera: number,
-  color: string | CanvasGradient, baseline: number, distance: number) {
-  const step = 4;
-  const shift = camera * (.035 + distance * .035);
-  ctx.beginPath();
-  ctx.moveTo(-step, WORLD.height);
-  for (let x = -step - shift % step; x <= width + step; x += step) {
-    const u = (x + shift) * (.012 + distance * .002) + 8.5 * distance;
-    const crest = 21 * Math.sin(u) + 12 * Math.cos(u * 1.8) + 6 * Math.sin(3.4 * u)
-      + 2.6 * Math.cos(8.2 * u) + 1.3 * Math.sin(17 * u) + .7 * Math.cos(29 * u);
-    ctx.lineTo(x, baseline + crest * .76);
-  }
-  ctx.lineTo(width + step, WORLD.height);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
 }
 
 interface HeroPose {
@@ -356,7 +325,78 @@ interface HeroPose {
 /** 没有腿、悬浮行走的角色。 */
 const FLOATING_SKINS = new Set(['spirit', 'jelly']);
 
-function drawHero(ctx: CanvasRenderingContext2D, pose: HeroPose, skin: HeroSkin, rim?: string) {
+// 专用于角色与场景绘制的内容调色板。
+function drawCompanion(c: CanvasRenderingContext2D, s: HeroSkin, t: number, walk: number) {
+  const { id, body: b, accent: a, eye: e } = s;
+  if (!['panda', 'bun', 'dino', 'penguin'].includes(id)) return false;
+  const o = (x: number, y: number, w: number, h: number, f: string | CanvasGradient, r = 0) => {
+    c.fillStyle = f;
+    c.beginPath();
+    c.ellipse(x, y, w, h, r, 0, Math.PI * 2);
+    c.fill();
+  };
+  const path = (d: string, f: string | CanvasGradient) => {
+    c.fillStyle = f;
+    c.fill(new Path2D(d));
+  };
+  const blink = Math.sin(t * 2.2) > 0.985 ? 0.35 : 1.65;
+  const eye = (x: number, y: number) => {
+    o(x, y, 1.35, blink, e);
+    if (blink > 1) o(x + 0.35, y - 0.55, 0.48, 0.48, '#fff');
+  };
+  const foot = id === 'penguin' ? a : id === 'panda' ? e : b;
+  for (let i of [-1, 1]) o(5 * i, -2 - Math.max(0, i * Math.sin(walk)) * 4, 3.6, 2.5, foot);
+  if (id === 'bun') {
+    for (let i of [-1, 1]) {
+      const r = i * 0.14 + 0.12 * Math.sin(t * 4);
+      o(i * 4, -30, 3.35, 9, b, r);
+      o(i * 4, -31, 1.5, 6, a, r);
+    }
+    o(-9, -7, 3.5, 3.5, b);
+    o(0, -10, 8, 8, b);
+    o(0, -19, 11, 9, b);
+    eye(0, -19);
+    eye(8, -19);
+    o(-4, -16, 2.7, 1.2, a);
+    o(5, -16, 1, 1, a);
+    path('M-8 -13L8 -11L4 -7L-8 -10L-16 -6L-15 -11Z', '#ea5377');
+  } else if (id === 'panda') {
+    o(0, -9, 9, 9, a);
+    o(1, -7, 6, 5, b);
+    for (let i of [-1, 1]) o(9 * i, -27, 5, 5, a);
+    o(0, -20, 13, 11, b);
+    for (let x of [-4, 8]) {
+      o(x, -20, 3.6, 4.3, a, x / 14);
+      o(x + 0.7, -21, 1, blink * 0.65, '#fff');
+    }
+    o(3, -17, 1.8, 1.1, e);
+    o(0, -31, 5, 2, '#9bdb68', -0.5);
+    o(-5, -31, 3, 1.6, '#54bc76', 0.5);
+  } else if (id === 'dino') {
+    path('M-8 -7Q-16 -6 -20 -14Q-18 0 0 -4Z', b);
+    for (let i = 0; i < 4; i++) o(-11 + i * 2, -11 - i * 6, 4, 3, '#ff946e', -0.35);
+    o(-2, -10, 9, 9, b);
+    o(1, -9, 6, 6, a);
+    o(0, -21, 11, 10, b);
+    o(7, -17, 8, 5, b);
+    eye(4, -23);
+    o(12, -18, 0.9, 0.8, e);
+    o(-2, -19, 2.4, 1.3, '#ff9989');
+    o(-7, -11, 3, 5, '#32cba4', 0.6 * Math.sin(t * 5));
+  } else {
+    o(0, -15, 12, 15, b);
+    o(3, -13, 9, 11, '#fffbea');
+    o(-10, -11, 3.5, 8, b, 0.4 * Math.sin(t * 4));
+    eye(6, -18);
+    path('M9 -18L17 -16L9 -14Z', a);
+    path('M-10 -15L10 -14L8 -10L-10 -11L-17 -6L-17 -12Z', '#ff694b');
+    o(-3, -29, 9, 5, '#ff694b');
+    o(-10, -33, 3, 3, '#fff4cf');
+  }
+  return true;
+}
+
+export function drawHero(ctx: CanvasRenderingContext2D, pose: HeroPose, skin: HeroSkin, rim?: string) {
   const { time, walking: isWalking } = pose;
   const bounce = isWalking ? Math.abs(Math.sin(pose.walkCycle)) * 4.5 : Math.sin(time * 3.1) * 1.2;
   const flipScaleY = Math.abs(pose.flipAnim) < 0.08 ? (pose.flipAnim >= 0 ? 0.08 : -0.08) : pose.flipAnim;
@@ -383,6 +423,10 @@ function drawHero(ctx: CanvasRenderingContext2D, pose: HeroPose, skin: HeroSkin,
     ctx.fill();
   }
 
+  if (drawCompanion(ctx, skin, time, isWalking ? pose.walkCycle : 0)) {
+    ctx.restore();
+    return;
+  }
   // Animated legs (for non-spirit skins)
   if (!FLOATING_SKINS.has(skin.id)) {
     const legSwing = isWalking ? Math.sin(pose.walkCycle) * 5.5 : 0;
@@ -640,14 +684,26 @@ function drawHero(ctx: CanvasRenderingContext2D, pose: HeroPose, skin: HeroSkin,
 export function renderHeroPreview(canvas: HTMLCanvasElement, skin: HeroSkin, locked: string | null) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = 3;
   const size = 44;
   canvas.width = size * dpr;
   canvas.height = size * dpr;
   ctx.scale(dpr, dpr);
-  drawHero(ctx, {
-    x: 25, y: 42, flipAnim: 1, squash: 0, rotation: 0, walkCycle: 0, walking: false, time: 0.4, aura: null
-  }, skin);
+  drawHero(
+    ctx,
+    {
+      x: 25,
+      y: 42,
+      flipAnim: 1,
+      squash: 0,
+      rotation: 0,
+      walkCycle: 0,
+      walking: false,
+      time: 0.4,
+      aura: null
+    },
+    skin
+  );
   if (locked) {
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = locked;
@@ -655,7 +711,14 @@ export function renderHeroPreview(canvas: HTMLCanvasElement, skin: HeroSkin, loc
   }
 }
 
-function drawShield(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, scene: StickScene, strong: boolean) {
+function drawShield(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  scene: StickScene,
+  strong: boolean
+) {
   const r = strong ? 25 : 22;
   ctx.save();
   ctx.translate(x, y);
@@ -769,7 +832,14 @@ interface LabelView {
 }
 
 /** 场景内的说明文字，不会超出画面左右边缘。 */
-function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, view: LabelView, scene: StickScene) {
+function drawLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  view: LabelView,
+  scene: StickScene
+) {
   const { px } = view;
   ctx.save();
   ctx.font = canvasFont(100, 600);
@@ -810,7 +880,7 @@ function drawTapRing(ctx: CanvasRenderingContext2D, x: number, y: number, time: 
 }
 
 /** 开局演示：虚线桥升到合适长度后放下。 */
-function drawBuildDemo(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, still: boolean) {
+function drawBuildDemo(ctx: CanvasRenderingContext2D, state: GameState, scene: StickScene, still: boolean) {
   const current = state.platforms[state.currentIndex];
   const next = state.platforms[state.currentIndex + 1];
   const edge = current.x + current.w;
@@ -832,11 +902,15 @@ function drawBuildDemo(ctx: CanvasRenderingContext2D, state: GameState, view: La
   ctx.lineTo(0, -full * grow);
   ctx.stroke();
   ctx.restore();
-
-  drawLabel(ctx, '按住搭桥，松手放下', state.hero.x, WORLD.platformTop + 36 * view.px, view, scene);
 }
 
-function drawFlipLesson(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, still: boolean) {
+function drawFlipLesson(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: LabelView,
+  scene: StickScene,
+  still: boolean
+) {
   const down = state.teachWait === 'down';
   const { x } = state.hero;
   if (down) {
@@ -845,7 +919,7 @@ function drawFlipLesson(ctx: CanvasRenderingContext2D, state: GameState, view: L
   } else {
     drawTapRing(ctx, x, WORLD.platformTop - 18, state.time, scene.coinFill, still);
   }
-  drawLabel(ctx, down ? '点一下，翻到桥下' : '再点一下，翻回桥上', x, WORLD.platformTop - 66 * Math.max(1, view.px), view, scene);
+  drawLabel(ctx, down ? '轻点翻身' : '再点翻回', x, WORLD.platformTop - 66 * Math.max(1, view.px), view, scene);
 }
 
 /** 该翻回来了：对岸边缘亮起，直到玩家翻回桥上。 */
@@ -880,14 +954,20 @@ function drawReturnCue(ctx: CanvasRenderingContext2D, x: number, time: number, s
 const NEAR_MISS = 16;
 
 export function failureLabel(cause: FailureCause, miss: number) {
-  if (cause === 'bonk') return '倒挂撞墙，到对岸前要翻回来';
-  if (cause === 'hazard') return '撞上障碍，要从桥下绕过去';
+  if (cause === 'bonk') return '记得翻回';
+  if (cause === 'hazard') return '翻身躲避';
   const near = miss <= NEAR_MISS ? '一点' : '';
-  return cause === 'short' ? `桥短了${near}` : `桥长了${near}`;
+  return cause === 'short' ? `短了${near}` : `长了${near}`;
 }
 
 /** 结算时留在失误现场的标记：桥差了多少，或人物撞在哪里。 */
-function drawFailure(ctx: CanvasRenderingContext2D, state: GameState, view: LabelView, scene: StickScene, skin: HeroSkin) {
+function drawFailure(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: LabelView,
+  scene: StickScene,
+  skin: HeroSkin
+) {
   const { failure } = state;
   if (!failure) return;
   const { cause, x, miss } = failure;
@@ -925,11 +1005,31 @@ function drawFailure(ctx: CanvasRenderingContext2D, state: GameState, view: Labe
   // 人物已经掉出画面，在失误处留一个淡影
   ctx.save();
   ctx.globalAlpha = 0.5;
-  drawHero(ctx, {
-    x, y: top, flipAnim: cause === 'bonk' ? -1 : 1, squash: 0, rotation: 0, walkCycle: 0, walking: false, time: 0.4, aura: null
-  }, skin, scene.pillarRim);
+  drawHero(
+    ctx,
+    {
+      x,
+      y: top,
+      flipAnim: cause === 'bonk' ? -1 : 1,
+      squash: 0,
+      rotation: 0,
+      walkCycle: 0,
+      walking: false,
+      time: 0.4,
+      aura: null
+    },
+    skin,
+    scene.pillarRim
+  );
   ctx.restore();
-  drawLabel(ctx, failureLabel(cause, miss), missed && cause === 'long' ? x - miss / 2 : x, top - 66 * Math.max(1, view.px), view, scene);
+  drawLabel(
+    ctx,
+    failureLabel(cause, miss),
+    missed && cause === 'long' ? x - miss / 2 : x,
+    top - 66 * Math.max(1, view.px),
+    view,
+    scene
+  );
 }
 
 /**
@@ -983,7 +1083,7 @@ export function renderStickScene(
   const scale = rect.height / WORLD.height;
   const viewW = rect.width / scale;
   // Center the action gracefully on wide desktop viewports while staying crisp on mobile
-  const leftPad = Math.max(0, (viewW - 460) * 0.28);
+  const leftPad = Math.max(0, (viewW - 460) * 0.5);
 
   ctx.save();
   ctx.scale(dpr * scale, dpr * scale);
@@ -994,139 +1094,69 @@ export function renderStickScene(
   const shakeY = shaking ? (Math.random() - 0.5) * state.shake * 1.4 : 0;
   ctx.translate(shakeX, shakeY);
 
-  // 1. Sky Gradient
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD.height);
-  skyGrad.addColorStop(0, theme.sky[0]);
-  skyGrad.addColorStop(.41, theme.sky[1]);
-  skyGrad.addColorStop(.615, theme.sky[2]);
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(-16, -16, viewW + 32, WORLD.height + 32);
-
-  // Sparse, still stars. No second layer of particles over the weather.
-  if (theme.starsAlpha > 0) {
-    ctx.save();
-    ctx.fillStyle = theme.celestial.color;
-    for (let i = 0; i < Math.min(40, viewW / 29); i++) {
-      ctx.globalAlpha = theme.starsAlpha * (.16 + .23 * ((i * .37) % 1));
-      ctx.beginPath();
-      ctx.arc(viewW * ((i * .618 + .07) % 1), 43 + ((i * 87.51) % 186), .6 + (i % 3) * .28, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  if (theme.auroraRibbons && theme.auroraAlpha > 0) {
-    ctx.save();
-    const drift = fx.weather && !fx.reducedMotion ? 12 * Math.sin(state.time * .27) : 0;
-    const light = ctx.createLinearGradient(0, 105 + drift, 58, 357 + drift);
-    light.addColorStop(0, 'transparent');
-    light.addColorStop(.4, theme.auroraRibbons[1]);
-    light.addColorStop(.72, theme.auroraRibbons[0]);
-    light.addColorStop(1, 'transparent');
-    ctx.globalAlpha = theme.auroraAlpha * .72;
-    ctx.fillStyle = light;
-    ctx.fillRect(0, 0, viewW, WORLD.platformTop);
-    ctx.restore();
-  }
-
-  // 4. Celestial Body (Sun / Moon)
-  const celX = viewW * theme.celestial.xRatio;
-  const celY = WORLD.height * theme.celestial.yRatio;
-  const halo = theme.celestial.radius * 4.2;
-  const glowGrad = ctx.createRadialGradient(
-    celX,
-    celY,
-    theme.celestial.radius * 0.4,
-    celX,
-    celY,
-    halo
-  );
-  glowGrad.addColorStop(0, theme.celestial.glow);
-  glowGrad.addColorStop(.33, mixColor(theme.celestial.glow, undefined, .72));
-  const clearGlow = mixColor(theme.celestial.glow, undefined, 1);
-  glowGrad.addColorStop(1, clearGlow);
-  ctx.fillStyle = glowGrad;
-  ctx.beginPath();
-  ctx.arc(celX, celY, halo, 0, Math.PI * 2);
-  ctx.fill();
-
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(celX, celY, theme.celestial.radius, 0, Math.PI * 2);
-  ctx.clip();
-  const disk = ctx.createLinearGradient(0, celY - theme.celestial.radius, 0, celY + theme.celestial.radius);
-  disk.addColorStop(0, theme.celestial.color);
-  disk.addColorStop(.27, theme.celestial.color);
-  disk.addColorStop(1, theme.celestial.glow);
-  ctx.fillStyle = disk;
-  ctx.fillRect(
-    celX - theme.celestial.radius,
-    celY - theme.celestial.radius,
-    theme.celestial.radius * 2,
-    theme.celestial.radius * 2
-  );
-  if (theme.stripeAlpha > 0) {
-    ctx.globalAlpha = theme.stripeAlpha;
-    ctx.fillStyle = theme.sky[1];
-    for (let i = 0; i < 5; i++) {
-      const sy = celY + 6 + i * 11;
-      ctx.fillRect(celX - theme.celestial.radius, sy, theme.celestial.radius * 2, 2.2 + i * 0.85);
-    }
+  const factor = fx.closet ? Math.max(80, rect.height - fx.closet) / rect.height : 1;
+  if (fx.closet) {
+    ctx.fillStyle = theme.pillarBottom;
+    ctx.fillRect(0, 0, viewW, WORLD.height);
+    ctx.beginPath();
+    ctx.rect(0, 0, viewW, WORLD.height * factor);
+    ctx.clip();
   }
+  ctx.scale(factor, factor);
+  drawVista(ctx, theme, viewW / factor, fx.reducedMotion ? 0 : state.time, fx.weatherStrength, state.cameraX);
   ctx.restore();
-
-  drawSky(ctx, state, viewW, theme, fx.weatherStrength, fx.reducedMotion, fx.finish, fx.celebration);
-
-  // Leave a lit horizon behind the hero and a dark valley beneath the bridge.
-  ctx.save();
-  ctx.globalAlpha = .5;
-  drawRidge(ctx, viewW, state.cameraX, theme.hills[0], 397, 0);
-  const middle = ctx.createLinearGradient(0, 426, 0, 568);
-  middle.addColorStop(0, theme.hills[0]);
-  middle.addColorStop(1, theme.hills[1]);
-  ctx.globalAlpha = .84;
-  drawRidge(ctx, viewW, state.cameraX, middle, 451, 1);
-  const haze = ctx.createRadialGradient(celX, 408, 0, celX, 408, 210);
-  haze.addColorStop(0, theme.celestial.glow);
-  haze.addColorStop(1, clearGlow);
-  ctx.globalAlpha = .43;
-  ctx.fillStyle = haze;
-  ctx.fillRect(celX - 210, 198, 420, 420);
-  ctx.restore();
-  drawRidge(ctx, viewW, state.cameraX, theme.hills[1], 546, 2);
-  const valley = ctx.createLinearGradient(0, 519, 0, WORLD.height);
-  valley.addColorStop(0, 'transparent');
-  valley.addColorStop(1, theme.pillarTop);
-  ctx.fillStyle = valley;
-  ctx.fillRect(0, 519, viewW, WORLD.height - 519);
-
-  // 6. Cyber Synthwave Grid (cyber theme)
-  if (theme.gridAlpha > 0) {
+  if (!fx.closet)
+    drawSky(ctx, state, viewW, theme, fx.weatherStrength * 0.38, fx.reducedMotion, fx.finish, fx.celebration);
+  if (fx.closet) {
+    const room = Math.max(80, rect.height - fx.closet) / scale;
+    const size = Math.min(room / 250, viewW / 310, 2.35);
+    const t = fx.reducedMotion ? 0 : state.time,
+      walk = fx.walk && !fx.reducedMotion;
+    const x = fx.walk ? 23 + Math.sin(t * 1.25) * 3 : 0;
     ctx.save();
-    ctx.globalAlpha = theme.gridAlpha * .4;
-    ctx.strokeStyle = 'rgba(0, 245, 212, 0.14)';
-    ctx.lineWidth = 1;
-    const horizon = WORLD.platformTop - 22;
-    for (let i = 0; i < 9; i++) {
-      const t = i / 8;
-      const y = horizon + t * t * (WORLD.height - horizon);
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(viewW, y);
-      ctx.stroke();
+    ctx.translate(viewW / 2, room * 0.68);
+    ctx.scale(size, size);
+    if (fx.look) {
+      drawColumn(ctx, theme, fx.column, -132, 0, 96, room / size, t);
+      drawColumn(ctx, theme, fx.column, 46, 0, 77, room / size, t);
+      ctx.fillStyle = theme.bullseyeColor;
+      ctx.fillRect(77, -1, 15, 4);
+      drawTinyHeart(ctx, 84.5, -10, 5);
+      ctx.translate(-56, 0);
+    } else if (fx.walk) {
+      // 实际角色与足迹一起跑在桥面上。关闭动画时保留一帧预览。
+      const k = Math.min(1.72, viewW / (size * 152));
+      ctx.scale(k, k);
+      drawColumn(ctx, theme, fx.column, -121, 0, 61, room / size, t);
+      drawColumn(ctx, theme, fx.column, 60, 0, 61, room / size, t);
+      ctx.fillStyle = theme.stickColor;
+      ctx.fillRect(-60, -1, 120, 2.7);
+      drawFoot(ctx, fx.footprint, x, 0, 1, t, t * 62 + 11);
+    } else {
+      ctx.scale(1.7, 1.7);
+      drawColumn(ctx, theme, fx.column, -35, 0, 70, room / size, t);
     }
-    const spacing = 56;
-    const shift = (state.cameraX * 0.35) % spacing;
-    const centerX = viewW * 0.5;
-    for (let x = -viewW; x <= viewW * 2; x += spacing) {
-      ctx.beginPath();
-      ctx.moveTo(centerX + (x - shift - centerX) * 0.18, horizon);
-      ctx.lineTo(x - shift, WORLD.height);
-      ctx.stroke();
-    }
+    drawHero(
+      ctx,
+      {
+        x,
+        y: Math.sin(t * 3) * 0.8,
+        flipAnim: 1,
+        squash: Math.sin(t * 3) * 0.03,
+        rotation: 0,
+        walkCycle: t * 11,
+        walking: walk,
+        time: t,
+        aura: null
+      },
+      skin,
+      theme.pillarRim
+    );
     ctx.restore();
+    ctx.restore();
+    return;
   }
-
   // ---- WORLD SPACE ----
   ctx.save();
   const view = frameCamera(state, fx, viewW, scale, leftPad, dt);
@@ -1169,32 +1199,7 @@ export function renderStickScene(
       ctx.restore();
     }
 
-    // Pillar body
-    const pGrad = ctx.createLinearGradient(p.x, WORLD.platformTop, p.x, WORLD.height);
-    pGrad.addColorStop(0, theme.pillarTop);
-    pGrad.addColorStop(1, theme.pillarBottom);
-    ctx.fillStyle = pGrad;
-    ctx.beginPath();
-    ctx.roundRect(p.x, WORLD.platformTop, p.w, pillarHeight, [5, 5, 0, 0]);
-    ctx.fill();
-
-    // Crisp side/top silhouette stroke for dark atmospheric themes
-    if (theme.pillarEdge) {
-      ctx.save();
-      ctx.strokeStyle = theme.pillarEdge;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.roundRect(p.x + 0.625, WORLD.platformTop + 0.625, p.w - 1.25, pillarHeight, [5, 5, 0, 0]);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Subtle top rim edge highlight
-    ctx.fillStyle = theme.pillarRim;
-    ctx.beginPath();
-    ctx.roundRect(p.x + 1, WORLD.platformTop, p.w - 2, 3, 1.5);
-    ctx.fill();
-
+    drawColumn(ctx, theme, fx.column, p.x, WORLD.platformTop, p.w, pillarHeight, fx.reducedMotion ? 0 : state.time);
     if (p.station > 0) {
       drawStation(ctx, p.x + 18, p.station, state.time, theme);
     }
@@ -1209,13 +1214,7 @@ export function renderStickScene(
       ctx.shadowBlur = p.bullseyeHit ? 16 : 10;
       // Glowing red zone strip on top lip
       ctx.beginPath();
-      ctx.roundRect(
-        cx - WORLD.bullseyeHalfWidth,
-        WORLD.platformTop,
-        WORLD.bullseyeHalfWidth * 2,
-        4.5,
-        2
-      );
+      ctx.roundRect(cx - WORLD.bullseyeHalfWidth, WORLD.platformTop, WORLD.bullseyeHalfWidth * 2, 4.5, 2);
       ctx.fill();
       // Tiny iconic red heart floating just above the center
       if (!p.bullseyeHit) {
@@ -1314,7 +1313,7 @@ export function renderStickScene(
     const offset = origin(state) - origin(g);
     ctx.save();
     ctx.translate(offset, 0);
-    ctx.globalAlpha = .38;
+    ctx.globalAlpha = 0.38;
     if (g.stick.length && g.phase !== 'sliding') {
       ctx.save();
       ctx.translate(g.stick.originX, WORLD.platformTop);
@@ -1329,28 +1328,68 @@ export function renderStickScene(
       ctx.restore();
     }
     if (Math.abs(g.hero.x + offset - state.hero.x) > 13 || g.hero.inverted !== state.hero.inverted) {
-      drawHero(ctx, { ...g.hero, walking: g.phase === 'walking', time: g.time, aura: '#b1f6ff' }, ghost.skin, '#b1f6ff');
-      if (!fx.reducedMotion && g.phase === 'walking') drawTrail(ctx, ghost.trail, g.hero.x, g.hero.y, g.hero.flipAnim, g.time);
+      drawHero(
+        ctx,
+        { ...g.hero, walking: g.phase === 'walking', time: g.time, aura: '#b1f6ff' },
+        ghost.skin,
+        '#b1f6ff'
+      );
+      if (!fx.reducedMotion && g.phase === 'walking')
+        drawFoot(ctx, ghost.trail, g.hero.x, g.hero.y, g.hero.flipAnim, g.time, g.hero.x);
     }
     ctx.restore();
+  }
+
+  // 好友走到的最后一座平台。在柱面内留下角色剪影，避开桥面和桥下的拾取路线。
+  if (fx.friend && fx.friend.bridges > 0) {
+    const platform = state.platforms[state.currentIndex + fx.friend.bridges - state.bridges];
+    if (platform && platform.x > labels.left - platform.w && platform.x < labels.right) {
+      ctx.save();
+      ctx.translate(platform.x + platform.w / 2, WORLD.platformTop + 60);
+      const k = Math.min(1, platform.w / 45);
+      ctx.scale(k, k);
+      ctx.globalAlpha = 0.72;
+      drawHero(
+        ctx,
+        {
+          x: 0,
+          y: 0,
+          walking: false,
+          time: state.time,
+          rotation: 0,
+          flipAnim: 1,
+          squash: 0,
+          walkCycle: 0,
+          aura: theme.coinFill
+        },
+        fx.friend.skin,
+        theme.pillarRim
+      );
+      ctx.restore();
+    }
   }
 
   // 11. Hero
   const { hero } = state;
   const alive = state.phase !== 'dying' && state.phase !== 'gameover';
-  if (!fx.reducedMotion && state.phase === 'walking') drawTrail(ctx, fx.footprint, hero.x, hero.y, hero.flipAnim, state.time);
+  runningFoot(ctx, fx, state, dt);
   const shieldY = hero.y - 16 * hero.flipAnim;
-  drawHero(ctx, {
-    x: hero.x,
-    y: hero.y,
-    flipAnim: hero.flipAnim,
-    squash: hero.squash,
-    rotation: hero.rotation,
-    walkCycle: hero.walkCycle,
-    walking: state.phase === 'walking' && !state.teachWait,
-    time: state.time,
-    aura: state.combo >= 2 && alive ? theme.bullseyeGlow : null
-  }, skin, theme.pillarRim);
+  drawHero(
+    ctx,
+    {
+      x: hero.x,
+      y: hero.y,
+      flipAnim: hero.flipAnim,
+      squash: hero.squash,
+      rotation: hero.rotation,
+      walkCycle: hero.walkCycle,
+      walking: state.phase === 'walking' && !state.teachWait,
+      time: state.time,
+      aura: state.combo >= 2 && alive ? theme.bullseyeGlow : null
+    },
+    skin,
+    theme.pillarRim
+  );
   if (state.shield || state.phase === 'rescuing') {
     drawShield(ctx, hero.x, shieldY, state.time, theme, state.phase === 'rescuing');
   }
@@ -1394,18 +1433,21 @@ export function renderStickScene(
     const alpha = progress < 0.2 ? progress / 0.2 : 1 - (progress - 0.2) / 0.8;
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = canvasFont(22 * pop.scale, 600);
+    ctx.font = canvasFont(17 * pop.scale, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = pop.color;
+    ctx.fillStyle = theme.coinFill;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
     ctx.shadowBlur = 6;
-    ctx.fillText(pop.text, pop.x, pop.y);
+    const pad = ctx.measureText(pop.text).width / 2 + 6;
+    const lo = state.cameraX - view.offset / view.zoom + pad,
+      hi = state.cameraX + (viewW - view.offset) / view.zoom - pad;
+    ctx.fillText(pop.text, Math.max(lo, Math.min(hi, pop.x)), pop.y);
     ctx.restore();
   }
 
   // 15. 场景内的说明：开局演示、翻身教学、失误标记
-  if (state.explore && state.phase === 'idle' && state.bridges === 0) drawBuildDemo(ctx, state, labels, theme, fx.reducedMotion);
+  if (fx.demo && state.phase === 'idle' && state.bridges === 0) drawBuildDemo(ctx, state, theme, fx.reducedMotion);
   else if (state.teachWait) drawFlipLesson(ctx, state, labels, theme, fx.reducedMotion);
   else if (state.phase === 'gameover') drawFailure(ctx, state, labels, theme, skin);
 

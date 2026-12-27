@@ -8,7 +8,8 @@ import { ShareGameModal } from '../components/ShareGameModal';
 import { readGameValue, writeGameValue } from '../progress';
 import type { EmbeddedGameProps } from '../types';
 import { getHeroSkin, getStationTheme } from './themes';
-import { hasTrail, journey, trails, type Trail } from './journey';
+import { journey, trails } from './journey';
+import { readOutfit } from './collection';
 import { renderStickScene, StickFxLayer } from './renderer';
 import { newRace, advance, raceInput, ended, centis, verifyRace, HZ, LIMIT, COURSE, type Replay } from './race';
 import styles from './stick.module.css';
@@ -49,11 +50,8 @@ export function StickRace({ mode, paused, roomId, onExit, onStatusChange }: Prop
   const [error, setError] = useState('');
   const [session, setSession] = useState(0);
   const [share, setShare] = useState(false);
-  const [skin] = useState(() => getHeroSkin(readGameValue('neon:stick-skin') || 'wanderer'));
-  const [trail] = useState<Trail>(() => {
-    const id = readGameValue('neon:stick-trail') as Trail;
-    return hasTrail(id, journey()) ? id : 'none';
-  });
+  const [outfit] = useState(() => readOutfit(Number(readGameValue('neon:stick-coins')), journey()));
+  const skin = getHeroSkin(outfit.skin), trail = outfit.trail;
   const [clock, setClock] = useState({ time: 0, count: 0, bridges: 0, penalty: 0, practice: false, energy: 0, gap: '' });
   const [done, setDone] = useState(false);
   const [finish, setFinish] = useState<Replay | null>(null);
@@ -87,6 +85,7 @@ export function StickRace({ mode, paused, roomId, onExit, onStatusChange }: Prop
     fx.setTheme(getStationTheme('aurora', 1));
     fx.weather = false;
     fx.footprint = trail;
+    fx.column = outfit.column;
     fx.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const rival = target?.race;
     if (rival && session) fx.ghost = { state: ghost.state, skin: getHeroSkin(rival.skin), trail: rival.trail };
@@ -173,7 +172,7 @@ export function StickRace({ mode, paused, roomId, onExit, onStatusChange }: Prop
       window.removeEventListener('keydown', keyboard);
       window.removeEventListener('keyup', keyboard);
     };
-  }, [session, target, skin, trail]);
+  }, [session, target, skin, trail, outfit.column]);
 
   async function start() {
     stickAudio.unlock();

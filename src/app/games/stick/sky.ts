@@ -10,51 +10,6 @@ function sample(i: number) {
   return (Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0) / 4294967296;
 }
 
-const smooth = (t: number) => t * t * (3 - 2 * t);
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-
-// A seamless, low-resolution veil of cirrus. Generate once, then move the
-// whole layer at a uniform speed. Fine structure fades towards both edges.
-let veil: HTMLCanvasElement | undefined;
-function clouds() {
-  if (veil) return veil;
-  const tile = document.createElement('canvas');
-  tile.width = 512;
-  tile.height = 128;
-  const ctx = tile.getContext('2d')!;
-  const pixels = ctx.createImageData(tile.width, tile.height);
-  function field(x: number, y: number, period: number) {
-    const i = Math.floor(x);
-    const j = Math.floor(y);
-    const u = smooth(x - i);
-    const v = smooth(y - j);
-    const a = i % period;
-    const b = (i + 1) % period;
-    return mix(
-      mix(sample(a + j * 137), sample(b + j * 137), u),
-      mix(sample(a + (j + 1) * 137), sample(b + (j + 1) * 137), u), v);
-  }
-  for (let y = 0; y < tile.height; y++) {
-    const edge = Math.sin(y * Math.PI / tile.height);
-    for (let x = 0; x < tile.width; x++) {
-      const u = x / tile.width;
-      const v = y / tile.height + .1 * field(u * 6, y / 35, 6);
-      let density = 0;
-      for (let k = 1; k <= 16; k *= 2) {
-        density += field(u * 4 * k, v * 6 * k, 4 * k) / k;
-      }
-      const p = (x + y * tile.width) * 4;
-      pixels.data[p] = 255;
-      pixels.data[p + 1] = 237;
-      pixels.data[p + 2] = 218;
-      pixels.data[p + 3] = Math.max(0, density - .94) * 380 * edge * edge;
-    }
-  }
-  ctx.putImageData(pixels, 0, 0);
-  veil = tile;
-  return tile;
-}
-
 function precipitation(ctx: Brush, width: number, t: number, snow: boolean, strength: number) {
   // Layer the drops by distance. Start and fade them inside the sky,
   // leaving the HUD, bridge, coins and foreground free of moving textures.
@@ -133,15 +88,8 @@ export function drawSky(ctx: Brush, s: GameState, width: number, theme: StickSce
   const path = s.pathStep >= 0 || finish > 0;
   const active = weather > 0 && !s.hazards.length && !s.teachWait && !s.rescue;
   ctx.save();
-  if (active && !path) {
-    if (theme.id === 'aurora' || theme.id === 'cyber') {
-      precipitation(ctx, width, s.time, theme.id === 'aurora', weather);
-    } else {
-      const tile = clouds();
-      ctx.globalAlpha = .22 * weather;
-      const shift = (s.time * 3.6) % 700;
-      for (let x = -shift; x < width; x += 700) ctx.drawImage(tile, x, 228, 700, 167);
-    }
+  if (active && !path && (theme.id === 'aurora' || theme.id === 'cyber')) {
+    precipitation(ctx, width, s.time, theme.id === 'aurora', weather);
   }
   if (path) {
     pathStars(ctx, width, finish > 0 ? 3 : s.pathStep, finish > 0 && !reduced ? Math.min(1, finish * 2) : 1, theme.hudInk === 'dark');

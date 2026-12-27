@@ -1,17 +1,26 @@
 'use client';
-
-import { readGameValue, writeGameValue, syncProgress } from '@/app/games/progress';
-
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ThemeToggle } from '@/components/theme/theme-toggle';
-import { TopBar } from '@/components/topbar';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent
+} from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { Popover } from '@/components/ui/popover';
-import { GameLeaderboardModal } from '../components/GameLeaderboardModal';
+import { readGameValue, writeGameValue, syncProgress } from '../progress';
 import type { EmbeddedGameProps } from '../types';
+import { ShareGameModal } from '../components/ShareGameModal';
 import { StickRace } from './StickRace';
-import { hasTrail, journey, recordJourney, trails, type Trail } from './journey';
+import { StickBoard } from './StickBoard';
+import { StickResult } from './StickResult';
+import { StickWardrobe } from './StickWardrobe';
+import { Dialog, I, Nav, Portrait, Tool } from './Controls';
+import { DuelLobby, Comparison, Pair, Settings } from './Duel';
+import { places, invitation, lastRoundKey, randomSeed, sequence, type ScoreCard, type Duel } from './challenge';
+import { sceneReward, labels, lock, readOutfit, saveOutfit, selection, type Outfit } from './collection';
+import { journey, recordJourney, trails } from './journey';
 import { stickAudio } from './audio';
 import {
   cancelGrowing,
@@ -21,259 +30,220 @@ import {
   stepGame,
   toggleInvert,
   WORLD,
+  ENERGY_MAX,
   type GameState
 } from './engine';
-import { renderStickScene, StickFxLayer } from './renderer';
-import { sameSnapshot, StickHud, takeHudSnapshot, type HudSnapshot } from './StickHud';
-import { StickResult, type RunSummary } from './StickResult';
-import { StickWardrobe } from './StickWardrobe';
-import {
-  getHeroSkin,
-  getStationTheme,
-  HERO_SKINS,
-  isSkinUnlocked,
-  STICK_THEMES,
-  type HeroSkinId,
-  type StickThemeChoice
-} from './themes';
-import styles from './stick.module.css';
-
+import { failureLabel, renderStickScene, StickFxLayer } from './renderer';
+import { sameSnapshot, takeHudSnapshot } from './StickHud';
+import { getHeroSkin, getStationTheme, HERO_SKINS } from './themes';
+import styles from './bridge.module.css';
+import layout from './stick.module.css';
 const STORAGE_KEYS = {
   best: 'neon:stick-best',
   coins: 'neon:stick-coins',
-  theme: 'neon:stick-theme',
-  themePicked: 'neon:stick-theme-picked',
-  skin: 'neon:stick-skin',
   muted: 'neon:stick-muted',
   hazardSeen: 'neon:stick-hazard-seen',
-  flipLearned: 'neon:stick-flip-learned'
+  flipLearned: 'neon:stick-flip-learned',
+  played: 'neon:stick-played'
 } as const;
 
-function readInt(key: string, fallback = 0): number {
-  try {
-    const raw = readGameValue(key);
-    const num = raw ? parseInt(raw, 10) : NaN;
-    return Number.isFinite(num) && num >= 0 ? num : fallback;
-  } catch {
-    return fallback;
-  }
+function readInt(key: string, fallback = 0) {
+  const n = Number(readGameValue(key));
+  return Number.isSafeInteger(n) && n >= 0 ? n : fallback;
 }
-
-function readChoice<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
-  try {
-    const raw = readGameValue(key) || '';
-    return allowed.includes(raw as T) ? (raw as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function saveStorage(key: string, value: string) {
-  try {
-    writeGameValue(key, value);
-  } catch {
-    // 忽略隐私模式写入失败
-  }
-}
-
-/** 结束后这段时间内不响应重开，避免连点时跳过结算。 */
-const RESTART_GUARD_MS = 500;
-
-/** 旧版每次打开都会写入默认的 sunset，无法区分是否主动选过，这种情况改用新默认「旅途」。 */
-function readTheme(): StickThemeChoice {
-  const saved = readChoice<StickThemeChoice>(STORAGE_KEYS.theme, 'journey', ['journey', ...STICK_THEMES.map(t => t.id)]);
-  return saved === 'sunset' && readInt(STORAGE_KEYS.themePicked) === 0 ? 'journey' : saved;
-}
-
-function readSkin(coins: number): HeroSkinId {
-  const id = readChoice(STORAGE_KEYS.skin, 'wanderer', HERO_SKINS.map(s => s.id));
-  return isSkinUnlocked(getHeroSkin(id), coins) ? id : 'wanderer';
-}
-
-/** 学会翻身之前，每局第一次遇到星币都停下来教。 */
-function newRun() {
-  return createInitialState(Math.random, { explore: true, teachFlip: readInt(STORAGE_KEYS.flipLearned) === 0 });
-}
-
 function buzz(pattern: number | number[]) {
-  try { navigator.vibrate?.(pattern); } catch { /* 部分浏览器在无手势时会抛错 */ }
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {}
 }
 
+type Session = { duel?: Duel; home: boolean; invite?: ScoreCard | null };
+const titles = {
+  closet: '装扮',
+  pause: '暂停',
+  settings: '设置',
+  guide: '玩法',
+  race: '好友挑战',
+  invite: '好友挑战',
+  rank: '排行榜',
+  stats: '战绩'
+};
+type Panel = keyof typeof titles;
 export function StickGame(props: EmbeddedGameProps = {}) {
-  const [race, setRace] = useState(() => !props.mode || props.mode === 'standalone'
-    ? new URLSearchParams(location.search).has('challenge') : false);
-  if (race) return <StickRace {...props} onExit={() => {
-    if (location.pathname === '/games/stick' && location.search) history.replaceState(history.state, '', location.pathname);
-    setRace(false);
-  }} />;
-  return <Classic {...props} onRace={() => setRace(true)} />;
+  const [params] = useState(() => new URLSearchParams(props.mode === 'embedded' ? '' : location.search));
+  const [legacy, setLegacy] = useState(() => params.has('challenge'));
+  const [session, setSession] = useState<Session & { count: number }>(() => ({
+    count: 0,
+    home: true,
+    invite: invitation(params.toString())
+  }));
+  const start = useCallback((s: Session) => setSession(prev => ({ ...s, count: prev.count + 1 })), []);
+  if (legacy)
+    return (
+      <StickRace
+        {...props}
+        onExit={() => {
+          history.replaceState(history.state, '', location.pathname);
+          setLegacy(false);
+        }}
+      />
+    );
+  return <Classic key={session.count} {...props} session={session} start={start} />;
 }
-
-function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, onStatusChange }: EmbeddedGameProps & { onRace: () => void }) {
-  const embedded = mode === 'embedded';
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [initialState] = useState(newRun);
-  const stateRef = useRef<GameState>(initialState);
-  const [fx] = useState(() => new StickFxLayer());
-  const pointerActiveRef = useRef(false);
-  const lastFrameRef = useRef(0);
-  /** 恢复后停顿片刻再继续走，给玩家看清局面的时间。 */
-  const resumeHoldRef = useRef(0);
-  const hazardPassedRef = useRef(false);
-  const gameoverAtRef = useRef(0);
-
-  const [boardOpen, setBoardOpen] = useState(false);
-  const [styleOpen, setStyleOpen] = useState(false);
-  const [totalCoins, setTotalCoins] = useState(() => readInt(STORAGE_KEYS.coins, 0));
-  const [bestScore, setBestScore] = useState(() => readInt(STORAGE_KEYS.best, 0));
+function Classic({
+  session,
+  start,
+  mode = 'standalone',
+  paused = false,
+  onStatusChange,
+  onShareScore
+}: EmbeddedGameProps & { session: Session; start: (s: Session) => void }) {
+  const router = useRouter();
+  const { duel, invite } = session;
+  const target = duel?.target,
+    local = duel?.kind === 'local',
+    guest = local && !!target,
+    handover = local && !target;
+  const [home, setHome] = useState(session.home);
+  const [panel, open] = useState<Panel | null>(invite ? 'invite' : null);
+  const [card, setCard] = useState<ScoreCard | null>(null);
+  const [share, setShare] = useState<ScoreCard | null>(null);
+  const [room, setRoom] = useState<ScoreCard | null>(null);
+  const [totalCoins, setTotalCoins] = useState(() => readInt(STORAGE_KEYS.coins));
+  const [bestScore, setBestScore] = useState(() => readInt(STORAGE_KEYS.best));
   const [progress, setProgress] = useState(journey);
-  const [weather, setWeather] = useState(() => readGameValue('neon:stick-weather') !== 'off');
-  const [trail, setTrail] = useState<Trail>(() => {
-    const choice = readGameValue('neon:stick-trail') as Trail;
-    return hasTrail(choice, progress) && Object.hasOwn(trails, choice) ? choice : 'none';
+  const [outfit, equip] = useState(() => readOutfit(totalCoins, progress));
+  const [draft, setDraft] = useState(outfit);
+  const [category, setCategory] = useState(0);
+  const preview = panel === 'closet',
+    look = preview ? draft : outfit;
+  const [initial] = useState(() => {
+    const seed = target?.seed ?? randomSeed(),
+      rng = sequence(seed);
+    return {
+      seed,
+      rng,
+      state: createInitialState(rng, { explore: true, teachFlip: !readInt(STORAGE_KEYS.flipLearned) }),
+      coins: totalCoins,
+      progress
+    };
   });
+  const stateRef = useRef<GameState>(initial.state);
+  const [hud, setHud] = useState(() => takeHudSnapshot(initial.state));
+  const [fx] = useState(() => new StickFxLayer());
+  const [muted, setMuted] = useState(() => !!readInt(STORAGE_KEYS.muted));
+  const [weather, setWeather] = useState(() => readGameValue('neon:stick-weather') !== 'off');
   const [note, setNote] = useState<{ label: string } | null>(null);
-  const earned = useRef<Trail[]>([]);
-  const chooseTrail = (id: Trail) => {
-    setTrail(id);
-    writeGameValue('neon:stick-trail', id);
-  };
-  useEffect(() => {
+  const [hazardLearned, setHazardLearned] = useState(() => !!readInt(STORAGE_KEYS.hazardSeen));
+  const [demo, setDemo] = useState(() => !readInt(STORAGE_KEYS.played));
+  const place = target?.place ?? look.place;
+  const skinId = guest && duel?.other ? duel.other : look.skin;
+  const theme = getStationTheme(place, hud.station);
+  const skinRef = useRef(getHeroSkin(skinId));
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gameRef = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(paused),
+    heldRef = useRef(!!panel),
+    pointerActiveRef = useRef(false),
+    lastFrameRef = useRef(0),
+    resumeHoldRef = useRef(0),
+    hazardPassedRef = useRef(false),
+    gameoverAtRef = useRef(0);
+  const coinsRef = useRef(totalCoins),
+    bestRef = useRef(bestScore);
+  const current = useRef({ skinId, place, column: look.column });
+  const held = !!panel || !!room;
+  useLayoutEffect(() => {
+    current.current = { skinId, place, column: look.column };
+    skinRef.current = getHeroSkin(skinId);
     fx.weather = weather;
-    fx.footprint = trail;
-  }, [fx, weather, trail]);
+    fx.footprint = look.trail;
+    fx.column = look.column;
+    fx.demo = demo;
+    fx.friend = target ? { bridges: target.bridges, skin: getHeroSkin(target.skin) } : null;
+    fx.walk = category === 1;
+    fx.look = category >= 2;
+    fx.setTheme(theme);
+    const box = preview ? gameRef.current?.querySelector('dialog') : null;
+    if (!box) {
+      fx.closet = 0;
+      return;
+    }
+    const measure = () => {
+      fx.closet = Math.min(box.clientHeight, gameRef.current?.clientHeight ?? 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [fx, look, skinId, place, theme, preview, category, weather, demo, target]);
   useEffect(() => {
     if (!note) return;
-    const timer = window.setTimeout(() => setNote(null), 1700);
-    return () => window.clearTimeout(timer);
+    const t = setTimeout(() => setNote(null), 1500);
+    return () => clearTimeout(t);
   }, [note]);
-  const [themeId, setThemeId] = useState(readTheme);
-  const [skinId, setSkinId] = useState<HeroSkinId>(() => readSkin(totalCoins));
-  const [muted, setMuted] = useState(() => readChoice(STORAGE_KEYS.muted, '0', ['0', '1']) === '1');
-  const [hud, setHud] = useState<HudSnapshot>(() => takeHudSnapshot(initialState));
-  const [summary, setSummary] = useState<RunSummary | null>(null);
-  const [banner, setBanner] = useState<{ station: number; name: string } | null>(null);
-  const [climbNote, setClimbNote] = useState(false);
-  const [hazardLearned, setHazardLearned] = useState(() => readInt(STORAGE_KEYS.hazardSeen) > 0);
-
-  const theme = getStationTheme(themeId, hud.station);
-  const pausedRef = useRef(paused);
-  const heldRef = useRef(false);
-  const skinRef = useRef(getHeroSkin(skinId));
-  const themeIdRef = useRef(themeId);
-  const bestRef = useRef(bestScore);
-  const coinsRef = useRef(totalCoins);
-  const unlockedRef = useRef<RunSummary['unlocked']>(null);
-
-  useEffect(() => { fx.setTheme(theme); }, [fx, theme]);
-  useEffect(() => { skinRef.current = getHeroSkin(skinId); }, [skinId]);
-  useEffect(() => { themeIdRef.current = themeId; }, [themeId]);
-
   useEffect(() => {
     stickAudio.setMuted(muted);
-    saveStorage(STORAGE_KEYS.muted, muted ? '1' : '0');
+    writeGameValue(STORAGE_KEYS.muted, muted ? '1' : '0');
   }, [muted]);
-
   useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const apply = () => { fx.reducedMotion = query.matches; };
+    const q = matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => {
+      fx.reducedMotion = q.matches;
+    };
     apply();
-    query.addEventListener('change', apply);
-    return () => query.removeEventListener('change', apply);
+    q.addEventListener('change', apply);
+    return () => q.removeEventListener('change', apply);
   }, [fx]);
-
-  const chooseTheme = (id: StickThemeChoice) => {
-    setThemeId(id);
-    saveStorage(STORAGE_KEYS.theme, id);
-    saveStorage(STORAGE_KEYS.themePicked, '1');
-  };
-
-  const chooseSkin = (id: HeroSkinId) => {
-    setSkinId(id);
-    saveStorage(STORAGE_KEYS.skin, id);
-  };
-
   useEffect(() => {
-    onStatusChange?.(hud.score > 0 ? `${hud.score} 分` : '');
+    onStatusChange?.(hud.score ? hud.score + ' 分' : '');
   }, [hud.score, onStatusChange]);
-
-  useEffect(() => {
-    if (!banner) return;
-    const timer = window.setTimeout(() => setBanner(null), 2200);
-    return () => window.clearTimeout(timer);
-  }, [banner]);
-
-  useEffect(() => {
-    if (!climbNote) return;
-    const timer = window.setTimeout(() => setClimbNote(false), 2600);
-    return () => window.clearTimeout(timer);
-  }, [climbNote]);
-
   const syncHud = useCallback(() => {
     const next = takeHudSnapshot(stateRef.current);
     setHud(prev => (sameSnapshot(prev, next) ? prev : next));
   }, []);
-
-  /** 中断输入：桥还在伸长就收回，不算失误。 */
+  const actionKey = useRef('');
   const interrupt = useCallback(() => {
+    actionKey.current = '';
     pointerActiveRef.current = false;
     lastFrameRef.current = 0;
     if (cancelGrowing(stateRef.current)) syncHud();
     stickAudio.stopGrow();
-    resumeHoldRef.current = 0.5;
+    resumeHoldRef.current = 0.35;
   }, [syncHud]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     pausedRef.current = paused;
-    if (paused) interrupt();
-  }, [paused, interrupt]);
-
-  const held = boardOpen || styleOpen;
-  useEffect(() => {
     heldRef.current = held;
-    if (held) interrupt();
-  }, [held, interrupt]);
-
+    if (held || paused) interrupt();
+  }, [paused, held, interrupt]);
   useEffect(() => {
-    const onHidden = () => { if (document.hidden) interrupt(); };
+    const onHidden = () => {
+      if (document.hidden) {
+        interrupt();
+        if (!held && !home && !card) open('pause');
+      }
+    };
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('blur', interrupt);
     return () => {
       document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('blur', interrupt);
     };
-  }, [interrupt]);
-
-  const restartGame = useCallback(() => {
-    stickAudio.stopGrow();
-    if (canvasRef.current) fx.captureFrame(canvasRef.current);
-    stateRef.current = newRun();
-    fx.reset();
-    pointerActiveRef.current = false;
-    hazardPassedRef.current = false;
-    unlockedRef.current = null;
-    resumeHoldRef.current = 0;
-    setSummary(null);
-    earned.current = [];
-    setNote(null);
-    setBanner(null);
-    setClimbNote(false);
-    syncHud();
-  }, [fx, syncHud]);
-
+  }, [interrupt, home, held, card]);
   // Main animation loop
   useEffect(() => {
     let raf = 0;
 
     const addCoin = () => {
+      if (guest) return;
       // 联网同步可能已经写入更大的累计值，取较大者再加，保证只增不减
       const before = Math.max(coinsRef.current, readInt(STORAGE_KEYS.coins, 0));
       const next = before + 1;
       coinsRef.current = next;
-      saveStorage(STORAGE_KEYS.coins, String(next));
+      writeGameValue(STORAGE_KEYS.coins, String(next));
       setTotalCoins(next);
       const unlocked = HERO_SKINS.find(skin => skin.unlockAt === next);
-      if (unlocked) unlockedRef.current = unlocked;
+      if (unlocked) setNote({ label: '解锁 ' + unlocked.name });
     };
 
     const loop = (now: number) => {
@@ -292,7 +262,8 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
         resumeHoldRef.current -= dt;
         running = state.phase === 'idle' || resumeHoldRef.current <= 0;
       }
-      const events = running ? stepGame(state, dt) : [];
+      if (!running && fx.closet) state.time += dt;
+      const events = running ? stepGame(state, dt, initial.rng) : [];
       fx.step(dt);
 
       if (state.phase === 'growing') {
@@ -305,17 +276,19 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
         fx.consumeEvents(events, fx.getScene());
 
         for (const ev of events) {
-          if (ev.type === 'bullseye' || ev.type === 'path') {
-            const { data, unlock, celebrate } = recordJourney(ev);
+          if (!guest && (ev.type === 'bullseye' || ev.type === 'path')) {
+            const { data, before, unlock, celebrate } = recordJourney(ev);
             setProgress(data);
-            if (unlock) earned.current.push(unlock);
+
             if (celebrate) fx.celebration = 1.25;
             if (ev.type === 'path' && ev.step === 3) fx.finish = 2;
-            const meter = celebrate ? '★★★' : '★'.repeat(data.total % 3) + '☆'.repeat(3 - data.total % 3);
-            if (unlock) setNote({ label: '解锁足迹 · ' + trails[unlock] });
+            const meter = celebrate ? '★★★' : '★'.repeat(data.total % 3) + '☆'.repeat(3 - (data.total % 3));
+            const newScene = sceneReward(before, data.total);
+            if (newScene) setNote({ label: '解锁 ' + newScene.name + ' 与配套柱子' });
+            else if (unlock) setNote({ label: '解锁足迹 · ' + trails[unlock] });
             else if (ev.type === 'bullseye') setNote({ label: (ev.combo === 2 ? '二连赠星　' : '') + meter });
             else if (ev.step === 0) setNote({ label: '星雨小径' });
-            if (unlock) void syncProgress();
+            if (unlock || newScene) void syncProgress();
           }
           switch (ev.type) {
             case 'grow-start':
@@ -338,10 +311,10 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
               stickAudio.flip(ev.inverted);
               break;
             case 'flip-learned':
-              saveStorage(STORAGE_KEYS.flipLearned, '1');
+              if (!guest) writeGameValue(STORAGE_KEYS.flipLearned, '1');
               break;
             case 'climb':
-              setClimbNote(true);
+              setNote({ label: '获救' });
               break;
             case 'coin':
               stickAudio.coin();
@@ -359,14 +332,20 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
               hazardPassedRef.current = true;
               break;
             case 'platform-reach':
+              if (fx.demo) {
+                setDemo(false);
+                if (!guest) writeGameValue(STORAGE_KEYS.played, '1');
+              }
               if (hazardPassedRef.current) {
                 setHazardLearned(true);
-                saveStorage(STORAGE_KEYS.hazardSeen, '1');
+                if (!guest) writeGameValue(STORAGE_KEYS.hazardSeen, '1');
               }
               break;
             case 'station':
               stickAudio.station();
-              setBanner({ station: ev.station, name: getStationTheme(themeIdRef.current, ev.station).name });
+              setNote({
+                label: '第 ' + ev.station + ' 站　' + getStationTheme(current.current.place, ev.station).name
+              });
               break;
             case 'bonk':
             case 'hazard-hit':
@@ -379,10 +358,24 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
             case 'gameover': {
               gameoverAtRef.current = now;
               const previousBest = Math.max(bestRef.current, readInt(STORAGE_KEYS.best, 0));
-              setSummary({ previousBest, unlocked: unlockedRef.current });
+              const { place, skinId, column } = current.current;
+              const result: ScoreCard = {
+                seed: initial.seed,
+                place,
+                skin: skinId,
+                column,
+                score: ev.score,
+                bridges: ev.bridges,
+                perfect: state.perfectCount,
+                coins: ev.runCoins,
+                record: ev.score > previousBest && !guest
+              };
+              setCard(result);
+              if (guest) break;
+              writeGameValue(lastRoundKey, JSON.stringify(result));
               bestRef.current = Math.max(previousBest, ev.score);
               setBestScore(bestRef.current);
-              saveStorage(STORAGE_KEYS.best, String(bestRef.current));
+              writeGameValue(STORAGE_KEYS.best, String(bestRef.current));
               void syncProgress();
               break;
             }
@@ -401,196 +394,368 @@ function Classic({ onRace, mode = 'standalone', paused = false, onShareScore, on
       window.cancelAnimationFrame(raf);
       stickAudio.stopGrow();
     };
-  }, [fx, syncHud]);
+  }, [fx, syncHud, initial, guest]);
 
-  // 单指操作：按住伸长、松手放下，走桥时点一下翻身
-  const press = useCallback(() => {
-    stickAudio.unlock();
-    if (pressAction(stateRef.current)) syncHud();
-  }, [syncHud]);
-
-  const release = useCallback(() => {
-    if (releaseAction(stateRef.current)) syncHud();
-  }, [syncHud]);
-
-  const restartFromResult = useCallback(() => {
-    if (performance.now() - gameoverAtRef.current > RESTART_GUARD_MS) restartGame();
-  }, [restartGame]);
-
-  const onStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    // 多指时只认第一根手指
-    if (!e.isPrimary || (e.button !== 0 && e.pointerType === 'mouse')) return;
-    if (stateRef.current.phase === 'gameover') {
-      // 面板打开时，这一下只用来关面板
-      if (!heldRef.current && !pausedRef.current) restartFromResult();
+  const again = useCallback(() => {
+    if (handover && card) {
+      start({ home: false, duel: { ...duel!, target: card } });
       return;
     }
-    setStyleOpen(false);
-    pointerActiveRef.current = true;
+    start({ home: false, duel: local ? { kind: 'local', other: duel?.other } : duel });
+  }, [start, handover, local, card, duel]);
+  const press = useCallback(() => {
+    if (pausedRef.current || heldRef.current) return;
+    if (stateRef.current.phase === 'gameover') {
+      if (!handover && performance.now() - gameoverAtRef.current > 500) again();
+      return;
+    }
+    stickAudio.unlock();
+    setHome(false);
+    if (pressAction(stateRef.current)) syncHud();
+  }, [again, handover, syncHud]);
+  const release = useCallback(() => {
+    if (pausedRef.current || heldRef.current) return;
+    const state = stateRef.current;
+    if (releaseAction(state)) syncHud();
+    if (session.home && state.phase === 'idle' && !state.bridges && !state.score) setHome(true);
+  }, [syncHud, session.home]);
+  const down = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!e.isPrimary || e.button !== 0 || held || paused || actionKey.current) return;
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    pointerActiveRef.current = true;
     press();
   };
-
-  const onStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!e.isPrimary || !pointerActiveRef.current) return;
-    pointerActiveRef.current = false;
-    release();
-  };
-
-  // Keyboard support: Space / Enter / ArrowUp to grow/flip/restart; ArrowDown to flip
   useEffect(() => {
-    const isAction = (e: KeyboardEvent) => e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp';
-
-    const onKeyDown = (e: KeyboardEvent) => {
+    function keyDown(e: KeyboardEvent) {
       if (pausedRef.current || heldRef.current || e.repeat) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest('button, a, input, textarea, [contenteditable="true"], [role="dialog"]')) return;
-
-      if (isAction(e)) {
-        e.preventDefault();
-        if (stateRef.current.phase === 'gameover') {
-          restartFromResult();
-          return;
-        }
-        press();
-      } else if (e.code === 'ArrowDown') {
-        e.preventDefault();
-        if (toggleInvert(stateRef.current)) syncHud();
+      if (e.code === 'Escape' && !card) {
+        open(home ? 'settings' : 'pause');
+        return;
       }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (isAction(e)) release();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+      if (
+        e.target instanceof Element &&
+        e.target.closest('button,a,input,textarea,[contenteditable="true"],[role="dialog"],dialog')
+      )
+        return;
+      if (['Space', 'Enter', 'ArrowUp'].includes(e.code) && !actionKey.current && !pointerActiveRef.current) {
+        e.preventDefault();
+        actionKey.current = e.code;
+        press();
+      }
+      if (e.code === 'ArrowDown' && toggleInvert(stateRef.current)) syncHud();
+    }
+    function keyUp(e: KeyboardEvent) {
+      if (actionKey.current === e.code) {
+        actionKey.current = '';
+        release();
+      }
+    }
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
     };
-  }, [press, release, restartFromResult, syncHud]);
-
-  let hint: { text: string; icon?: 'swap' } | null = null;
-  if (!hazardLearned && hud.hazard !== 'none') {
-    if (hud.hazard === 'passed') hint = { text: '再点翻回', icon: 'swap' };
-    else if (hud.phase === 'walking') hint = hud.inverted ? null : { text: '点击翻身', icon: 'swap' };
-    else if (hud.phase === 'idle' || hud.phase === 'growing') hint = { text: '前方障碍，过桥时翻到桥下' };
-  }
-  if (climbNote && hud.phase !== 'gameover') hint = { text: '撞墙只救一次，到对岸前要翻回来' };
-
-  // 局部深浅范围会按默认皮肤重算，曜黑这类整套改色的皮肤要在同一层重新声明
-  const siteSkin = document.documentElement.dataset.skin;
-
-  const controls = (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        aria-label={muted ? '开启音效' : '静音'}
-        aria-pressed={muted}
-        title={muted ? '开启音效' : '静音'}
-        onClick={() => setMuted(m => !m)}
-      >
-        <Icon name={muted ? 'sound-muted' : 'sound'} />
-      </Button>
-      <Popover
-        trigger="click"
-        placement="bottomRight"
-        open={styleOpen}
-        onOpenChange={setStyleOpen}
-        fitViewport
-        boundaryPadding={12}
-        width="min(320px, calc(100vw - 24px))"
-        content={
-          <StickWardrobe progress={progress} weather={weather} onWeather={v => {
-            setWeather(v);
-            writeGameValue('neon:stick-weather', v ? 'on' : 'off');
-          }} trail={trail} onTrail={chooseTrail} theme={themeId} skin={skinId} coins={totalCoins} onTheme={chooseTheme} onSkin={chooseSkin} />
-        }
-      >
-        <Button size="sm" variant="ghost" iconOnly aria-label="场景与角色" aria-expanded={styleOpen} title="场景与角色">
-          <Icon name="skin" />
-        </Button>
-      </Popover>
-    </>
-  );
-
+  }, [release, press, syncHud, home, card]);
+  const close = () => {
+    if (panel === 'invite') history.replaceState(history.state, '', location.pathname);
+    open(null);
+    canvasRef.current?.focus({ preventScroll: true });
+  };
+  const wear = (o: Outfit) => {
+    if (selection(o).some((i, tab) => lock(tab, i, totalCoins, progress))) return;
+    saveOutfit(o);
+    equip(o);
+    close();
+  };
+  const showCard = (d: ScoreCard) => {
+    setShare(d);
+    open('stats');
+  };
+  const goHome = () => start({ home: true });
+  const toggle = (key: 'audio' | 'weather') => {
+    if (key === 'audio') {
+      stickAudio.unlock();
+      setMuted(!muted);
+    } else {
+      writeGameValue('neon:stick-weather', weather ? 'off' : 'on');
+      setWeather(!weather);
+    }
+  };
+  const settings = <Settings settings={{ audio: !muted, weather }} toggle={toggle} />;
+  const hint =
+    !hazardLearned && hud.hazard !== 'none'
+      ? hud.hazard === 'passed'
+        ? '翻回'
+        : hud.inverted
+          ? ''
+          : hud.phase === 'walking'
+            ? '轻点翻身'
+            : '翻身躲避'
+      : '';
+  const tone = theme.hudInk === 'light' ? 'dark' : 'light';
+  const skin = document.documentElement.dataset.skin;
+  const slots = selection(draft);
+  const unlocked =
+    card && !guest
+      ? labels
+          .slice(0, 3)
+          .flatMap((items, tab) =>
+            items.filter((_, i) => lock(tab, i, initial.coins, initial.progress) && !lock(tab, i, totalCoins, progress))
+          )
+      : [];
   return (
-    <>
-      {/* 界面浮在天空上，深浅跟随场景而不是页面主题，否则浅色页面里的标题在夜空上看不清 */}
-      <div data-skin={siteSkin} className={`${theme.hudInk === 'light' ? 'dark' : 'light'} ${embedded ? styles.embedded : 'app-screen'} ${styles.root}`}>
-        {embedded ? (
-          <div className={styles.embeddedControls}>{controls}</div>
-        ) : (
-          <TopBar
-            className={styles.topBar}
-            middle="星桥"
-            backHref="/games?from=stick"
-            backLabel="星游"
-            primaryAction={
-              <Button size="sm" variant="ghost" iconOnly aria-label="全站排行" title="排行" onClick={() => setBoardOpen(true)}>
-                <Icon name="trophy" />
-              </Button>
-            }
-            right={
-              <div className={styles.topControls}>
-                {controls}
-                <ThemeToggle />
+    <div ref={gameRef} className={styles.game + ' ' + (mode === 'embedded' ? layout.embedded : 'app-screen')}>
+      <canvas
+        ref={canvasRef}
+        tabIndex={-1}
+        className={styles.sky}
+        aria-label="星桥，按住搭桥，松手落下，过桥时轻点翻身"
+        onPointerDown={down}
+        onPointerUp={e => {
+          if (e.isPrimary && pointerActiveRef.current) {
+            pointerActiveRef.current = false;
+            release();
+          }
+        }}
+        onPointerCancel={interrupt}
+        onContextMenu={e => e.preventDefault()}
+      />
+      {preview ? (
+        <div data-skin={skin} className={styles.caption + ' ' + tone}>
+          <h2>{labels[category][slots[category]]}</h2>
+          {category === 0 && <span>✦　{totalCoins}</span>}
+        </div>
+      ) : (
+        <div data-skin={skin} className={styles.layer + ' ' + tone} inert={held}>
+          <div className={styles.corners}>
+            {home ? (
+              mode === 'embedded' ? (
+                <span />
+              ) : (
+                <Tool icon="back" name="返回星游" go={() => router.push('/games?from=stick')} />
+              )
+            ) : card ? (
+              <Tool icon="home" name="回首页" go={goHome} />
+            ) : (
+              <div
+                className={styles.energy}
+                aria-label={hud.shield ? '护盾已就绪' : '护盾 ' + hud.energy + '/' + ENERGY_MAX}
+              >
+                <I id="shield" size={18} />
+                {Array.from({ length: ENERGY_MAX }, (_, i) => (
+                  <b key={i} className={i < hud.energy || hud.shield ? styles.lit : ''} />
+                ))}
               </div>
-            }
-          />
-        )}
-
-        <main className={styles.stage} onPointerDown={onStagePointerDown} onPointerUp={onStagePointerUp} onPointerCancel={interrupt}>
-          <canvas ref={canvasRef} className={styles.canvas} aria-label="星桥：按住搭桥，走桥时点击翻身" />
-
-          <StickHud hud={hud} best={bestScore} summary={hud.phase === 'gameover' ? summary : null} />
-
-          {hud.bridges === 0 && hud.phase === 'idle' && !hud.score ? (
-            <div className={styles.raceEntry} onPointerDown={e => e.stopPropagation()}>
-              <Button size="sm" onClick={onRace} icon={<Icon name="trophy" />}>好友竞速</Button>
+            )}
+            {home ? (
+              panel !== 'settings' && <Tool icon="gear" name="设置" go={() => open('settings')} />
+            ) : card ? (
+              <Tool icon="trophy" name="排行" go={() => open('rank')} />
+            ) : (
+              <Tool icon="pause" name="暂停游戏" go={() => open('pause')} />
+            )}
+          </div>
+          {home ? (
+            <div className={styles.brand + ' ' + styles.enter}>
+              <div className={styles.mark}>✦</div>
+              <h1>星桥</h1>
+              {bestScore > 0 && (
+                <div className={styles.best}>
+                  <I id="trophy" size={16} />
+                  最佳　{bestScore}
+                </div>
+              )}
             </div>
-          ) : null}
-          {note && !summary && !hint && !banner && hud.hazard === 'none' && !hud.teaching
-            ? <div className={styles.journeyNote} role="status"><span className={styles.pill}>{note.label}</span></div> : null}
-          {banner && hud.phase !== 'gameover' ? (
-            <div key={banner.station} className={styles.banner} role="status">
-              <span className={styles.bannerTitle}>第 {banner.station} 站</span>
-              {themeId === 'journey' ? <span className={styles.bannerName}>{banner.name}</span> : null}
+          ) : card ? (
+            target ? (
+              <Comparison local={!!local} target={target} skin={skinId} score={card.score} />
+            ) : (
+              <div className={styles.result + ' ' + styles.enter} aria-live="polite">
+                <strong>{card.score}</strong>
+                <span>{handover ? '玩家一 · 交给玩家二' : card.record ? '✦　新纪录　✦' : '最佳　' + bestScore}</span>
+                {!!unlocked.length && <div className={styles.gift + ' dark'}>解锁 {unlocked.join('、')}</div>}
+              </div>
+            )
+          ) : (
+            <div className={styles.hud}>
+              <strong key={hud.score} className={styles.pop}>
+                {hud.score}
+              </strong>
+              {!hud.teaching && (hint || note) ? (
+                <div className={styles.note} role="status">
+                  {hint || note?.label}
+                </div>
+              ) : target ? (
+                <div className={styles['rival-line']}>
+                  <Portrait id={target.skin} />
+                  {local ? '玩家一' : '好友'} {target.score}
+                  {hud.score > target.score ? '　已超越' : ''}
+                </div>
+              ) : local ? (
+                <div>玩家一</div>
+              ) : null}
             </div>
-          ) : null}
-
-          {hint ? (
-            <div className={styles.flipHint} role="status">
-              <span className={styles.hintPill}>
-                {hint.icon ? <Icon name={hint.icon} size="sm" /> : null}
-                {hint.text}
-              </span>
+          )}
+          {hud.failure && card && <span className="sr-only">{failureLabel(hud.failure.cause, hud.failure.miss)}</span>}
+          {demo && !card && hud.phase === 'idle' && !hud.bridges && (
+            <div
+              className={styles.tip + ' dark ' + ((look.column || places.indexOf(place)) > 1 ? styles.contrast : '')}
+            >
+              <I id="hand" size={19} />
+              按住搭桥，松手落下
             </div>
-          ) : null}
-
-          {hud.phase === 'gameover' && summary ? (
-            <StickResult
+          )}
+          {(home || card) && (
+            <div className={styles.dock + ' dark ' + styles.enter}>
+              {home ? (
+                <>
+                  <Nav
+                    icon="shirt"
+                    name="装扮"
+                    go={() => {
+                      setCategory(0);
+                      setDraft(outfit);
+                      open('closet');
+                    }}
+                  />
+                  <Nav icon="race" name="好友挑战" go={() => open('race')} />
+                  <Nav icon="trophy" name="排行" go={() => open('rank')} />
+                </>
+              ) : (
+                card &&
+                (handover ? (
+                  <Button size="lg" variant="primary" onClick={again}>
+                    玩家二接棒
+                  </Button>
+                ) : duel ? (
+                  <>
+                    <Button variant="ghost" size="lg" onClick={again}>
+                      {local ? '再比一场' : '再来一局'}
+                    </Button>
+                    <Button
+                      size="lg"
+                      variant="primary"
+                      onClick={() => showCard(local && target && target.score > card.score ? target : card)}
+                    >
+                      {local ? '分享战绩' : target ? '回敬好友' : '发起挑战'}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Nav icon="stats" name="战绩" go={() => showCard(card)} />
+                    <Button variant="primary" icon={<I id="retry" size={19} />} size="lg" onClick={again}>
+                      再来一局
+                    </Button>
+                    <Nav icon="race" name="挑战" go={() => open('race')} />
+                  </>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {panel && (
+        <Dialog key={panel} name={panel} title={titles[panel]} close={close}>
+          {panel === 'closet' && (
+            <StickWardrobe
+              saved={outfit}
+              draft={draft}
+              category={category}
+              coins={totalCoins}
               progress={progress}
-              earned={earned.current}
-              trail={trail}
-              onTrail={chooseTrail}
-              onRace={onRace}
-              hud={hud}
-              summary={summary}
-              skinId={skinId}
-              onWear={skin => chooseSkin(skin.id)}
-              onRestart={restartGame}
-              onShareScore={onShareScore}
+              onTab={setCategory}
+              onDraft={setDraft}
+              close={close}
+              wear={() => wear(draft)}
             />
-          ) : null}
-        </main>
-      </div>
-      {!embedded ? (
-        <GameLeaderboardModal open={boardOpen} gameId="stick" onClose={() => setBoardOpen(false)} />
-      ) : null}
-    </>
+          )}
+          {panel === 'settings' && (
+            <>
+              {settings}
+              <Nav icon="hand" name="玩法" go={() => open('guide')} />
+            </>
+          )}
+          {panel === 'guide' && (
+            <div className={styles.list}>
+              {[
+                ['搭桥', '按住蓄力，松手放下'],
+                ['翻身', '过桥时轻点，再点翻回'],
+                ['红心', '命中得分并点亮星星'],
+                ['护盾', '集满八格，自动救援'],
+                ['装扮', '累计星币和星星解锁']
+              ].map(([title, text]) => (
+                <div key={title}>
+                  <strong>{title}</strong>
+                  {text}
+                </div>
+              ))}
+            </div>
+          )}
+          {panel === 'rank' && <StickBoard skin={outfit.skin} />}
+          {panel === 'pause' && (
+            <>
+              <p>
+                第 {hud.station} 站　{hud.bridges % 10} / 10 桥
+              </p>
+              {settings}
+              <footer>
+                <Button variant="ghost" onClick={goHome}>
+                  回首页
+                </Button>
+                <Button variant="primary" onClick={close}>
+                  继续游戏
+                </Button>
+              </footer>
+            </>
+          )}
+          {panel === 'race' && (
+            <DuelLobby
+              skin={outfit.skin}
+              coins={totalCoins}
+              start={d => start({ home: false, duel: d })}
+              share={showCard}
+            />
+          )}
+          {panel === 'invite' && invite && (
+            <>
+              <Pair a={invite.skin} b={outfit.skin} left={'好友　' + invite.score + ' 分'} right="你" />
+              <p>
+                过桥 {invite.bridges}　·　完美 {invite.perfect}
+              </p>
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => {
+                  close();
+                  start({ home: false, duel: { kind: 'reply', target: invite } });
+                }}
+              >
+                接受挑战
+              </Button>
+            </>
+          )}
+          {panel === 'stats' && share && (
+            <StickResult
+              d={share}
+              room={() => {
+                close();
+                if (onShareScore) onShareScore({ game: 'stick', kind: 'score', score: share.score });
+                else setRoom(share);
+              }}
+            />
+          )}
+        </Dialog>
+      )}
+      {room && (
+        <ShareGameModal
+          open
+          payload={{ kind: 'score', game: 'stick', score: room.score }}
+          onClose={() => setRoom(null)}
+        />
+      )}
+    </div>
   );
 }

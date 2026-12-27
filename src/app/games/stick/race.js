@@ -61,7 +61,7 @@ export function verifyRace(data) {
       run.tick !== data.tick || run.state.bridges !== 10 || centis(run) !== data.time) return null;
   return {
     course: COURSE, inputs: run.inputs, time: centis(run), tick: run.tick, splits: run.splits,
-    skin: ['wanderer', 'cat', 'mecha', 'spirit', 'fox', 'astro', 'jelly', 'phoenix'].includes(data.skin) ? data.skin : 'wanderer',
-    trail: ['sand', 'whale'].includes(data.trail) ? data.trail : 'none'
+    skin: ['wanderer', 'cat', 'mecha', 'spirit', 'fox', 'astro', 'jelly', 'phoenix', 'bun', 'panda', 'dino', 'penguin'].includes(data.skin) ? data.skin : 'wanderer',
+    trail: ['sand', 'whale', 'exhaust', 'poop', 'paw', 'petal', 'bubble'].includes(data.trail) ? data.trail : 'none'
   };
 }
