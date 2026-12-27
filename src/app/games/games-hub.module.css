@@ -21,19 +21,22 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(20, minmax(0, 1fr));
   gap: 1rem;
 }
 
 .gameCard {
   position: relative;
   display: flex;
-  grid-column: span 2;
+  grid-column: span 4;
   flex-direction: column;
   overflow: hidden;
 }
 
-.gameCard[data-featured] { grid-column: span 5; }
+.gameCard[data-featured] { grid-column: span 10; }
+@media (min-width: 961px) {
+  .gameCard[data-arcade] { grid-column: span 5; }
+}
 .gameCard > .coverStage { aspect-ratio: 1.12; }
 .gameCard[data-featured] > .coverStage { aspect-ratio: 2.4; }
 

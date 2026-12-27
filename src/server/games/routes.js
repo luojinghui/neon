@@ -1,4 +1,6 @@
 const express = require('express');
+const path = require('node:path');
+const { createArcadeRouter } = require('./arcade');
 const { authenticateCookieHeader } = require('../admin/auth');
 const { profileRepository } = require('../user/profileRepository');
 const { RoomRepositoryError } = require('../chat/roomRepository');
@@ -56,6 +58,8 @@ function createGameRouter({
 }) {
   const router = express.Router();
   router.use(express.json({ limit: '192kb' }));
+
+  router.use('/arcade', createArcadeRouter(path.dirname(scoreRepository.dataFile)));
 
   repository.expireStickRaces();
   setInterval(() => repository.expireStickRaces(), 60 * 60 * 1000).unref();

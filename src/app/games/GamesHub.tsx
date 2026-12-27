@@ -13,6 +13,8 @@ import {
   type LocalGameSummary
 } from './catalog';
 import { syncProgress, type Ranks } from './progress';
+import { arcadeGames } from './arcade/catalog';
+import { ArcadeCover } from './arcade/ArcadeCover';
 import { GameCover } from './GameCovers';
 import { readHubPosition, rememberHubPosition } from './hubPosition';
 import styles from './games-hub.module.css';
@@ -103,6 +105,22 @@ export function GamesHub() {
                     <div id={`details-${game.id}`}>
                       <p className={styles.cardTagline}>{game.tagline}</p>
                       <span className={styles.cardBadge}>{getGameBadge(game.id, summary)}{game.id !== 'pool' && ranks[game.id] ? ` · 第 ${ranks[game.id]} 名` : null}</span>
+                    </div>
+                  </div>
+                </Card>
+              ))}
+              {arcadeGames.map(game => (
+                <Card key={game.id} id={'game-' + game.id} href={'/games/' + game.id} padding="none" bodyWrap={false}
+                  aria-labelledby={'title-' + game.id} aria-describedby={'details-' + game.id}
+                  className={styles.gameCard} data-arcade=""
+                  style={{ '--game-tone': 'var(--' + game.tone + ')' } as CSSProperties}
+                  onClick={event => rememberHubPosition(event.currentTarget)}>
+                  <ArcadeCover id={game.id} />
+                  <div className={styles.cardBody}>
+                    <h2 id={'title-' + game.id} className={styles.cardTitle}>{game.title}</h2>
+                    <div id={'details-' + game.id}>
+                      <p className={styles.cardTagline}>{game.tagline}</p>
+                      <span className={styles.cardBadge}>{game.badge}</span>
                     </div>
                   </div>
                 </Card>
